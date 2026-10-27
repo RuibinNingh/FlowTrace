@@ -6,6 +6,10 @@
 > - 必跑测试：`python -m pytest server/tests/domain/test_reporting.py server/tests/test_reports.py`（HTTP 需隔离 PG）；Flutter工程内`test/domain/reporting_test.dart`、`test/entry/home_page_test.dart`、`statistics_page_test.dart`和`budget_preferences_test.dart`。
 > - 相关：[投影契约](../../contracts/reporting-v1.md)、[账务](../../contracts/ledger-rules.md)、[金额时间](../../contracts/money-time.md)、[本地账务](ledger-data.md)、[同步](sync.md)。
 
+2026-10-27修复固定每日宽度导致月底数据落在首屏范围外的问题。共用`features/statistics/report_daily_chart.dart`按可见宽度绘制完整期间：62天以内逐日，较长且不超过36个月按月，更长按年/多年合并为最多24组；首尾刻度始终保留，点击/悬停/左右键选择显示完整日期范围和精确金额。年度视图默认12组。图表默认看支出，可用收入/支出筛选单独或同时查看，避免大额收入压扁日常支出；两类同时显示时共用同一刻度。仅绘图比例使用double，分组累加仍为BigInt，极小非零柱保留最小可见高度。隐私开启立即卸载图形、详情与tooltip。
+
+统计概览优先显示支出/收入/结余，更多指标展开查看；宽屏趋势与分类并列，窄屏顺序排列。日期范围和前后期按钮保持同组，完整金额单行缩放；短屏全屏图可纵向滚动。首页手机将分析收在可展开区域，见[记账模块](entry.md)。本包未改变报表计算、查询、服务端/API和账务写入，实际测试/浏览器证据见[本包记录](../logs/2026-10-27_ui-redesign-chart-fix.md)。
+
 `ReportBill` 独立于数据库与界面模型，接收规范公开 payload、可信当前 remaining、分配完整性及隐藏分配计数。`ReportQuery` 明确账本、币种/精度及左闭右开日期区间；monthAt/month_at 复用原始锚点月末截短。调用者提供完整历史，不能先按期间筛掉后来的退款/报销。分类父子映射需包含历史归档分类。
 
 2026-10-23首页汇总、预算与趋势卡片均可独立开关，复用`LedgerReportingService`同一生产投影。首页/统计/日历/预算展示统一消费精确千分位、收支配色与金额隐私；隐藏时卸载数值图、分类占比/进度与金额tooltip，已展开的tooltip也随切换销毁。独立预算编辑器保持原十进制输入，可仅本次显式显示，每次重新开启隐私均重遮盖，金额控制器与保存规则不变。桌面宽度>=1100的首页使用分别滚动的流水/汇总双栏，窄屏1.8倍字号金额纵排；不另算金额或因设置变化生成outbox。
@@ -32,7 +36,7 @@
 
 `LedgerReportingService(LocalRepository).read/watch(space, query, {budgetId})`通过`AppDatabase.readSnapshot`一致读取entities/shadows/outbox/state/权限缓存，已有事务时复用快照。需要当前verified空间、活动sync状态和账本角色；本机新源单以可证完整性为基线，canonical remaining加尚未反映的本机分配差额。pull早于ACK不重复扣减；raw ACK无新canonical证据、冲突、旧隐藏分配的金融改动或权限不明时返回不可用。21项真实SQLite专项和纯报表/安全不可用工厂18项合计39项通过；账务与领域曾合并180/180，owned目录分析无问题。其后完整客户端500通过/5默认live跳过、完整分析无问题；没有把整测数当作新的39项目标复跑数。
 
-首页hero与StatisticsPage均消费该适配。统计支持账本月份起始日、月/自然年/自定义半开期间、上期比较、明确按期间天数的日均支出、可见原始记录笔数、分类直接占比及原始流水筛选。每日图精确金额保留BigInt，只将有界绘图比例转double，长期间按月绘制；全屏图独立实时订阅并受空间/权限限制。分类原始流水入口是搜索，不将名义金额冒充统计净额。
+首页hero与StatisticsPage均消费该适配。统计支持账本月份起始日、月/自然年/自定义半开期间、上期比较、明确按期间天数的日均支出、可见原始记录笔数、分类直接占比及原始流水筛选。每日图精确金额保留BigInt，只将有界绘图比例转double，长期间按月或年分组并适应当前视口；全屏图独立实时订阅并受空间/权限限制。分类原始流水入口是搜索，不将名义金额冒充统计净额。
 
 日历支持收支/结余/收入/支出、周一或周日开始、区间内选日、原始流水和以所选业务日补记。预算页只对账本月期间维护，总额/分类/混合规则由同一投影校验；支持设置/编辑/删除和沿用上期金额及分类，保存到本机待同步。金额字符串精确解析，未授权只读；重复期间预算暂停汇总并允许有权者清理。预算编辑不自动创造结转金额。
 

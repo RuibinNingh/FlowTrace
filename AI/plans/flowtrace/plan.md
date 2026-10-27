@@ -1,5 +1,7 @@
 # 流迹完整开发计划
 
+> **UI工作包（2026-10-27）**：用户要求“目前UI分布很不合理也很难用 重设计一下,还有图表显示有问题,正常打开看不到柱状图长日期”。本包调整现有首页/导航/统计界面，修复整期图表及完整日期查看；沿用业务计算和持久化，使用隔离合成数据验证。它是用户本次明确开启的界面改进包，不恢复延期业务，也不自动发布或部署。当前成果与下一步见[进度](progress.md)和[任务记录](../../logs/2026-10-27_ui-redesign-chart-fix.md)。
+
 > **GitHub 发布授权（2026-10-25）**：用户明确要求创建公开仓库并上传构建，覆盖旧包“不推送”限制。源码仓库为[RuibinNingh/FlowTrace](https://github.com/RuibinNingh/FlowTrace)，首个[Alpha Release](https://github.com/RuibinNingh/FlowTrace/releases/tag/v0.1.1-alpha.2)复用已验构建；来源、校验和未含新图标的边界见[发布记录](../../logs/2026-10-25_github-publication.md)。本包不自动开启新构建、功能或生产部署。
 
 > **当前授权与恢复（2026-10-24，Asia/Shanghai）**：用户追加生产部署后，0.1.1+2 Web已实际上线，Windows/APK同版HTTPS下载已发布，三端内置正式地址。先读[进度](progress.md)及[部署记录](../../logs/2026-10-24_client-production-deployment.md)。复用已验后端1447709及原生字节，无金融迁移；手动地址/资料保持、真实账本须预览确认。安卓设备测试取消，无Git推送，不代表长期全量功能完成。

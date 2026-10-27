@@ -354,50 +354,91 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
+  Future<void> _pickPeriod() async {
+    final selected = await showDatePicker(
+      context: context,
+      initialDate: _month,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100, 12, 31),
+      initialDatePickerMode: DatePickerMode.year,
+    );
+    if (selected != null && mounted && _current) {
+      setState(() {
+        _month = selected;
+        _explicitDateSelection = true;
+      });
+    }
+  }
+
+  Widget _navigationLabel(String label) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+    child: Text(
+      label,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    ),
+  );
+
   Widget _drawer(LedgerView view) => Drawer(
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    shape: const RoundedRectangleBorder(),
     child: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 20, 16, 8),
-            child: Text(
-              '流迹 FlowTrace',
-              style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.asset(
+                    'assets/branding/flowtrace-icon.png',
+                    width: 38,
+                    height: 38,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '流迹',
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'FLOWTRACE',
+                      style: TextStyle(fontSize: 10, letterSpacing: 2),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
           ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: Text(widget.app.identity?.account?.username ?? '账号'),
-            subtitle: Text(
-              widget.app.identity?.online == true
-                  ? '在线 · 独立资料空间'
-                  : '离线 · 会话待验证',
-            ),
-            onTap: () {
-              _dismissNavigation();
-              Navigator.pushNamed(context, '/account');
-            },
+            leading: const Icon(Icons.receipt_long_outlined),
+            title: const Text('流水'),
+            selected: true,
+            onTap: _dismissNavigation,
           ),
-          const Divider(),
-          for (final book in view.books)
-            ListTile(
-              leading: Icon(EntryIcons.of(book.payload['icon'])),
-              selected: book.id == _bookId,
-              title: Text(book.name),
-              onTap: () {
-                _dismissNavigation();
-                _select(book.id);
-              },
-            ),
-          ListTile(
-            leading: const Icon(Icons.library_books_outlined),
-            title: const Text('管理账本、分类与标签'),
-            onTap: () {
-              _dismissNavigation();
-              _manage();
-            },
-          ),
+          if (_bookId != null)
+            for (final item in [
+              (0, Icons.bar_chart_rounded, '统计'),
+              (1, Icons.calendar_month_outlined, '收支日历'),
+              (2, Icons.savings_outlined, '预算'),
+            ])
+              ListTile(
+                leading: Icon(item.$2),
+                title: Text(item.$3),
+                onTap: () {
+                  _dismissNavigation();
+                  _report(tab: item.$1);
+                },
+              ),
           if (_preferences.assetsEnabled &&
               view.find('book', _bookId ?? '')?.payload['show_assets'] == true)
             ListTile(
@@ -414,6 +455,26 @@ class _HomePageState extends State<HomePage> {
                 );
               },
             ),
+          _navigationLabel('我的账本'),
+          for (final book in view.books)
+            ListTile(
+              leading: Icon(EntryIcons.of(book.payload['icon']), size: 20),
+              selected: book.id == _bookId,
+              title: Text(book.name),
+              onTap: () {
+                _dismissNavigation();
+                _select(book.id);
+              },
+            ),
+          ListTile(
+            leading: const Icon(Icons.library_books_outlined, size: 20),
+            title: const Text('管理账本、分类与标签'),
+            onTap: () {
+              _dismissNavigation();
+              _manage();
+            },
+          ),
+          _navigationLabel('工具与账号'),
           ListTile(
             leading: const Icon(Icons.edit_note_outlined),
             title: const Text('记账草稿'),
@@ -422,21 +483,6 @@ class _HomePageState extends State<HomePage> {
               _drafts();
             },
           ),
-          if (_bookId != null) ...[
-            for (final item in [
-              (0, Icons.bar_chart, '统计'),
-              (1, Icons.calendar_month_outlined, '收支日历'),
-              (2, Icons.savings_outlined, '预算'),
-            ])
-              ListTile(
-                leading: Icon(item.$2),
-                title: Text(item.$3),
-                onTap: () {
-                  _dismissNavigation();
-                  _report(tab: item.$1);
-                },
-              ),
-          ],
           ListTile(
             leading: const Icon(Icons.notes_outlined),
             title: const Text('随手备注草稿'),
@@ -450,10 +496,12 @@ class _HomePageState extends State<HomePage> {
               );
             },
           ),
-          const Divider(),
           ListTile(
             leading: const Icon(Icons.sync_outlined),
-            title: Text('同步与恢复 · ${view.pendingCount}项待处理'),
+            title: const Text('同步与恢复'),
+            subtitle: view.pendingCount > 0
+                ? Text('${view.pendingCount}项待处理')
+                : null,
             onTap: () {
               _dismissNavigation();
               Navigator.pushNamed(context, '/sync');
@@ -465,6 +513,23 @@ class _HomePageState extends State<HomePage> {
             onTap: () {
               _dismissNavigation();
               Navigator.pushNamed(context, '/settings');
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Divider(),
+          ),
+          ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: Text(widget.app.identity?.account?.username ?? '账号'),
+            subtitle: Text(
+              widget.app.identity?.online == true
+                  ? '在线 · 独立资料空间'
+                  : '离线 · 会话待验证',
+            ),
+            onTap: () {
+              _dismissNavigation();
+              Navigator.pushNamed(context, '/account');
             },
           ),
         ],
@@ -568,6 +633,7 @@ class _HomePageState extends State<HomePage> {
       app: widget.app,
       space: widget.space,
       query: reportQuery,
+      compact: !_desktopLayout,
       bookName: book.name,
       mode: mode,
       cover: cover,
@@ -578,8 +644,23 @@ class _HomePageState extends State<HomePage> {
       key: const Key('home-transactions-list'),
       controller: _transactionsScroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 104),
       children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text('流水', style: Theme.of(context).textTheme.titleLarge),
+            ),
+            TextButton.icon(
+              onPressed: _pickPeriod,
+              icon: const Icon(Icons.calendar_today_outlined, size: 16),
+              label: Text(
+                '${_month.year}-${_month.month.toString().padLeft(2, '0')}',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         if (!_desktopLayout) ...[summary, const SizedBox(height: 12)],
         Card(
           child: ListTile(
@@ -659,9 +740,9 @@ class _HomePageState extends State<HomePage> {
         (_preferences.showHomeSummary ||
             _preferences.showHomeBudget ||
             _preferences.showHomeTrend)) {
-      final width = ((MediaQuery.sizeOf(context).width - 280) * .38).clamp(
-        320.0,
-        400.0,
+      final width = ((MediaQuery.sizeOf(context).width - 256) * .43).clamp(
+        350.0,
+        480.0,
       );
       return Row(
         key: const Key('home-desktop-panes'),
@@ -676,7 +757,7 @@ class _HomePageState extends State<HomePage> {
               controller: _summaryScroll,
               child: SingleChildScrollView(
                 controller: _summaryScroll,
-                padding: const EdgeInsets.fromLTRB(0, 0, 16, 100),
+                padding: const EdgeInsets.fromLTRB(0, 16, 24, 100),
                 child: summary,
               ),
             ),
@@ -715,7 +796,8 @@ class _HomePageState extends State<HomePage> {
           : null,
     );
     final stackedAmount =
-        MediaQuery.sizeOf(context).width < 600 ||
+        (MediaQuery.sizeOf(context).width < 600 &&
+            _preferences.formatMoney(money).length > 14) ||
         MediaQuery.textScalerOf(context).scale(14) > 20;
     final amount = Text(
       '${_preferences.hideAmounts
@@ -752,7 +834,11 @@ class _HomePageState extends State<HomePage> {
                     ? Icons.swap_horiz_rounded
                     : EntryIcons.of(category?.payload['icon']),
               ),
-        title: Text(presentation.title),
+        title: Text(
+          presentation.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         subtitle: stackedAmount
             ? Column(
                 mainAxisSize: MainAxisSize.min,
@@ -864,54 +950,27 @@ class _HomePageState extends State<HomePage> {
                 autofocus: true,
                 child: Scaffold(
                   appBar: AppBar(
-                    title: TextButton(
-                      onPressed: () async {
-                        final selected = await showDatePicker(
-                          context: context,
-                          initialDate: _month,
-                          firstDate: DateTime(1900),
-                          lastDate: DateTime(2100, 12, 31),
-                          initialDatePickerMode: DatePickerMode.year,
-                        );
-                        if (selected != null && mounted && _current) {
-                          setState(() {
-                            _month = selected;
-                            _explicitDateSelection = true;
-                          });
-                        }
-                      },
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              '${_month.year}-${_month.month.toString().padLeft(2, '0')}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const Icon(Icons.expand_more),
-                        ],
-                      ),
-                    ),
+                    title: Text(selectedBook?.name ?? '流迹'),
                     actions: [
-                      IconButton(
-                        tooltip: '统计、日历与预算',
-                        key: const Key('open-statistics'),
-                        onPressed: _bookId == null ? null : _report,
-                        icon: const Icon(Icons.bar_chart),
-                      ),
+                      if (_desktopLayout)
+                        IconButton(
+                          tooltip: '统计、日历与预算',
+                          key: const Key('open-statistics'),
+                          onPressed: _bookId == null ? null : _report,
+                          icon: const Icon(Icons.bar_chart),
+                        ),
                       IconButton(
                         tooltip: '搜索账单（Ctrl+Alt+F）',
                         key: const Key('open-bill-search'),
                         onPressed: _search,
                         icon: const Icon(Icons.search),
                       ),
-                      IconButton(
-                        tooltip: '记账草稿',
-                        onPressed: _drafts,
-                        icon: const Icon(Icons.edit_note_outlined),
-                      ),
+                      if (_desktopLayout)
+                        IconButton(
+                          tooltip: '记账草稿',
+                          onPressed: _drafts,
+                          icon: const Icon(Icons.edit_note_outlined),
+                        ),
                       IconButton(
                         tooltip: '设置',
                         key: const Key('open-settings'),
@@ -930,23 +989,53 @@ class _HomePageState extends State<HomePage> {
                       ? Row(
                           key: const Key('home-desktop-shell'),
                           children: [
-                            SizedBox(width: 260, child: _drawer(view)),
+                            SizedBox(width: 240, child: _drawer(view)),
                             const VerticalDivider(width: 1),
                             Expanded(child: _body(view)),
                           ],
                         )
                       : _body(view),
                   floatingActionButtonLocation:
-                      FloatingActionButtonLocation.centerFloat,
+                      FloatingActionButtonLocation.endFloat,
+                  bottomNavigationBar: _desktopLayout
+                      ? null
+                      : NavigationBar(
+                          selectedIndex: 0,
+                          onDestinationSelected: (index) {
+                            if (index > 0 && _bookId != null) {
+                              _report(tab: index - 1);
+                            }
+                          },
+                          destinations: const [
+                            NavigationDestination(
+                              icon: Icon(Icons.receipt_long_outlined),
+                              label: '流水',
+                            ),
+                            NavigationDestination(
+                              key: Key('open-statistics'),
+                              icon: Icon(Icons.bar_chart_rounded),
+                              label: '统计',
+                            ),
+                            NavigationDestination(
+                              icon: Icon(Icons.calendar_month_outlined),
+                              label: '日历',
+                            ),
+                            NavigationDestination(
+                              icon: Icon(Icons.savings_outlined),
+                              label: '预算',
+                            ),
+                          ],
+                        ),
                   floatingActionButton: view == null || _bookId == null
                       ? null
-                      : FloatingActionButton.large(
+                      : FloatingActionButton.extended(
                           key: const Key('new-entry'),
                           onPressed: view.canCreate('bill', _bookId!)
                               ? () => _entry()
                               : null,
                           tooltip: '记一笔（Ctrl+Alt+N）',
-                          child: const Icon(Icons.add, size: 34),
+                          icon: const Icon(Icons.add),
+                          label: const Text('记一笔'),
                         ),
                 ),
               ),

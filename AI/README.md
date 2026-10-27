@@ -2,6 +2,8 @@
 
 先读根目录 [AGENTS.md](../AGENTS.md)，再按当前任务选择材料。
 
+> **当前本地UI包（2026-10-27）**：首页/导航/统计重设计与柱图、日期修复见[任务记录](logs/2026-10-27_ui-redesign-chart-fix.md)、[记账模块](modules/entry.md)与[报表模块](modules/reporting.md)。普通Web候选及合成浏览器验收在本地，生产与已发布原生包仍保持下方旧包状态。
+
 > **GitHub 发布入口（2026-10-25）**：公开源码见[RuibinNingh/FlowTrace](https://github.com/RuibinNingh/FlowTrace)，已验构建见[首个 Alpha Release](https://github.com/RuibinNingh/FlowTrace/releases/tag/v0.1.1-alpha.2)。用户本次授权覆盖旧包“不推送”；来源、摘要、图标版本差异及远端回执见[发布记录](logs/2026-10-25_github-publication.md)。
 
 > **当前恢复入口（2026-10-24）**：Web已部署为`0.1.1+2`，Windows/APK同版本已提供生产HTTPS下载，三端内置正式地址。先读[当前进度](plans/flowtrace/progress.md)、[本次部署记录](logs/2026-10-24_client-production-deployment.md)、[生产模块](modules/production-deployment.md)和[Linux手册](../deployment/linux/README.md)。后端1447709/数据库不改，安卓设备测试仍取消；旧“仅本地交付”是前包快照。

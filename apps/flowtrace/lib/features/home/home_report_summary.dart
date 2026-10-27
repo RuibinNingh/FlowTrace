@@ -6,7 +6,7 @@ import '../../core/money/money.dart';
 import '../../data/ledger/ledger_reporting.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../statistics/report_widgets.dart';
-import '../statistics/statistics_page.dart';
+import '../statistics/report_daily_chart.dart';
 
 class HomeReportSummary extends StatefulWidget {
   const HomeReportSummary({
@@ -18,6 +18,7 @@ class HomeReportSummary extends StatefulWidget {
     required this.cover,
     required this.onOpen,
     this.onOpenTab,
+    this.compact = false,
     super.key,
   });
   final AppController app;
@@ -25,6 +26,7 @@ class HomeReportSummary extends StatefulWidget {
   final ReportQuery? query;
   final String bookName, mode;
   final Color cover;
+  final bool compact;
   final VoidCallback onOpen;
   final ValueChanged<int>? onOpenTab;
   @override
@@ -146,33 +148,55 @@ class _HomeReportSummaryState extends State<HomeReportSummary> {
                 ),
               ),
             ),
-          if (preferences.showHomeBudget) ...[
+          if (preferences.showHomeTrend || preferences.showHomeBudget) ...[
             if (preferences.showHomeSummary) const SizedBox(height: 12),
-            _budget(report),
-          ],
-          if (preferences.showHomeTrend) ...[
-            if (preferences.showHomeSummary || preferences.showHomeBudget)
-              const SizedBox(height: 12),
-            ReportSection(
-              key: const Key('home-trend-card'),
-              title: '收支趋势',
-              action: TextButton(
-                onPressed: widget.onOpen,
-                child: const Text('全部统计'),
-              ),
-              child: report?.available == true && widget.query != null
-                  ? ReportDailyChart(
-                      report: report!,
-                      query: widget.query!,
-                      preferences: preferences,
-                    )
-                  : const Text('趋势资料待核对。'),
-            ),
+            if (widget.compact)
+              Card(
+                child: ExpansionTile(
+                  title: const Text('本期分析'),
+                  subtitle: Text(
+                    [
+                      if (preferences.showHomeTrend) '收支趋势',
+                      if (preferences.showHomeBudget) '本期预算',
+                    ].join(' · '),
+                  ),
+                  childrenPadding: const EdgeInsets.all(12),
+                  children: _analysis(report),
+                ),
+              )
+            else
+              ..._analysis(report),
           ],
         ],
       );
     },
   );
+
+  List<Widget> _analysis(ReportResult? report) {
+    final preferences = widget.app.preferences.value;
+    return [
+      if (preferences.showHomeTrend)
+        ReportSection(
+          key: const Key('home-trend-card'),
+          title: '收支趋势',
+          action: TextButton(
+            onPressed: widget.onOpen,
+            child: const Text('全部统计'),
+          ),
+          child: report?.available == true && widget.query != null
+              ? ReportDailyChart(
+                  report: report!,
+                  query: widget.query!,
+                  preferences: preferences,
+                )
+              : const Text('趋势资料待核对。'),
+        ),
+      if (preferences.showHomeBudget) ...[
+        if (preferences.showHomeTrend) const SizedBox(height: 12),
+        _budget(report),
+      ],
+    ];
+  }
 
   Widget _budget(ReportResult? report) {
     final data = report?.budget;

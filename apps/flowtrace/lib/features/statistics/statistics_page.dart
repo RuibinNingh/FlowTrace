@@ -7,8 +7,6 @@ import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
 import '../../data/ledger/ledger_reporting.dart';
-import '../../data/preferences/app_preferences.dart';
-import '../../data/preferences/preferences_scope.dart';
 import '../../data/preferences/preferences_controller.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/timezone_rules.dart';
@@ -18,6 +16,9 @@ import '../calendar/calendar_view.dart';
 import '../entry/entry_page.dart';
 import '../search/search_page.dart';
 import 'report_widgets.dart';
+import 'report_daily_chart.dart';
+
+export 'report_daily_chart.dart' show ReportDailyChart;
 
 class StatisticsPage extends StatefulWidget {
   const StatisticsPage({
@@ -290,36 +291,84 @@ class _StatisticsPageState extends State<StatisticsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+              final columns = largeText && constraints.maxWidth < 420 ? 2 : 3;
+              final width =
+                  (constraints.maxWidth - 12 * (columns - 1)) / columns;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  ReportMetric(
+                    '支出',
+                    preferences.formatMoney(totals.expense),
+                    color: preferences.expenseColor,
+                    width: width,
+                  ),
+                  ReportMetric(
+                    '收入',
+                    preferences.formatMoney(totals.income),
+                    color: preferences.incomeColor,
+                    width: width,
+                  ),
+                  ReportMetric(
+                    '结余',
+                    preferences.formatMoney(totals.net),
+                    width: width,
+                  ),
+                ],
+              );
+            },
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('更多统计'),
             children: [
-              ReportMetric(
-                '收入',
-                preferences.formatMoney(totals.income),
-                color: preferences.incomeColor,
-              ),
-              ReportMetric(
-                '支出',
-                preferences.formatMoney(totals.expense),
-                color: preferences.expenseColor,
-              ),
-              ReportMetric('结余', preferences.formatMoney(totals.net)),
-              ReportMetric('日均支出 · $days天', preferences.formatMoney(average)),
-              ReportMetric('可见原始记录', '$count笔'),
-              ReportMetric(
-                '退款冲减',
-                totals.refund == null
-                    ? '明细不可用'
-                    : preferences.formatMoney(totals.refund!),
-              ),
-              ReportMetric(
-                '报销冲减',
-                totals.reimbursement == null
-                    ? '明细不可用'
-                    : preferences.formatMoney(totals.reimbursement!),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final columns = constraints.maxWidth >= 640 ? 4 : 2;
+                  final width =
+                      (constraints.maxWidth - 12 * (columns - 1)) / columns;
+                  return Wrap(
+                    spacing: 12,
+                    children: [
+                      ReportMetric(
+                        '日均支出 · $days天',
+                        preferences.formatMoney(average),
+                        width: width,
+                        compact: true,
+                      ),
+                      ReportMetric(
+                        '可见原始记录',
+                        '$count笔',
+                        width: width,
+                        compact: true,
+                      ),
+                      ReportMetric(
+                        '退款冲减',
+                        totals.refund == null
+                            ? '明细不可用'
+                            : preferences.formatMoney(totals.refund!),
+                        width: width,
+                        compact: true,
+                      ),
+                      ReportMetric(
+                        '报销冲减',
+                        totals.reimbursement == null
+                            ? '明细不可用'
+                            : preferences.formatMoney(totals.reimbursement!),
+                        width: width,
+                        compact: true,
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ),
+          const SizedBox(height: 8),
           StreamBuilder<ReportResult>(
             key: ValueKey('previous-$_signature'),
             stream: _previousStream,
@@ -346,6 +395,29 @@ class _StatisticsPageState extends State<StatisticsPage> {
       ),
     );
   }
+
+  Widget _trend(ReportResult report, ReportQuery query) => ReportSection(
+    title: '收支趋势',
+    action: IconButton(
+      tooltip: '全屏趋势',
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => _ReportChartPage(
+            app: widget.app,
+            space: widget.space,
+            query: query,
+          ),
+        ),
+      ),
+      icon: const Icon(Icons.fullscreen),
+    ),
+    child: ReportDailyChart(
+      report: report,
+      query: query,
+      preferences: widget.app.preferences.value,
+    ),
+  );
 
   Widget _categories(LedgerView view, ReportResult report) {
     final preferences = widget.app.preferences.value;
@@ -468,9 +540,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
                     final report = reportSnapshot.data;
                     return Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1000),
+                        constraints: const BoxConstraints(maxWidth: 1200),
                         child: ListView(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
                           children: [
                             Text(
                               book.name,
@@ -501,25 +573,43 @@ class _StatisticsPageState extends State<StatisticsPage> {
                                   onSelectionChanged: (v) =>
                                       _selectMode(v.single),
                                 ),
-                                IconButton(
-                                  tooltip: '上一期',
-                                  onPressed:
-                                      businessDate(q.startDate).year > 1900
-                                      ? () => _shift(false)
-                                      : null,
-                                  icon: const Icon(Icons.chevron_left),
-                                ),
-                                Text(
-                                  '${q.startDate} 至 ${isoBusinessDate(businessDate(q.endDateExclusive).subtract(const Duration(days: 1)))}',
-                                ),
-                                IconButton(
-                                  tooltip: '下一期',
-                                  onPressed:
-                                      businessDate(q.endDateExclusive).year <
-                                          2101
-                                      ? () => _shift(true)
-                                      : null,
-                                  icon: const Icon(Icons.chevron_right),
+                                SizedBox(
+                                  width: MediaQuery.sizeOf(context).width >= 700
+                                      ? 380
+                                      : double.infinity,
+                                  child: Row(
+                                    children: [
+                                      IconButton(
+                                        tooltip: '上一期',
+                                        onPressed:
+                                            businessDate(q.startDate).year >
+                                                1900
+                                            ? () => _shift(false)
+                                            : null,
+                                        icon: const Icon(Icons.chevron_left),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          '${q.startDate} 至 ${isoBusinessDate(businessDate(q.endDateExclusive).subtract(const Duration(days: 1)))}',
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.labelLarge,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: '下一期',
+                                        onPressed:
+                                            businessDate(
+                                                  q.endDateExclusive,
+                                                ).year <
+                                                2101
+                                            ? () => _shift(true)
+                                            : null,
+                                        icon: const Icon(Icons.chevron_right),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
@@ -527,9 +617,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
                             if (view.pendingCount > 0)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
-                                child: Text(
-                                  '有${view.pendingCount}项本机变更待处理；汇总包含可证明的本机变更。',
-                                ),
+                                child: Text('包含${view.pendingCount}项本机待同步变更'),
                               ),
                             SegmentedButton<int>(
                               segments: const [
@@ -568,30 +656,34 @@ class _StatisticsPageState extends State<StatisticsPage> {
                               if (_tab == 0 && report.available) ...[
                                 _summary(view, report),
                                 const SizedBox(height: 12),
-                                ReportSection(
-                                  title: '每日收支',
-                                  action: IconButton(
-                                    tooltip: '全屏趋势',
-                                    onPressed: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => _ReportChartPage(
-                                          app: widget.app,
-                                          space: widget.space,
-                                          query: q,
+                                LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final trend = _trend(report, q);
+                                    if (constraints.maxWidth < 900) {
+                                      return Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          trend,
+                                          const SizedBox(height: 16),
+                                          _categories(view, report),
+                                        ],
+                                      );
+                                    }
+                                    return Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(flex: 3, child: trend),
+                                        const SizedBox(width: 16),
+                                        Expanded(
+                                          flex: 2,
+                                          child: _categories(view, report),
                                         ),
-                                      ),
-                                    ),
-                                    icon: const Icon(Icons.fullscreen),
-                                  ),
-                                  child: ReportDailyChart(
-                                    report: report,
-                                    query: q,
-                                    preferences: widget.app.preferences.value,
-                                  ),
+                                      ],
+                                    );
+                                  },
                                 ),
-                                const SizedBox(height: 12),
-                                _categories(view, report),
                               ],
                               if (_tab == 1 && report.available)
                                 LedgerCalendar(
@@ -681,7 +773,7 @@ class _ReportChartPageState extends State<_ReportChartPage> {
                 if (!report.available) {
                   return const Center(child: Text('当前汇总不可用，请核对权限与同步状态。'));
                 }
-                return Padding(
+                return SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: ReportDailyChart(
                     report: report,
@@ -693,223 +785,4 @@ class _ReportChartPageState extends State<_ReportChartPage> {
             ),
     ),
   );
-}
-
-class ReportDailyChart extends StatefulWidget {
-  const ReportDailyChart({
-    required this.report,
-    required this.query,
-    this.preferences,
-    super.key,
-  });
-  final ReportResult report;
-  final ReportQuery query;
-  final AppPreferences? preferences;
-  @override
-  State<ReportDailyChart> createState() => _ReportDailyChartState();
-}
-
-class _ReportDailyChartState extends State<ReportDailyChart> {
-  bool _line = false;
-  ReportResult get report => widget.report;
-  ReportQuery get query => widget.query;
-  @override
-  Widget build(BuildContext context) {
-    final preferences = widget.preferences ?? AppPreferencesScope.of(context);
-    if (preferences.hideAmounts) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 24),
-        child: Text('金额已隐藏，数值趋势图暂不展示。'),
-      );
-    }
-    final days = report.calendar ?? {};
-    final start = businessDate(query.startDate),
-        end = businessDate(query.endDateExclusive);
-    final monthly = end.difference(start).inDays > 366;
-    final points = <String, (BigInt, BigInt)>{};
-    for (
-      var date = start;
-      date.isBefore(end);
-      date = monthly
-          ? DateTime.utc(date.year, date.month + 1)
-          : date.add(const Duration(days: 1))
-    ) {
-      points[isoBusinessDate(date).substring(0, monthly ? 7 : 10)] = (
-        BigInt.zero,
-        BigInt.zero,
-      );
-    }
-    for (final entry in days.entries) {
-      final key = entry.key.substring(0, monthly ? 7 : 10);
-      final old = points[key] ?? (BigInt.zero, BigInt.zero);
-      points[key] = (
-        old.$1 + entry.value.income.minor,
-        old.$2 + entry.value.expense.minor,
-      );
-    }
-    final max = points.values.fold(BigInt.zero, (m, v) {
-      final n = v.$1 > v.$2 ? v.$1 : v.$2;
-      return n > m ? n : m;
-    });
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '${query.reportCurrency}  ·  ${preferences.incomeExpenseColors == IncomeExpenseColors.expenseRed ? '绿色收入 / 红色支出' : '红色收入 / 绿色支出'}${monthly ? ' · 长期间按月汇集' : ''}',
-        ),
-        const SizedBox(height: 8),
-        SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('柱状图')),
-            ButtonSegment(value: true, label: Text('折线图')),
-          ],
-          selected: {_line},
-          onSelectionChanged: (v) => setState(() => _line = v.single),
-        ),
-        const SizedBox(height: 16),
-        SizedBox(
-          height: 240,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Stack(
-              alignment: Alignment.bottomLeft,
-              children: [
-                if (_line)
-                  Positioned(
-                    left: 0,
-                    bottom: 36,
-                    child: CustomPaint(
-                      size: Size(points.length * (monthly ? 72.0 : 56.0), 180),
-                      painter: _ReportLinePainter(
-                        [
-                          for (final value in points.values)
-                            (
-                              reportRatio(value.$1, max),
-                              reportRatio(value.$2, max),
-                            ),
-                        ],
-                        preferences.incomeColor,
-                        preferences.expenseColor,
-                      ),
-                    ),
-                  ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (final entry in points.entries)
-                      Tooltip(
-                        message:
-                            '${entry.key}\n收入 ${preferences.formatMoney(Money(query.reportCurrency, query.reportScale, checkedMinor(entry.value.$1)))}\n支出 ${preferences.formatMoney(Money(query.reportCurrency, query.reportScale, checkedMinor(entry.value.$2)))}',
-                        child: SizedBox(
-                          width: monthly ? 72 : 56,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              SizedBox(
-                                height: 180,
-                                child: _line
-                                    ? null
-                                    : Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          Container(
-                                            width: 12,
-                                            height:
-                                                reportRatio(
-                                                  entry.value.$1,
-                                                  max,
-                                                ) *
-                                                180,
-                                            decoration: BoxDecoration(
-                                              color: preferences.incomeColor,
-                                              borderRadius:
-                                                  BorderRadius.circular(3),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 3),
-                                          Container(
-                                            width: 12,
-                                            height:
-                                                reportRatio(
-                                                  entry.value.$2,
-                                                  max,
-                                                ) *
-                                                180,
-                                            decoration: BoxDecoration(
-                                              color: preferences.expenseColor,
-                                              borderRadius:
-                                                  BorderRadius.circular(3),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                              ),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                height: 26,
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    entry.key.substring(monthly ? 2 : 5),
-                                    maxLines: 1,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.labelSmall,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Text('可横向滚动，长按日期查看金额。图形比例不参与金额计算。'),
-      ],
-    );
-  }
-}
-
-class _ReportLinePainter extends CustomPainter {
-  _ReportLinePainter(this.values, this.incomeColor, this.expenseColor);
-  final List<(double, double)> values;
-  final Color incomeColor, expenseColor;
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (values.isEmpty) return;
-    final step = size.width / values.length;
-    for (final income in [true, false]) {
-      final paint = Paint()
-        ..color = income ? incomeColor : expenseColor
-        ..strokeWidth = 2
-        ..style = PaintingStyle.stroke;
-      final path = Path();
-      for (var i = 0; i < values.length; i++) {
-        final value = income ? values[i].$1 : values[i].$2;
-        final point = Offset((i + .5) * step, size.height * (1 - value));
-        if (i == 0) {
-          path.moveTo(point.dx, point.dy);
-        } else {
-          path.lineTo(point.dx, point.dy);
-        }
-        canvas.drawCircle(point, 2, Paint()..color = paint.color);
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ReportLinePainter oldDelegate) =>
-      oldDelegate.values != values ||
-      oldDelegate.incomeColor != incomeColor ||
-      oldDelegate.expenseColor != expenseColor;
 }

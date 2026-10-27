@@ -11,6 +11,8 @@ import '../../data/data_tools/data_tools_models.dart';
 import '../../data/data_tools/data_tools_repository.dart';
 import '../../data/data_tools/export_saver.dart';
 import '../../data/data_tools/stage_import_lease.dart';
+import '../../data/data_tools/stage_import_models.dart'
+    show stageImportSourceLimit;
 import '../../data/data_tools/stage_import_store.dart';
 import 'stage_import_panel.dart';
 import 'import_error_labels.dart';
@@ -230,43 +232,77 @@ class DataToolsPageState extends State<DataToolsPage> {
   DataToolsBookOption? get _book =>
       _catalog?.books.where((book) => book.id == _bookId).firstOrNull;
 
-  Future<void> _chooseFile() => _run((lease) async {
-    final file =
-        await (widget.chooseFile?.call() ??
-            openFile(
-              acceptedTypeGroups: const [
-                XTypeGroup(label: '账单数据', extensions: ['csv', 'xlsx', 'json']),
-              ],
-            ));
-    lease.check();
-    if (file == null) return;
-    if (await file.length() > dataToolsFileLimit) {
-      throw const ApiFailure('import_file_too_large', '请选择不超过5MiB的数据文件。');
-    }
-    final bytes = await file.readAsBytes();
-    lease.check();
-    if (!mounted) return;
-    setState(() {
-      _fileBytes = bytes;
-      _fileName = file.name;
-      _draft = null;
-      _preview = null;
-      _parsed = null;
-      _imageMapping.clear();
-      _resourceMapping.clear();
-      _scopeMapping.clear();
-      if (file.name.toLowerCase().endsWith('.json')) {
-        _kind = ImportFileKind.flowtraceJson;
-      } else if (file.name.toLowerCase().endsWith('.xlsx') &&
-          _kind == ImportFileKind.qianjiCsv) {
-        _kind = ImportFileKind.qianjiXlsx;
-      } else if (file.name.toLowerCase().endsWith('.csv') &&
-          _kind == ImportFileKind.qianjiXlsx) {
-        _kind = ImportFileKind.qianjiCsv;
+  bool _requiresFullImport(String code) => const {
+    'too_many_rows',
+    'qianji_export_requires_staging',
+    'workbook_dimensions_invalid',
+  }.contains(code);
+
+  Future<void> _chooseFile(BuildContext tabContext) {
+    final tabs = DefaultTabController.of(tabContext);
+    return _run((lease) async {
+      final file =
+          await (widget.chooseFile?.call() ??
+              openFile(
+                acceptedTypeGroups: const [
+                  XTypeGroup(
+                    label: '账单数据',
+                    extensions: ['csv', 'xlsx', 'json'],
+                  ),
+                ],
+              ));
+      lease.check();
+      if (file == null) return;
+      var kind = _kind;
+      final name = file.name.toLowerCase();
+      if (name.endsWith('.json')) {
+        kind = ImportFileKind.flowtraceJson;
+      } else if (kind.isQianji && name.endsWith('.xlsx')) {
+        kind = ImportFileKind.qianjiXlsx;
+      } else if (kind.isQianji && name.endsWith('.csv')) {
+        kind = ImportFileKind.qianjiCsv;
+      }
+      final canStage = _hasStages && kind.isQianji;
+      final length = await file.length();
+      lease.check();
+      final limit = canStage ? stageImportSourceLimit : dataToolsFileLimit;
+      if (length < 1 || length > limit) {
+        throw ApiFailure(
+          'import_file_too_large',
+          canStage ? '请选择不超过50MiB的非空钱迹数据文件。' : '请选择不超过5MiB的非空数据文件。',
+        );
+      }
+      final bytes = await file.readAsBytes();
+      lease.check();
+      if (bytes.length != length) throw const FormatException('选择期间文件已变化。');
+      if (!mounted) return;
+      setState(() {
+        _fileBytes = bytes;
+        _fileName = file.name;
+        _kind = kind;
+        _draft = null;
+        _preview = null;
+        _parsed = null;
+        _imageMapping.clear();
+        _resourceMapping.clear();
+        _scopeMapping.clear();
+      });
+      if (canStage && bytes.length > dataToolsFileLimit) {
+        await _transferFullImport(lease, tabs, automatic: true);
+        return;
+      }
+      try {
+        final parsed = await _parse(lease);
+        if (canStage &&
+            parsed.errors.any((error) => _requiresFullImport(error.code))) {
+          await _transferFullImport(lease, tabs, automatic: true);
+        }
+      } on ApiFailure catch (error) {
+        if (!canStage || !_requiresFullImport(error.code)) rethrow;
+        await _transferFullImport(lease, tabs, automatic: true);
       }
     });
-    await _parse(lease);
-  });
+  }
 
   Future<DataImportParseResult> _parse(DataToolsLease lease) async {
     final bytes = _fileBytes;
@@ -751,12 +787,22 @@ class DataToolsPageState extends State<DataToolsPage> {
     ];
   }
 
-  Future<void> _openFullImport(BuildContext tabContext) => _run((lease) async {
+  Future<void> _openFullImport(BuildContext tabContext) {
+    final tabs = DefaultTabController.of(tabContext);
+    return _run((lease) => _transferFullImport(lease, tabs));
+  }
+
+  Future<void> _transferFullImport(
+    DataToolsLease lease,
+    TabController tabs, {
+    bool automatic = false,
+  }) async {
+    if (!mounted) return;
     final bytes = _fileBytes;
     final name = _fileName;
     final format = _kind;
     final destination = _bookId;
-    DefaultTabController.of(tabContext).animateTo(3, duration: Duration.zero);
+    tabs.animateTo(3, duration: Duration.zero);
     for (
       var frame = 0;
       frame < 3 && _stagePanel.currentState == null;
@@ -766,7 +812,10 @@ class DataToolsPageState extends State<DataToolsPage> {
       lease.check();
     }
     final panel = _stagePanel.currentState;
-    if (bytes == null || name == null || panel == null) return;
+    if (bytes == null || name == null) return;
+    if (panel == null) {
+      throw const ApiFailure('stage_unavailable', '完整导入暂不能打开，所选原件仍保留，请稍后重试。');
+    }
     final saved = await panel.stageSource(
       bytes: bytes,
       fileName: name,
@@ -784,9 +833,11 @@ class DataToolsPageState extends State<DataToolsPage> {
       _imageMapping.clear();
       _resourceMapping.clear();
       _scopeMapping.clear();
-      _message = '所选原件已完整保存在本机，请继续上传、核对资源并生成完整预览。';
+      _message = automatic
+          ? '已自动切换到完整导入，所选原件已保存在本机。请继续上传、核对资源并生成完整预览。'
+          : '所选原件已完整保存在本机，请继续上传、核对资源并生成完整预览。';
     });
-  });
+  }
 
   Widget _importForm(BuildContext tabContext) => _card('选择文件与目标', [
     if (_hasStages) ...[
@@ -797,7 +848,7 @@ class DataToolsPageState extends State<DataToolsPage> {
         label: const Text('钱迹原始导出 / 超过50条完整导入'),
       ),
       const Divider(),
-      const Text('下面的小批导入最多50条；完整导入会在全部预览后一次确认。'),
+      const Text('钱迹文件超过小批限制时会自动切换到完整导入，原件无需重新选择；全部预览后再确认。'),
     ],
     DropdownButtonFormField<ImportFileKind>(
       key: ValueKey(_kind),
@@ -852,7 +903,7 @@ class DataToolsPageState extends State<DataToolsPage> {
     if (_book != null && _kind.isQianji)
       Text('时间按${_book!.timezone}解析，金额使用${_book!.currency}。'),
     OutlinedButton.icon(
-      onPressed: _busy ? null : _chooseFile,
+      onPressed: _busy ? null : () => _chooseFile(tabContext),
       icon: const Icon(Icons.upload_file),
       label: Text(_fileName ?? '选择数据文件'),
     ),

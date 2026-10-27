@@ -3,7 +3,10 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flowtrace/core/network/api_failure.dart';
 import 'package:flowtrace/data/data_tools/data_tools_repository.dart';
+import 'package:flowtrace/data/data_tools/data_tools_models.dart'
+    show dataToolsFileLimit;
 import 'package:flowtrace/data/data_tools/export_saver.dart';
 import 'package:flowtrace/features/data_tools/data_tools_page.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +45,9 @@ void main() {
   final destination = _Destination();
   Map<String, Object?>? lastExport;
   List<Map<String, Object?>> parseErrors = [];
+  String selectedFileName = 'synthetic.json', parseFormat = 'flowtrace_json';
+  ApiFailure? parseFailure;
+  var parseCalls = 0;
   String? parseRequestId;
   List<Map<String, Object?>> attachmentSources = [];
   Map<String, Object?>? applied;
@@ -64,8 +70,10 @@ void main() {
         };
       }
       if (path.endsWith('/parse')) {
+        parseCalls++;
+        if (parseFailure != null) throw parseFailure!;
         return {
-          'format': 'flowtrace_json',
+          'format': parseFormat,
           'source_sha256': sha256.convert(original).toString(),
           'document': parseErrors.isEmpty ? document : null,
           'errors': parseErrors,
@@ -180,8 +188,8 @@ void main() {
           authorityKey: () => key,
           chooseFile: () async => XFile.fromData(
             original,
-            path: 'synthetic.json',
-            name: 'synthetic.json',
+            path: selectedFileName,
+            name: selectedFileName,
           ),
           chooseImage: () async => XFile.fromData(
             Uint8List.fromList([1, 2, 3]),
@@ -219,6 +227,10 @@ void main() {
     uploadCount = refreshCount = 0;
     applied = lastExport = null;
     parseErrors = attachmentSources = [];
+    selectedFileName = 'synthetic.json';
+    parseFormat = 'flowtrace_json';
+    parseFailure = null;
+    parseCalls = 0;
     parseRequestId = null;
     undoBeforeApplyReturn = false;
     undoDuringRefresh = false;
@@ -277,6 +289,116 @@ void main() {
       );
       expect(find.textContaining('所选原件已完整保存在本机'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final httpFailure in [false, true]) {
+    testWidgets(
+      'Qianji XLSX automatically keeps the original in complete import after ${httpFailure ? 'HTTP limit' : 'row limit'}',
+      (tester) async {
+        final stages = StageRig();
+        await stages.init();
+        addTearDown(stages.close);
+        selectedFileName = 'QianJi_synthetic.xlsx';
+        parseFormat = 'qianji_xlsx';
+        if (httpFailure) {
+          parseFailure = const ApiFailure(
+            'too_many_rows',
+            '需要完整导入',
+            status: 422,
+          );
+        } else {
+          parseErrors = [
+            {'row': 52, 'field': null, 'code': 'too_many_rows'},
+          ];
+        }
+        await mount(tester, stages: stages);
+        await selectFile(tester);
+        final saved = await stages.store.list(stages.fixture.space);
+        expect(saved, hasLength(1));
+        expect(saved.single.stored.fileName, selectedFileName);
+        expect(saved.single.stored.format, 'qianji_xlsx');
+        expect(
+          saved.single.stored.sourceSha256,
+          sha256.convert(original).toString(),
+        );
+        await stages.store.verifySource(saved.single);
+        expect(parseCalls, 1);
+        expect(stages.calls, isEmpty);
+        expect(applied, isNull);
+        expect(
+          await fixture.db.select(fixture.db.pendingOperations).get(),
+          isEmpty,
+        );
+        expect(find.textContaining('已自动切换到完整导入'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Qianji file above the small byte limit stages without a small parse request',
+    (tester) async {
+      final stages = StageRig();
+      await stages.init();
+      addTearDown(stages.close);
+      selectedFileName = 'QianJi_large.xlsx';
+      original = Uint8List(dataToolsFileLimit + 1);
+      await mount(tester, stages: stages);
+      await selectFile(tester);
+      final saved = await stages.store.list(stages.fixture.space);
+      expect(saved, hasLength(1));
+      expect(saved.single.stored.expectedBytes, original.length);
+      await stages.store.verifySource(saved.single);
+      expect(parseCalls, 0);
+      expect(stages.calls, isEmpty);
+      expect(applied, isNull);
+    },
+  );
+
+  testWidgets(
+    'unrelated Qianji parse errors stay visible rather than switching workflows',
+    (tester) async {
+      final stages = StageRig();
+      await stages.init();
+      addTearDown(stages.close);
+      selectedFileName = 'QianJi_invalid.xlsx';
+      parseFormat = 'qianji_xlsx';
+      parseErrors = [
+        {'row': 1, 'field': '表头', 'code': 'unsupported_qianji_columns'},
+      ];
+      await mount(tester, stages: stages);
+      await selectFile(tester);
+      expect(await stages.store.list(stages.fixture.space), isEmpty);
+      expect(find.textContaining('未识别钱迹表头'), findsOneWidget);
+      expect(stages.calls, isEmpty);
+      expect(applied, isNull);
+    },
+  );
+
+  testWidgets(
+    'failed automatic source persistence retains the selected Qianji file for retry',
+    (tester) async {
+      final stages = StageRig(sourceBudget: 1);
+      await stages.init();
+      addTearDown(stages.close);
+      selectedFileName = 'QianJi_retry.xlsx';
+      parseFormat = 'qianji_xlsx';
+      parseErrors = [
+        {'row': 52, 'field': null, 'code': 'too_many_rows'},
+      ];
+      await mount(tester, stages: stages);
+      await selectFile(tester);
+      expect(await stages.store.list(stages.fixture.space), isEmpty);
+      final state = tester.state<DataToolsPageState>(
+        find.byType(DataToolsPage),
+      );
+      expect(await state.prepareForUpdate(), isFalse);
+      await tester.tap(find.text('导入').first);
+      await tester.pumpAndSettle();
+      expect(find.text(selectedFileName), findsOneWidget);
+      expect(stages.calls, isEmpty);
+      expect(applied, isNull);
     },
   );
 

@@ -21,24 +21,45 @@ String reportPercent(BigInt value, BigInt total) {
 }
 
 class ReportMetric extends StatelessWidget {
-  const ReportMetric(this.label, this.value, {this.color, super.key});
+  const ReportMetric(
+    this.label,
+    this.value, {
+    this.color,
+    this.width = 160,
+    this.compact = false,
+    super.key,
+  });
   final String label, value;
   final Color? color;
+  final double width;
+  final bool compact;
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 160,
+    width: width,
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: Theme.of(context).textTheme.labelMedium),
-          const SizedBox(height: 6),
           Text(
-            value,
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(color: color),
+            label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style:
+                  (compact
+                          ? Theme.of(context).textTheme.titleMedium
+                          : Theme.of(context).textTheme.headlineSmall)
+                      ?.copyWith(color: color, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),

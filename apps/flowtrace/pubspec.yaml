@@ -1,7 +1,7 @@
 name: flowtrace
 description: 流迹：独立部署、离线优先的跨平台记账客户端。
 publish_to: none
-version: 0.1.1+2
+version: 0.1.2+3
 
 environment:
   sdk: '>=3.10.1 <4.0.0'
@@ -40,6 +40,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/branding/flowtrace-icon.png
     - assets/fonts/LICENSE/OFL.txt
     - assets/fonts/LICENSE/Roboto.txt
   fonts:

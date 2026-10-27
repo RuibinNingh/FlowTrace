@@ -242,6 +242,7 @@ void main() {
       await _mount(tester, app);
       expect(find.text('2026-10-31 至 2026-11-29'), findsOneWidget);
       expect(_metric(tester, '支出'), '0.20');
+      await _tap(tester, find.text('更多统计'));
       expect(_metric(tester, '可见原始记录'), '2笔');
       await _tap(tester, find.text('预算'));
       expect(find.textContaining('已用 0.30  ·  剩余 9.70'), findsOneWidget);
@@ -463,7 +464,8 @@ void main() {
         await tester.ensureVisible(point);
         await tester.longPress(point);
         await tester.pump(const Duration(milliseconds: 250));
-        expect(find.textContaining('1234.56'), findsOneWidget);
+        // Both the persistent selected-day detail and the open tooltip show it.
+        expect(find.textContaining('1234.56'), findsNWidgets(2));
         await app.preferences.update(
           app.preferences.value.copyWith(
             hideAmounts: true,
