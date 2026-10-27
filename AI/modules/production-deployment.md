@@ -8,6 +8,8 @@
 
 ## 当前部署
 
+2026-10-27已按用户明确授权更新三端客户端0.1.2+3，来源abb4688，包含新版UI/图表与钱迹文件自动完整导入；不是复用旧原生包。Web切到`/www/wwwroot/flowtrace/releases/20261027-clients-0.1.2-3`，原生下载为`/downloads/0.1.2-3/`。231项输入前后不变，40项Web资源与两包HTTPS完整hash通过，后端1447709/API-worker PID/环境/实例身份及Nginx配置保持。切换前备份`05c4edbc-ba14-4df6-a0c0-07d4416b1150`已校验5文件/228295B，控制备份为`/root/workspace/backups/flowtrace-clients-20261027T145552Z`；旧Web/下载保留，本包没有回退、DDL或真实账本导入。APK原.dev证书/code3、Windows未签名和设备/旧库边界见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。
+
 2026-10-24按用户追加“生产部署啊”已更新Web为`0.1.1+2`并发布同版本Windows/APK HTTPS下载，三端内置正式地址。原生包复用`158ebc2`已验字节，新Web来源`5f3e813`；后端继续1447709，无DDL/API/worker替换或账号/账务迁移。原“仅本地交付”边界已被本次授权覆盖，构建与部署回执分见[重建记录](../logs/2026-10-24_native-client-rebuild.md)、[部署记录](../logs/2026-10-24_client-production-deployment.md)。
 
 2026-10-24 按用户明确授权部署到 `192.168.0.145`，项目运维文档放在 `/root/workspace/apps/flowtrace/`。服务器 wiki 实际为 `/root/workspace/wiki/`；只提供背景、稳定约束和项目入口，运行配置及本手册是操作依据。
@@ -20,8 +22,8 @@
 | Python | 3.13.5，发行目录独立 venv，35项锁定依赖按 hash 安装；36个包依赖检查通过 |
 | 服务 | `flowtrace-api.service` / `flowtrace-worker.service`，用户 `flowtrace`，均已启用；API 仅 `127.0.0.1:18210` |
 | 程序 | `/opt/flowtrace/releases/20261024-qianji-1447709`，`/opt/flowtrace/current` 指向本次发行 |
-| 静态 Web | `/www/wwwroot/flowtrace/releases/20261024-client-production-5f3e813`，`/www/wwwroot/flowtrace/current` 指向本次发行 |
-| 原生下载 | `/www/wwwroot/flowtrace/downloads/0.1.1-2/`，仅公开Windows/APK、hash/manifest/说明；`/downloads/`无目录列表 |
+| 静态 Web | `/www/wwwroot/flowtrace/releases/20261027-clients-0.1.2-3`，`/www/wwwroot/flowtrace/current` 指向本次发行 |
+| 原生下载 | `/www/wwwroot/flowtrace/downloads/0.1.2-3/`，仅公开Windows/APK、hash/manifest/说明；`/downloads/`无目录列表 |
 | 资料 | `/var/lib/flowtrace`，`flowtrace` 所有、0700；独立于 Web、宝塔递归权限目录和旧测试资料 |
 | 私有配置 | `/etc/flowtrace/server.env`、`/root/workspace/apps/flowtrace/bootstrap-credentials.json`，均 root 所有、0600 |
 | 私有诊断 | OS与数据库运行开关均开启；`/var/lib/flowtrace/diagnostics` 0700、JSONL 0600，后台受权脱敏导出 |
@@ -50,7 +52,7 @@
 
 回执在目标机项目目录的 `acceptance.json`、`backup-create.json`、`restore-rehearsal.json`、`persistence.json`，以及本地忽略目录 `outputs/validation/production/`。不在版本库保存私有运行资料。
 
-## 发行与验收范围
+## 2026-10-24发行与验收快照
 
 当前后端来源`144770926da48b8049fd05cee7c81c7e11c3356a`，wheel431617B，SHA256 `f8e69b8ac3300b1ca9f973d2b985cfd54ec0824c1b7651bddc306405ad5b8e77`，本次复用。Web来源`5f3e813625778623ca313e3eea4203c304be18ad`，release `271e839535a9f2c94f689cd45a3b54f8d156481e6dbb968d127569a64c29f8dd`；Windows/APK来源158ebc2，均为0.1.1+2并已公开下载。旧[M1候选](../plans/flowtrace/alpha-candidates.md)继续保留，opt-in诊断兼容规则不改。
 

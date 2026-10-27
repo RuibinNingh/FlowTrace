@@ -2,7 +2,7 @@
 
 Windows x64 采用每版本独立目录的 ZIP 分发，不写注册表或系统服务。`Package-FlowTrace.ps1`只包装已构建 bundle，生成逐文件清单、签名状态和 ZIP SHA256；`Expand-FlowTrace.ps1`先校验 SHA256 和目录边界，再解压到全新目录并逐文件复核。脚本不删除旧版本或用户数据，不执行联网自动更新。
 
-当前普通包为`0.1.1+2`、production profile，位于`outputs/releases/production/20261024-clients-0.1.1+2/windows/`。新安装内置服务器`https://home.ruibin-ningh.top:18473`，已保存的手动地址保持。先正常关闭正在使用的旧版本，再将新ZIP解压到独立目录运行`FlowTrace/flowtrace.exe`；不要覆盖运行中的Desktop目录或删除用户资料。该包应用未签名，已验全新隔离根启动/schema5/默认地址，完整UI与真实旧库升级仍按[任务记录](../../AI/logs/2026-10-24_native-client-rebuild.md)边界报告。
+当前普通包为`0.1.2+3`、production profile，位于`outputs/releases/production/20261027-clients-0.1.2+3/windows/`，已发布[正式下载](https://home.ruibin-ningh.top:18473/downloads/0.1.2-3/FlowTrace-0.1.2-3-windows-x64.zip)。包含新版UI/图表及钱迹自动转完整导入，默认正式HTTPS，已保存手动地址保持。先正常退出旧版本，解压到独立目录运行`FlowTrace/flowtrace.exe`；未签名。全新隔离根真实启动/schema5/默认地址及0待传写入已验，完整UI/真实旧库升级未验；命令和SHA见[本包记录](../../AI/logs/2026-10-27_qianji-auto-import-production.md)。
 
 打包还从已安装 Visual Studio 的官方 `VC/Redist/MSVC/<version>/x64/Microsoft.VC*.CRT` 复制未修改的 `msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`。脚本核对 x64 PE 架构，清单记录版本和摘要，并带 `Microsoft-VC-Runtime-NOTICE.txt`；不搜索系统目录或网络下载 DLL。默认使用该 Visual Studio 的 `Microsoft.VCRedistVersion.default.txt`，可用 `-RuntimeDirectory` 指定同一官方 Redist 树中的已装 x64 CRT 版本。构建输入中的旧 `release-manifest.json`、`BUILD-PROFILE.txt` 被忽略，重新生成本次清单及构建说明。
 

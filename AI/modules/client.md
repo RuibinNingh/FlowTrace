@@ -9,7 +9,7 @@
 
 ## 当前行为
 
-2026-10-27按用户反馈重设计首页、导航与统计页：全局采用蓝灰背景/白色卡片和统一边界，页头明确使用本地中文字体回退；侧栏直接使用现有“流线 F”资源。手机常用功能进入底部导航，桌面保留常驻分组导航与独立滚动双栏；统计默认完整展示期间。业务仍走原Flutter页面、资料空间、精确报表和写入接口。普通入口仍为`lib/main.dart`，隔离浏览器验收入口`tool/ui_preview.dart`只打开带运行标识的独立合成数据库，不接API。版本暂保持0.1.1+2，验证与本地产物见[本包记录](../logs/2026-10-27_ui-redesign-chart-fix.md)；这次未更新生产或重建原生安装包。
+2026-10-27已按用户“都更新吧 生产”统一发布0.1.2+3 Web/Windows/Android，包含前包首页/导航/统计重设计、图表适配和本包钱迹文件自动转完整导入。普通构建来源abb4688，231项构建输入前后保持，Web40资源经HTTPS hash核对，APK沿用原.dev证书/code3，Windows普通production包隔离schema5启动通过。合成浏览器入口仅用于独立库/生产页面验收，普通发行仍为`lib/main.dart`。原手动地址/用户资料保持，后端/数据库未改；Android设备及Windows完整UI/旧库升级未验。实际命令、版本与产物见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)，原设计细节见[UI记录](../logs/2026-10-27_ui-redesign-chart-fix.md)。
 
 2026-10-25工程图标已改为用户选定的“流线 F”。原始1254 PNG及生成来源纳入`apps/flowtrace/assets/branding/`，平台图标由`tool/app_icons/Export-AppIcons.ps1`确定性导出；Android五密度、Web普通/可裁切/favicon和Windows七帧ICO均已接入既有路径。资源编译、文件一致性和本地浏览器外观已验，应用版本仍为0.1.1+2；没有重建安装/发布包或更新生产。源文件、命令与边界见[图标说明](../../apps/flowtrace/assets/branding/README.md)和[本包记录](../logs/2026-10-25_app-icon-integration.md)。
 

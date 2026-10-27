@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-10-27普通main/production的Windows x64包已更新0.1.2+3并发布正式HTTPS下载，来源abb4688。新ZIP全新目录解压和文件hash通过，独立数据根真实启动/schema5/默认正式地址/0待传写入已验，签名仍为NotSigned；没有覆盖用户旧安装或读取真实资料，完整原生UI/旧库升级未验。包含新版UI/图表和钱迹自动完整导入，版本与摘要见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。
+
 2026-10-25工程`runner/resources/app_icon.ico`已改为“流线 F”，包含16/24/32/48/64/128/256七帧，源图和导出器见[图标说明](../../apps/flowtrace/assets/branding/README.md)。实际Runner.rc经Windows SDK rc.exe资源编译通过，独立解码核对全部帧；没有重建Windows EXE/ZIP或替换用户安装，当前已分发版本仍按下文记录。
 
 原生runner在Flutter打开库前取得`flowtrace.instance.lock`的Windows独占文件句柄；第二进程退出73并尝试激活原窗口，异常终止由OS释放句柄。默认保留既有`%APPDATA%/com.flowtrace/flowtrace/flowtrace`资料根，公司/产品名不改；显式`--flowtrace-data-dir`只接受有效绝对隔离路径，拒绝UNC/相对/安装目录及junction绕入安装目录。
