@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>流迹 UI 示例 v1</title>
+  <link rel="icon" href="../../../../apps/flowtrace/assets/branding/flowtrace-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* 展示外壳（不属于应用设计系统） */
+    :root {
+      --stage: #e6e5e0;
+      --stage-ink: #3a3935;
+      --stage-ink-2: #85837b;
+      --stage-line: #d5d3cc;
+      --stage-btn: #f4f3ef;
+      color-scheme: light;
+    }
+    body.is-dark {
+      --stage: #0a0a0a;
+      --stage-ink: #dcdad4;
+      --stage-ink-2: #7d7b74;
+      --stage-line: #262624;
+      --stage-btn: #1a1a19;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--stage);
+      color: var(--stage-ink);
+      font: 13px/1.4 'Manrope', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+      overflow: hidden;
+      transition: background 220ms;
+    }
+    .topbar {
+      height: 56px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--stage-line);
+    }
+    .topbar img { width: 22px; height: 22px; border-radius: 6px; }
+    .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
+    .topbar .meta { color: var(--stage-ink-2); }
+    .topbar .grow { flex: 1; }
+    .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--stage-btn); border: 1px solid var(--stage-line); }
+    .seg button, .btn {
+      font: inherit; color: var(--stage-ink-2); background: none; border: 0; cursor: pointer;
+      height: 28px; padding: 0 12px; border-radius: 7px;
+    }
+    .seg button.on { background: var(--stage); color: var(--stage-ink); font-weight: 600; }
+    .btn { border: 1px solid var(--stage-line); background: var(--stage-btn); color: var(--stage-ink); height: 34px; }
+    .btn:hover, .seg button:hover { color: var(--stage-ink); }
+    .stage {
+      position: relative;
+      height: calc(100% - 56px);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+    .fit { position: relative; }
+    .inner { position: absolute; left: 0; top: 0; display: flex; align-items: flex-start; gap: 48px; transform-origin: 0 0; }
+    .cap { margin-top: 14px; text-align: center; color: var(--stage-ink-2); font-size: 12px; letter-spacing: .04em; }
+
+    /* 手机外框 */
+    .phone {
+      width: 390px; height: 844px; border-radius: 52px; padding: 11px;
+      background: #111; box-shadow: 0 30px 70px rgba(0,0,0,.18), inset 0 0 0 1.5px #2b2b2b;
+    }
+    .phone-screen { position: relative; width: 100%; height: 100%; border-radius: 42px; overflow: hidden; background: #f4f3ef; display: flex; flex-direction: column; }
+    .status { height: 47px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 30px 0 34px; font: 600 15px 'Manrope', sans-serif; color: #1c1c1a; position: relative; z-index: 2; }
+    .island { position: absolute; left: 50%; top: 11px; width: 112px; height: 32px; margin-left: -56px; border-radius: 18px; background: #050505; }
+    .batt { display: flex; align-items: center; gap: 6px; }
+    .batt i { display: block; width: 24px; height: 12px; border-radius: 4px; border: 1.5px solid currentColor; position: relative; opacity: .9; }
+    .batt i::after { content: ''; position: absolute; inset: 1.5px; right: 5px; border-radius: 1.5px; background: currentColor; }
+    .phone .ft-viewport { flex: 1; }
+    .home-ind { position: absolute; left: 50%; bottom: 7px; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: #1c1c1a; z-index: 40; pointer-events: none; opacity: .85; }
+    .phone.dark .phone-screen { background: #141413; }
+    .phone.dark .status { color: #edece7; }
+    .phone.dark .home-ind { background: #edece7; }
+    .phone.white .phone-screen { background: #fff; }
+    .phone.dark.white .phone-screen { background: #0c0c0c; }
+
+    /* 桌面窗口 */
+    .desk {
+      width: 1280px; height: 800px; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;
+      background: #f4f3ef; box-shadow: 0 30px 70px rgba(0,0,0,.16), 0 0 0 1px rgba(0,0,0,.08);
+    }
+    .desk-bar { height: 34px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 14px; font-size: 12px; color: #6b6a64; background: #eceae5; border-bottom: 1px solid #dedcd5; }
+    .desk-bar img { width: 16px; height: 16px; border-radius: 4px; }
+    .desk-bar .ctl { margin-left: auto; display: flex; }
+    .desk-bar .ctl span { width: 44px; height: 34px; display: grid; place-items: center; }
+    .desk-bar .ctl svg { stroke: currentColor; fill: none; stroke-width: 1.1; }
+    .desk .ft-viewport { flex: 1; }
+    .desk.dark { background: #141413; box-shadow: 0 30px 70px rgba(0,0,0,.5), 0 0 0 1px #2a2a28; }
+    .desk.dark .desk-bar { background: #1b1b1a; border-color: #2a2a28; color: #a19f97; }
+    .desk.white .desk-bar { background: #f6f6f4; }
+
+    /* Tweaks */
+    .tweaks {
+      position: fixed; right: 20px; bottom: 20px; width: 280px; z-index: 100;
+      padding: 16px; border-radius: 14px; color: #f2f1ec; font-size: 12.5px;
+      background: rgba(24,24,22,.94); backdrop-filter: blur(12px);
+      box-shadow: 0 20px 60px rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.08);
+    }
+    .tweaks[hidden] { display: none; }
+    .tweaks h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; }
+    .tweaks h2 button { background: none; border: 0; color: #a5a39b; cursor: pointer; font: inherit; }
+    .tw-row { margin-bottom: 12px; }
+    .tw-row label { display: block; margin-bottom: 6px; color: #a5a39b; }
+    .tw-row .seg { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.08); width: 100%; }
+    .tw-row .seg button { flex: 1; color: #a5a39b; padding: 0 6px; }
+    .tw-row .seg button.on { background: rgba(255,255,255,.14); color: #fff; }
+    .tw-note { margin: 4px 0 0; color: #8a8880; line-height: 1.6; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <img src="../../../../apps/flowtrace/assets/branding/flowtrace-icon.png" alt="">
+    <h1>流迹 UI 示例 v1</h1>
+    <span class="meta">示例数据 · 可点击</span>
+    <span class="grow"></span>
+    <div class="seg" id="view">
+      <button data-v="phone">手机</button><button data-v="desk">桌面</button><button data-v="both">并排</button>
+    </div>
+    <div class="seg" id="theme">
+      <button data-v="light">亮色</button><button data-v="dark">暗色</button>
+    </div>
+    <button class="btn" id="reset">重置示例</button>
+    <button class="btn" id="tw-open">Tweaks</button>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="fit" id="fit">
+      <div class="inner" id="inner">
+        <div id="phone-wrap">
+          <div class="phone" id="phone">
+            <div class="phone-screen">
+              <div class="status"><span>9:41</span><span class="island"></span><span class="batt"><i></i></span></div>
+              <div class="ft-viewport" id="vp-phone"></div>
+              <div class="home-ind"></div>
+            </div>
+          </div>
+          <div class="cap">手机 · 390 × 844</div>
+        </div>
+        <div id="desk-wrap">
+          <div class="desk" id="desk">
+            <div class="desk-bar"><img src="../../../../apps/flowtrace/assets/branding/flowtrace-icon.png" alt="">流迹
+              <span class="ctl">
+                <span><svg width="10" height="10"><path d="M0 5h10"/></svg></span>
+                <span><svg width="10" height="10"><rect x=".5" y=".5" width="9" height="9"/></svg></span>
+                <span><svg width="10" height="10"><path d="M0 0l10 10M10 0L0 10"/></svg></span>
+              </span>
+            </div>
+            <div class="ft-viewport" id="vp-desk"></div>
+          </div>
+          <div class="cap">桌面 / Web · 1280 × 800</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="tweaks" id="tweaks" hidden>
+    <h2>Tweaks <button id="tw-close" aria-label="关闭">关闭</button></h2>
+    <div class="tw-row"><label>强调色</label><div class="seg" data-k="accent"><button data-v="brand">品牌蓝</button><button data-v="ink">墨色</button></div></div>
+    <div class="tw-row"><label>底色</label><div class="seg" data-k="ground"><button data-v="paper">暖纸</button><button data-v="white">纯白</button></div></div>
+    <div class="tw-row"><label>密度</label><div class="seg" data-k="density"><button data-v="comfy">舒适</button><button data-v="compact">紧凑</button></div></div>
+    <div class="tw-row"><label>动效</label><div class="seg" data-k="motion"><button data-v="on">开</button><button data-v="off">关</button></div></div>
+    <div class="tw-row"><label>导入场景</label><div class="seg" data-k="scenario"><button data-v="ok">文件正常</button><button data-v="problem">有 2 行错误</button></div>
+      <p class="tw-note">切换后从“我的 → 从钱迹导入”重新选择文件即可看到。</p></div>
+  </aside>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const KEY = 'flowtrace-ui-proto-v1';
+      const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
+      const t = Object.assign(
+        { theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', accent: 'brand', ground: 'paper', density: 'comfy', motion: 'on', scenario: 'ok', view: innerWidth >= 1500 ? 'both' : 'phone' },
+        saved,
+      );
+      const apps = [new FlowApp(document.getElementById('vp-phone'), t), new FlowApp(document.getElementById('vp-desk'), t)];
+
+      function paintSeg(root, value) {
+        root.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === value));
+      }
+      function apply() {
+        localStorage.setItem(KEY, JSON.stringify(t));
+        document.body.classList.toggle('is-dark', t.theme === 'dark');
+        ['phone', 'desk'].forEach((id) => {
+          const el = document.getElementById(id);
+          el.classList.toggle('dark', t.theme === 'dark');
+          el.classList.toggle('white', t.ground === 'white');
+        });
+        apps.forEach((a) => a.setTweaks(t));
+        paintSeg(document.getElementById('view'), t.view);
+        paintSeg(document.getElementById('theme'), t.theme);
+        document.querySelectorAll('.tweaks .seg').forEach((s) => paintSeg(s, t[s.dataset.k]));
+        document.getElementById('phone-wrap').style.display = t.view === 'desk' ? 'none' : '';
+        document.getElementById('desk-wrap').style.display = t.view === 'phone' ? 'none' : '';
+        fit();
+      }
+      function fit() {
+        const inner = document.getElementById('inner');
+        inner.style.transform = 'none';
+        const w = inner.scrollWidth;
+        const h = inner.scrollHeight;
+        const stage = document.getElementById('stage');
+        const s = Math.min(1, (stage.clientWidth - 48) / w, (stage.clientHeight - 32) / h);
+        inner.style.transform = `scale(${s})`;
+        const box = document.getElementById('fit');
+        box.style.width = w * s + 'px';
+        box.style.height = h * s + 'px';
+      }
+      document.querySelectorAll('.topbar .seg, .tweaks .seg').forEach((seg) =>
+        seg.addEventListener('click', (e) => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          const k = seg.dataset.k || (seg.id === 'view' ? 'view' : 'theme');
+          t[k] = b.dataset.v;
+          apply();
+          if (k === 'view') apps.forEach((a) => a.render());
+        }),
+      );
+      document.getElementById('reset').onclick = () => apps.forEach((a) => a.reset());
+      document.getElementById('tw-open').onclick = () => (document.getElementById('tweaks').hidden = false);
+      document.getElementById('tw-close').onclick = () => (document.getElementById('tweaks').hidden = true);
+      addEventListener('resize', fit);
+      apply();
+      window.__apps = apps;
+    })();
+  </script>
+</body>
+</html>

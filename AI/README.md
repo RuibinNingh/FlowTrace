@@ -10,6 +10,7 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
+| UI 大规模重构与钱迹导入优化（设计规范与示例 v1 已交付，等用户反馈；Flutter 未改） | [需求记录](plans/ux-overhaul/requirements.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[示例](plans/ux-overhaul/prototype/index.html)、[计划](plans/ux-overhaul/plan.md)、[进度](plans/ux-overhaul/progress.md)、[本包记录](logs/2026-12-20_ui-design-prototype.md) |
 | 钱迹单入口引导、分类错误原因与本地易用性修复 | [本包记录](logs/2026-11-15_qianji-guided-import.md)、[数据工具](modules/data-tools.md)；仅本地，生产未更新 |
 | 0.1.2+3三端生产、钱迹自动完整导入及新版UI | [本包记录](logs/2026-10-27_qianji-auto-import-production.md)、[数据工具](modules/data-tools.md)、[生产模块](modules/production-deployment.md) |
 | GitHub 公开源码、Alpha 构建与校验清单 | [发布记录](logs/2026-10-25_github-publication.md)、[工作区说明](modules/workspace.md) |
