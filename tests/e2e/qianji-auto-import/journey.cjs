@@ -39,7 +39,8 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'auto-handoff-mobile.png') });
     receipt.phases.push('mobile-layout');
     await page.reload({ waitUntil: 'load' });
-    await page.getByRole('tab', { name: '大文件导入', exact: true }).click();
+    await page.getByRole('tab', { name: '导入', exact: true }).click();
+    await page.getByRole('button', { name: '打开完整导入', exact: true }).click();
     await page.getByRole('button', { name: /^QianJi_synthetic_105\.xlsx/ }).waitFor();
     receipt.phases.push('source-survives-real-reload');
     if (receipt.requests.length !== 1 || receipt.requests[0] !== '/preview-parse') throw new Error('Unexpected upload or financial request');

@@ -189,6 +189,9 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
               kind: item.type,
               name: item.name,
               scopeId: item.scopeId,
+              categoryKind: item.type == 'category'
+                  ? item.payload['kind'] as String?
+                  : null,
             ),
         for (final item in [...view.books, ...view.bills, ...view.budgets])
           if (!item.deleted &&

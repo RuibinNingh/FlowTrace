@@ -1,4 +1,26 @@
-# 钱迹普通入口自动转完整导入验收
+# 钱迹导入引导验收
+
+## 2026-11-15 当前流程
+
+支持stage时，`DataToolsPage`直接进入共享`StageImportPanel`：选择文件后自动上传/读取，分类直接展示并保持草稿，预览后仍需最后确认。`tool/import_preview.dart`是合成入口，使用独立run命名的WASM SQLite，不访问普通数据库；生产入口仍为`lib/main.dart`。
+
+`serve_guided_preview.py`只监听127.0.0.1:18208，调用真实`open_stage_source`解析器；stage、job和预览状态仅在内存模拟，不连接PG、不登录生产、不产生正式账务或真实同步。`serve_preview.py`仍提供旧小批解析器辅助；下方旧journey脚本只对应历史界面，不用于当前验收。
+
+```powershell
+# 仓库根目录；用新的绝对输出路径，避免Windows shader工具的相对路径问题。
+& server/.venv/Scripts/python.exe tests/e2e/qianji-auto-import/create_guided_fixture.py
+Set-Location apps/flowtrace
+flutter --no-version-check build web --release --no-pub --target tool/import_preview.dart --pwa-strategy=none --no-web-resources-cdn --no-wasm-dry-run --output C:/Ruibin_Ningh/program/FlowTrace/work/flowtrace-dev/humanized-import-preview-20261115-final
+Set-Location ../..
+$env:FLOWTRACE_QIANJI_PREVIEW_DIR='C:/Ruibin_Ningh/program/FlowTrace/work/flowtrace-dev/humanized-import-preview-20261115-final'
+& server/.venv/Scripts/python.exe tests/e2e/qianji-auto-import/serve_guided_preview.py
+# 在另一终端使用可用的Node和Playwright依赖运行：
+node tests/e2e/qianji-auto-import/guided_journey.cjs
+```
+
+新旅程验证一次真实picker、自动上传读取、3类选择、105条预览、390×844布局、确认对话框取消、刷新重开和暗色主题；确认前不允许apply请求。合成文件含101支出/3退款/1收入，不复制私人单元格。回执、ARIA及截图在忽略的`outputs/validation/humanized-import-20261115/`，最后执行结果见[任务记录](../../../AI/logs/2026-11-15_qianji-guided-import.md)。这不代替普通账号、真实PG/worker与原生设备验收；容量上限也未由此证明。
+
+## 2026-10-27 历史验收
 
 生产入口仍为`lib/main.dart`。`tool/import_preview.dart`仅验证真实DataToolsPage、StageImportStore与WASM SQLite；必须提供独立run，数据库名为`flowtrace-import-preview-<run>`，不访问普通flowtrace库。测试身份/目录为合成；回环服务的`/preview-parse`调用真实Python小批mapping解析器，不连接PG，也不提供上传、apply或undo。
 

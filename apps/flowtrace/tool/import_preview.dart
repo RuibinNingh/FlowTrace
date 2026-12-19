@@ -13,6 +13,7 @@ import 'package:flowtrace/core/network/api_failure.dart';
 import 'package:flowtrace/data/data_tools/data_tools_repository.dart';
 import 'package:flowtrace/data/data_tools/stage_import_lease.dart';
 import 'package:flowtrace/data/data_tools/stage_import_store.dart';
+import 'package:flowtrace/data/data_tools/data_tools_models.dart';
 import 'package:flowtrace/data/local/app_database.dart';
 import 'package:flowtrace/data/local/local_repository.dart';
 import 'package:flowtrace/features/data_tools/data_tools_page.dart';
@@ -38,6 +39,29 @@ Future<void> main() async {
   );
   await local.registerSpace(space);
   final authority = ChangeNotifier();
+  Future<Map<String, Object?>> previewRequest(
+    String method,
+    String path, {
+    String? bodyJson,
+    List<int>? bytes,
+    Map<String, String>? headers,
+  }) async {
+    final response = http.Request(
+      method,
+      Uri.base.resolve('/preview-stage$path'),
+    )..headers.addAll(headers ?? {'Content-Type': 'application/json'});
+    if (bytes != null) {
+      response.bodyBytes = bytes;
+    } else if (bodyJson != null) {
+      response.body = bodyJson;
+    }
+    final result = await http.Response.fromStream(await response.send());
+    if (result.statusCode >= 400) {
+      throw ApiFailure('preview_only', '隔离预览请求未完成', status: result.statusCode);
+    }
+    return dataToolsObject(jsonDecode(result.body));
+  }
+
   final data = DataToolsLease(
     space: space,
     clientId: _id(2),
@@ -61,6 +85,9 @@ Future<void> main() async {
         );
         return (jsonDecode(response.body) as Map).cast<String, Object?>();
       }
+      if (path.contains('/import-stages')) {
+        return previewRequest(method, path, bodyJson: bodyJson);
+      }
       throw const ApiFailure('preview_only', '此隔离页面只验证解析和本机原件保存。');
     },
     download: (path, {method = 'GET', body, maxBytes = 1024}) async =>
@@ -70,12 +97,23 @@ Future<void> main() async {
     data: data,
     sessionId: _id(4),
     supportsStages: true,
-    upload: (path, bytes, headers) async =>
-        throw const ApiFailure('preview_only', '此隔离页面不向业务服务器上传。'),
+    upload: (path, bytes, chunkSha256) => previewRequest(
+      'PUT',
+      path,
+      bytes: bytes,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Chunk-SHA256': chunkSha256,
+      },
+    ),
   );
   runApp(
     MaterialApp(
       theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: Uri.base.queryParameters['theme'] == 'dark'
+          ? ThemeMode.dark
+          : ThemeMode.light,
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -92,7 +130,16 @@ Future<void> main() async {
               timezone: 'Asia/Shanghai',
             ),
           ],
-          resources: const [],
+          resources: [
+            for (var n = 0; n < 2; n++)
+              DataToolsResourceOption(
+                id: _id(20 + n),
+                kind: 'category',
+                name: n == 0 ? '日常消费' : '其他收入',
+                scopeId: _id(10),
+                categoryKind: n == 0 ? 'expense' : 'income',
+              ),
+          ],
         ),
         onMutation: (_, result, {required undo}) async =>
             throw StateError('No financial writes in acceptance'),

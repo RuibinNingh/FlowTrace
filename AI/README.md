@@ -10,6 +10,7 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
+| 钱迹单入口引导、分类错误原因与本地易用性修复 | [本包记录](logs/2026-11-15_qianji-guided-import.md)、[数据工具](modules/data-tools.md)；仅本地，生产未更新 |
 | 0.1.2+3三端生产、钱迹自动完整导入及新版UI | [本包记录](logs/2026-10-27_qianji-auto-import-production.md)、[数据工具](modules/data-tools.md)、[生产模块](modules/production-deployment.md) |
 | GitHub 公开源码、Alpha 构建与校验清单 | [发布记录](logs/2026-10-25_github-publication.md)、[工作区说明](modules/workspace.md) |
 | 0.1.1+2生产Web、Windows/APK下载与回退 | [部署记录](logs/2026-10-24_client-production-deployment.md)、[生产模块](modules/production-deployment.md)、[Linux手册](../deployment/linux/README.md) |

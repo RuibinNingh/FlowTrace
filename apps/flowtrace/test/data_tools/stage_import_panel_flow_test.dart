@@ -80,6 +80,7 @@ void main() {
     Future<void> Function(StageImportLease)? refresh,
     Future<String> Function(StageImportLease, Uint8List, String)? upload,
     Future<XFile?> Function()? chooseImage,
+    List<StageImportResourceOption> resources = const [],
   }) async {
     await tester.binding.setSurfaceSize(const Size(1100, 1500));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -96,6 +97,7 @@ void main() {
             refreshProjection: refresh,
             uploadImage: upload,
             chooseImage: chooseImage,
+            resources: resources,
             destinations: [
               StageImportDestination(
                 id: qid(2),
@@ -110,7 +112,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('合成钱迹.csv'));
+    await tester.ensureVisible(find.text('处理详情与恢复'));
+    await tester.tap(find.text('处理详情与恢复'));
     await tester.pumpAndSettle();
     return key;
   }
@@ -179,8 +182,7 @@ void main() {
         projections++;
       },
     );
-    await tap(tester, '获取服务器状态');
-    await tap(tester, '查看原始资源清单');
+    await tap(tester, '立即刷新');
     expect(rig.bodies['apply'], isNull);
     await tap(tester, '生成完整导入预览');
     expect(rig.bodies['preview'], hasLength(1));
@@ -245,7 +247,7 @@ void main() {
         projections++;
       },
     );
-    await tap(tester, '获取服务器状态');
+    await tap(tester, '立即刷新');
     expect(find.text('正式导入：执行失败'), findsOneWidget);
     final button = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, '确认正式导入'),
@@ -256,12 +258,21 @@ void main() {
     expect(find.text('已导入并同步最新资料。'), findsNothing);
   });
 
-  Future<void> prime(StageRig source, List<Map<String, Object?>> items) async {
+  Future<void> prime(
+    StageRig source,
+    List<Map<String, Object?>> items, {
+    bool qianji = false,
+  }) async {
     await source.init();
     await source.store.stage(
       source.lease,
       bytes: stageBytes(30),
-      format: ImportFileKind.flowtraceJson,
+      format: qianji ? ImportFileKind.qianjiCsv : ImportFileKind.flowtraceJson,
+      mapping: qianji
+          ? {
+              'template_mapping': {'scope_id': qid(2), 'timezone': 'UTC'},
+            }
+          : const {},
       fileName: '合成钱迹.csv',
       stageId: source.stageId,
     );
@@ -281,6 +292,32 @@ void main() {
       }),
     );
   }
+
+  StageImportLease requirementsLease(
+    StageRig source,
+    Future<Map<String, Object?>> Function(
+      String,
+      String,
+      Future<Map<String, Object?>> Function(),
+    )
+    handler,
+  ) => delegateLease(source.lease, (method, path, next) async {
+    final endpoint = Uri.parse(path).pathSegments.last;
+    if (method == 'GET' && endpoint == source.stageId) {
+      return (await source.store.read(
+        source.fixture.space,
+        source.stageId,
+      ))!.remote!.body;
+    }
+    if (method == 'GET' && endpoint == 'jobs') {
+      return {
+        'stage_id': source.stageId,
+        'stage_version': source.version,
+        'jobs': <Object?>[],
+      };
+    }
+    return handler(method, path, next);
+  });
 
   testWidgets('已发布且本机原件已释放，新会话仍需明确续接后才能正式撤销', (tester) async {
     final rig = MutationRig();
@@ -347,7 +384,7 @@ void main() {
       isEmpty,
     );
     expect(rig.bodies['apply'], isNull);
-    await tap(tester, '获取服务器状态');
+    await tap(tester, '立即刷新');
     await openConfirmation(tester, '撤销这次正式导入', '确认撤销这个批次');
     await tap(tester, '确认撤销这个批次');
     expect(rig.bodies['undo'], hasLength(1));
@@ -357,7 +394,58 @@ void main() {
     expect(rig.source.uploaded, hasLength(1));
   });
 
-  testWidgets('跨页选择真实落草稿，重开从首全核，未读末页不能保存完整映射', (tester) async {
+  testWidgets('同名分类按收支匹配，重名候选留给用户选择', (tester) async {
+    final source = StageRig();
+    addTearDown(source.close);
+    final items = [
+      for (final entry in [(1, '支出 · 饮食'), (2, '支出 · 其他')])
+        {
+          'position': entry.$1,
+          'kind': 'category',
+          'source_kind': 'name',
+          'source_key': entry.$2,
+          'resource_type': null,
+          'first_line': entry.$1 + 1,
+          'attachment_source': null,
+        },
+    ];
+    await prime(source, items, qianji: true);
+    final lease = requirementsLease(
+      source,
+      (_, path, next) async => path.contains('/requirements')
+          ? requirementPage(source, items, items)
+          : next(),
+    );
+    await mount(
+      tester,
+      source,
+      lease,
+      resources: [
+        for (final entry in [
+          (501, '饮食', 'expense'),
+          (502, '饮食', 'income'),
+          (503, '其他', 'expense'),
+          (504, '其他', 'expense'),
+        ])
+          StageImportResourceOption(
+            id: qid(entry.$1),
+            name: entry.$2,
+            kind: 'category',
+            scopeId: qid(2),
+            categoryKind: entry.$3,
+          ),
+      ],
+    );
+    final draft = (await source.store.read(
+      source.fixture.space,
+      source.stageId,
+    ))!.mappingDraft!;
+    expect(draft.choice(StageImportRequirement.parse(items[0])), qid(501));
+    expect(draft.choice(StageImportRequirement.parse(items[1])), isNull);
+    expect(source.calls.any((call) => call.contains('/apply')), isFalse);
+  });
+
+  testWidgets('自动读取完整清单，跨页选择保存且重开仍保留', (tester) async {
     final source = StageRig();
     addTearDown(source.close);
     final items = [
@@ -374,7 +462,7 @@ void main() {
     ];
     await prime(source, items);
     final cursors = <String?>[];
-    final lease = delegateLease(source.lease, (method, path, next) async {
+    final lease = requirementsLease(source, (method, path, next) async {
       final uri = Uri.parse(path);
       expect(uri.path.endsWith('/requirements'), isTrue);
       final cursor = uri.queryParameters['cursor'];
@@ -384,7 +472,6 @@ void main() {
           : requirementPage(source, items, [items[1]]);
     });
     await mount(tester, source, lease);
-    await tap(tester, '查看原始资源清单');
     final first = StageImportRequirement.parse(items.first);
     await tester.ensureVisible(
       find.byKey(ValueKey('${stageRequirementKey(first)}:null')),
@@ -406,7 +493,7 @@ void main() {
       ))!.mappingDraft!.choice(first),
       qid(2),
     );
-    await tap(tester, '下一页原始资源');
+    await tap(tester, '下一页分类');
     final second = StageImportRequirement.parse(items.last);
     await tester.ensureVisible(
       find.byKey(ValueKey('${stageRequirementKey(second)}:null')),
@@ -434,8 +521,7 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
     await mount(tester, source, lease);
-    await tap(tester, '查看原始资源清单');
-    expect(cursors, [null, 'page-2', null]);
+    expect(cursors, [null, 'page-2', null, 'page-2']);
     expect(
       find.byKey(ValueKey('${stageRequirementKey(first)}:${qid(2)}')),
       findsOneWidget,
@@ -446,7 +532,15 @@ void main() {
             find.widgetWithText(OutlinedButton, '保存资源选择并重新解析'),
           )
           .onPressed,
-      isNull,
+      isNotNull,
+    );
+    await tap(tester, '从首重新核对资源（选择保留）');
+    await tap(tester, '显示需要核对的分类');
+    expect(cursors, [null, 'page-2', null, 'page-2', null, 'page-2']);
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('${stageRequirementKey(first)}:${qid(2)}')),
+      findsOneWidget,
     );
   });
 
@@ -464,8 +558,8 @@ void main() {
     };
     final items = [item];
     await prime(source, items);
-    final lease = delegateLease(
-      source.lease,
+    final lease = requirementsLease(
+      source,
       (method, path, next) async => requirementPage(source, items, items),
     );
     var uploads = 0;
@@ -481,7 +575,6 @@ void main() {
         return qid(90);
       },
     );
-    await tap(tester, '查看原始资源清单');
     final requirement = StageImportRequirement.parse(item);
     await tester.ensureVisible(
       find.byKey(

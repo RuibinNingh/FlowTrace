@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flowtrace/data/data_tools/stage_import_lease.dart';
+import 'package:flowtrace/data/data_tools/data_tools_models.dart';
 import 'package:flowtrace/features/data_tools/stage_import_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,7 +60,7 @@ void main() {
     return key;
   }
 
-  testWidgets('选择原件先完整落本机，无上传或财务效果', (tester) async {
+  testWidgets('选择文件先完整落本机，再自动上传，不写账单', (tester) async {
     await mount(
       tester,
       // Native cross_file ignores `name`; supplying its synthetic path makes
@@ -67,9 +68,9 @@ void main() {
       chooseFile: () async =>
           XFile.fromData(stageBytes(25), path: '合成原件.csv', name: '合成原件.csv'),
     );
-    await tester.tap(find.text('选择并保存原件'));
+    await tester.tap(find.text('选择账单文件'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('原始文件已保存在本机'), findsOneWidget);
+    expect(find.textContaining('文件已保存'), findsOneWidget);
     final records = await rig.store.list(rig.fixture.space);
     expect(records, hasLength(1));
     expect(records.single.stored.fileName, '合成原件.csv');
@@ -80,7 +81,7 @@ void main() {
       'currency_scale': 2,
     });
     await rig.store.verifySource(records.single);
-    expect(rig.calls, isEmpty);
+    expect(rig.calls.any((call) => call.contains('/apply')), isFalse);
     expect(
       await rig.fixture.db.select(rig.fixture.db.pendingOperations).get(),
       isEmpty,
@@ -90,11 +91,12 @@ void main() {
   testWidgets('继续上传后仅显示真实待解析状态，不出现导入成功', (tester) async {
     await rig.stage(stageBytes(25));
     await mount(tester);
-    await tester.tap(find.text('合成钱迹.csv'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('继续上传与解析'));
-    await tester.tap(find.text('继续上传与解析'));
-    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('继续读取文件'));
+    await tester.tap(find.text('继续读取文件'));
+    for (var frame = 0; frame < 20; frame++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     expect(find.textContaining('等待解析'), findsWidgets);
     expect(find.text('导入成功'), findsNothing);
     expect(
@@ -102,6 +104,7 @@ void main() {
       isEmpty,
     );
     expect(rig.calls.any((call) => call.contains('/sync/')), isFalse);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('未协商stage能力明确说明，原件可保存但上传不可点', (tester) async {
@@ -115,13 +118,35 @@ void main() {
         upload: original.upload,
       ),
     );
-    expect(find.textContaining('当前服务器尚未开放大文件导入'), findsOneWidget);
-    await tester.tap(find.text('合成钱迹.csv'));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('当前服务器不支持此导入流程'), findsOneWidget);
+
     final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '继续上传与解析'),
+      find
+          .ancestor(
+            of: find.text('继续读取文件'),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is FilledButton,
+            ),
+          )
+          .first,
     );
     expect(button.onPressed, isNull);
+    expect(rig.calls, isEmpty);
+  });
+
+  testWidgets('重复选择同一文件和账本复用进度，不新增导入尝试', (tester) async {
+    final key = await mount(tester);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final saved = key.currentState!.stageSource(
+        bytes: stageBytes(25),
+        fileName: '合成原件.csv',
+        format: ImportFileKind.qianjiCsv,
+        destinationId: qid(2),
+      );
+      await tester.pumpAndSettle();
+      expect(await saved, isTrue);
+    }
+    expect(await rig.store.list(rig.fixture.space), hasLength(1));
     expect(rig.calls, isEmpty);
   });
 
@@ -129,7 +154,9 @@ void main() {
     await rig.stage(stageBytes(25));
     final chooser = Completer<XFile?>();
     final key = await mount(tester, chooseFile: () => chooser.future);
-    await tester.tap(find.text('选择并保存原件'));
+    await tester.tap(find.text('选择其他文件或账本'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择账单文件'));
     await tester.pump();
     expect(await key.currentState!.prepareForUpdate(), isFalse);
     chooser.complete(null);

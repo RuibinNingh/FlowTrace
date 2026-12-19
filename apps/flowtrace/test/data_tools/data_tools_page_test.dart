@@ -211,7 +211,11 @@ void main() {
   }
 
   Future<void> selectFile(WidgetTester tester) async {
-    await tester.tap(find.text('选择数据文件'));
+    await tester.tap(
+      find.text(
+        find.text('选择账单文件').evaluate().isNotEmpty ? '选择账单文件' : '选择数据文件',
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -262,7 +266,7 @@ void main() {
   );
 
   testWidgets(
-    'complete import keeps the already selected source without upload or apply',
+    'complete import keeps the source and starts reading without applying',
     (tester) async {
       final stages = StageRig();
       await stages.init();
@@ -272,22 +276,18 @@ void main() {
       ];
       await mount(tester, stages: stages);
       await selectFile(tester);
-      final target = find.text('钱迹原始导出 / 超过50条完整导入');
-      await tester.ensureVisible(target);
-      await tester.tap(target);
-      await tester.pumpAndSettle();
       final saved = await stages.store.list(stages.fixture.space);
       expect(saved, hasLength(1));
       expect(saved.single.stored.fileName, 'synthetic.json');
       expect(saved.single.stored.format, 'flowtrace_json');
       await stages.store.verifySource(saved.single);
-      expect(stages.calls, isEmpty);
+      expect(stages.calls.any((call) => call.contains('/apply')), isFalse);
       expect(applied, isNull);
       expect(
         await fixture.db.select(fixture.db.pendingOperations).get(),
         isEmpty,
       );
-      expect(find.textContaining('所选原件已完整保存在本机'), findsOneWidget);
+      expect(find.text('把钱迹账单导入流迹'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -323,14 +323,16 @@ void main() {
           sha256.convert(original).toString(),
         );
         await stages.store.verifySource(saved.single);
-        expect(parseCalls, 1);
-        expect(stages.calls, isEmpty);
+        expect(parseCalls, 0);
+        expect(stages.calls.any((call) => call.contains('/apply')), isFalse);
         expect(applied, isNull);
         expect(
           await fixture.db.select(fixture.db.pendingOperations).get(),
           isEmpty,
         );
-        expect(find.textContaining('已自动切换到完整导入'), findsOneWidget);
+        expect(find.text('把钱迹账单导入流迹'), findsOneWidget);
+        expect(find.text('大文件导入'), findsNothing);
+        expect(stages.calls, isNotEmpty);
         expect(tester.takeException(), isNull);
       },
     );
@@ -351,7 +353,7 @@ void main() {
       expect(saved.single.stored.expectedBytes, original.length);
       await stages.store.verifySource(saved.single);
       expect(parseCalls, 0);
-      expect(stages.calls, isEmpty);
+      expect(stages.calls.any((call) => call.contains('/apply')), isFalse);
       expect(applied, isNull);
     },
   );
@@ -367,17 +369,17 @@ void main() {
       parseErrors = [
         {'row': 1, 'field': '表头', 'code': 'unsupported_qianji_columns'},
       ];
-      await mount(tester, stages: stages);
+      await mount(tester);
       await selectFile(tester);
       expect(await stages.store.list(stages.fixture.space), isEmpty);
       expect(find.textContaining('未识别钱迹表头'), findsOneWidget);
-      expect(stages.calls, isEmpty);
+      expect(stages.calls.any((call) => call.contains('/apply')), isFalse);
       expect(applied, isNull);
     },
   );
 
   testWidgets(
-    'failed automatic source persistence retains the selected Qianji file for retry',
+    'failed source persistence leaves the original untouched and does not upload',
     (tester) async {
       final stages = StageRig(sourceBudget: 1);
       await stages.init();
@@ -393,11 +395,11 @@ void main() {
       final state = tester.state<DataToolsPageState>(
         find.byType(DataToolsPage),
       );
-      expect(await state.prepareForUpdate(), isFalse);
+      expect(await state.prepareForUpdate(), isTrue);
       await tester.tap(find.text('导入').first);
       await tester.pumpAndSettle();
-      expect(find.text(selectedFileName), findsOneWidget);
-      expect(stages.calls, isEmpty);
+      expect(find.text('选择账单文件'), findsOneWidget);
+      expect(stages.calls.any((call) => call.contains('/apply')), isFalse);
       expect(applied, isNull);
     },
   );

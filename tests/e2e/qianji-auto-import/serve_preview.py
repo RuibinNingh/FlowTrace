@@ -5,6 +5,7 @@ from functools import partial
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 
 from flowtrace_server.imports.parsers import ImportFormatError
@@ -52,5 +53,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == '__main__':
     root = Path(__file__).resolve().parents[3]
-    directory = root / 'work/flowtrace-dev/qianji-auto-import-preview'
+    directory = Path(
+        os.environ.get(
+            'FLOWTRACE_QIANJI_PREVIEW_DIR',
+            str(root / 'work/flowtrace-dev/qianji-auto-import-preview'),
+        )
+    )
     ThreadingHTTPServer(('127.0.0.1', 18208), partial(Handler, directory=directory)).serve_forever()
