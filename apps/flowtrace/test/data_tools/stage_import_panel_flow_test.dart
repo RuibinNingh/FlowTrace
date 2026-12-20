@@ -371,7 +371,7 @@ void main() {
     await frames(tester, 30);
     expect(rig.bodies['undo'], hasLength(1));
     expect(projections, 2);
-    expect(find.text('账本已恢复到导入前'), findsOneWidget);
+    expect(find.text('已移除这批新增账单'), findsOneWidget);
     expectPlainLanguage(tester);
     expect(
       await rig.source.fixture.db
@@ -461,6 +461,7 @@ void main() {
     StageRig source,
     List<Map<String, Object?>> items, {
     bool qianji = false,
+    bool paths = false,
   }) async {
     await source.init();
     await source.store.stage(
@@ -469,7 +470,11 @@ void main() {
       format: qianji ? ImportFileKind.qianjiCsv : ImportFileKind.flowtraceJson,
       mapping: qianji
           ? {
-              'template_mapping': {'scope_id': qid(2), 'timezone': 'UTC'},
+              'template_mapping': {
+                'scope_id': qid(2),
+                'timezone': 'UTC',
+                if (paths) 'category_paths': true,
+              },
             }
           : const {},
       fileName: '合成钱迹.csv',
@@ -587,7 +592,7 @@ void main() {
     await tester.tap(find.byKey(const Key('ft-confirm')));
     await frames(tester, 30);
     expect(rig.bodies['undo'], hasLength(1));
-    expect(find.text('账本已恢复到导入前'), findsOneWidget);
+    expect(find.text('已移除这批新增账单'), findsOneWidget);
     expect(projections, 2);
     expect(rig.source.createBodies, hasLength(1));
     expect(rig.source.uploaded, hasLength(1));
@@ -649,157 +654,191 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('没有同名分类时默认新建同名分类；服务器确认后才保存对应，并自动预览', (tester) async {
-    final source = StageRig();
-    addTearDown(source.close);
-    final items = [categoryItem(1, '支出 · 饮食'), categoryItem(2, '支出 · 宵夜')];
-    await prime(source, items, qianji: true);
-    final hash = requirementsHash(items);
-    var remote = <String, Object?>{
-      ...(await source.store.read(
+  for (final atomic in [false, true]) {
+    testWidgets('缺失分类使用发布事务 $atomic，确认分类后自动预览', (tester) async {
+      final source = StageRig();
+      addTearDown(source.close);
+      final label = atomic ? '支出 · 餐食 / 宵夜' : '支出 · 宵夜';
+      final items = [categoryItem(1, '支出 · 饮食'), categoryItem(2, label)];
+      await prime(source, items, qianji: true, paths: atomic);
+      final hash = requirementsHash(items);
+      var remote = <String, Object?>{
+        ...(await source.store.read(
+          source.fixture.space,
+          source.stageId,
+        ))!.remote!.body,
+        'row_count': 0,
+      };
+      final mappings = <Map<String, Object?>>[];
+      var previews = 0;
+      final lease = delegateLease(source.lease, (method, path, next) async {
+        final endpoint = Uri.parse(path).pathSegments.last;
+        final version = remote['stage_version'] as int;
+        if (method == 'GET' && endpoint == source.stageId) return remote;
+        if (method == 'GET' && endpoint == 'jobs') {
+          return {
+            'stage_id': source.stageId,
+            'stage_version': version,
+            'jobs': <Object?>[],
+          };
+        }
+        if (method == 'GET' && endpoint == 'requirements') {
+          return {
+            'stage_id': source.stageId,
+            'stage_version': version,
+            'requirements_hash': hash,
+            'items': atomic
+                ? [
+                    items.first,
+                    {
+                      ...items.last,
+                      'parent_name': '餐食',
+                      'row_count': 1,
+                      'totals': <Object?>[],
+                    },
+                  ]
+                : items,
+            'has_more': false,
+            'next_cursor': null,
+          };
+        }
+        if (method == 'POST' && endpoint == 'preview') {
+          previews++;
+          remote = {
+            ...remote,
+            'status': 'ready',
+            'preview_hash': List.filled(64, 'b').join(),
+            'preview_job_id': qid(76),
+          };
+          return {
+            'stage_id': source.stageId,
+            'stage_version': version,
+            'job_id': qid(76),
+            'status': 'parsed',
+          };
+        }
+        throw StateError('unexpected $method $path');
+      });
+      // The mapping PUT needs its body, which the delegate does not receive.
+      final created = <StageImportNewResource>[];
+      final accepted = Completer<void>();
+      late StageImportLease capturing;
+      capturing = StageImportLease(
+        supportsStages: true,
+        capabilities: {
+          if (atomic) ...{
+            'import-create-categories-v1',
+            'import-requirement-stats-v1',
+            'qianji-category-path-v1',
+          },
+        },
+        sessionId: lease.sessionId,
+        upload: lease.upload,
+        data: DataToolsLease(
+          space: lease.data.space,
+          clientId: lease.data.clientId,
+          epoch: lease.data.epoch,
+          supportsGroupPull: true,
+          isCurrent: lease.data.isCurrent,
+          download: lease.data.download,
+          request: (method, path, {body, bodyJson, bodyBytes, contentType}) {
+            if (method == 'PUT' && path.endsWith('/mapping')) {
+              final incoming = dataToolsObject(jsonDecode(bodyJson!));
+              final mapping = dataToolsObject(incoming['mapping']);
+              mappings.add(mapping);
+              remote = {
+                ...remote,
+                'stage_version': (remote['stage_version'] as int) + 1,
+                'mapping_hash': stageMappingHash(mapping),
+                'requirements_version': (remote['stage_version'] as int) + 1,
+              };
+              return Future.value(remote);
+            }
+            return lease.data.request(
+              method,
+              path,
+              body: body,
+              bodyJson: bodyJson,
+              bodyBytes: bodyBytes,
+              contentType: contentType,
+            );
+          },
+        ),
+      );
+      await mount(
+        tester,
+        source,
+        capturing,
+        resources: [
+          StageImportResourceOption(
+            id: qid(501),
+            name: '饮食',
+            kind: 'category',
+            scopeId: qid(2),
+            categoryKind: 'expense',
+          ),
+        ],
+        createResources: (lease, items) async {
+          created.addAll(items);
+          await accepted.future;
+        },
+      );
+      final night = StageImportRequirement.parse(items[1]);
+      final draft = (await source.store.read(
         source.fixture.space,
         source.stageId,
-      ))!.remote!.body,
-      'row_count': 0,
-    };
-    final mappings = <Map<String, Object?>>[];
-    var previews = 0;
-    final lease = delegateLease(source.lease, (method, path, next) async {
-      final endpoint = Uri.parse(path).pathSegments.last;
-      final version = remote['stage_version'] as int;
-      if (method == 'GET' && endpoint == source.stageId) return remote;
-      if (method == 'GET' && endpoint == 'jobs') {
-        return {
-          'stage_id': source.stageId,
-          'stage_version': version,
-          'jobs': <Object?>[],
-        };
+      ))!.mappingDraft!;
+      final newId = draft.choice(night)!;
+      expect(newId, isNot(qid(501)));
+      expect(find.text('2 个分类已经对好了'), findsOneWidget);
+      expect(find.text('将新建'), findsOneWidget);
+      expect(find.text('到这一步都不会改动你的账本'), findsOneWidget);
+      expectPlainLanguage(tester);
+
+      await tester.tap(find.byKey(const Key('import-confirm-mapping')));
+      await frames(tester, 20);
+      if (!atomic) {
+        expect(created, hasLength(1));
+        expect(created.single.id, newId);
+        expect(created.single.type, 'category');
+        expect(created.single.name, '宵夜');
+        expect(created.single.categoryKind, 'expense');
+        expect(created.single.scopeId, qid(2));
+        // D1: the mapping waits until the server accepted the new category.
+        expect(mappings, isEmpty);
+        expect(previews, 0);
+        expect(find.text('正在新建分类…'), findsOneWidget);
+
+        accepted.complete();
+      } else {
+        expect(created, isEmpty);
       }
-      if (method == 'GET' && endpoint == 'requirements') {
-        return {
-          'stage_id': source.stageId,
-          'stage_version': version,
-          'requirements_hash': hash,
-          'items': items,
-          'has_more': false,
-          'next_cursor': null,
-        };
+      await frames(tester, 40);
+      expect(mappings, hasLength(1));
+      final names = dataToolsObject(
+        dataToolsObject(mappings.single['template_mapping'])['category_names'],
+      );
+      expect(names['支出 · 饮食'], qid(501));
+      expect(names[label], newId);
+      if (atomic) {
+        final plan = mappings.single['create_categories'] as List;
+        expect(plan, hasLength(2));
+        expect(plan.first['client_id'], names['支出 · 餐食']);
+        expect(plan.last['name'], '宵夜');
+        expect(plan.last['parent_source_key'], '支出 · 餐食');
+        expect(plan.last['client_id'], newId);
+      } else {
+        expect(mappings.single.containsKey('create_categories'), isFalse);
       }
-      if (method == 'POST' && endpoint == 'preview') {
-        previews++;
-        remote = {
-          ...remote,
-          'status': 'ready',
-          'preview_hash': List.filled(64, 'b').join(),
-          'preview_job_id': qid(76),
-        };
-        return {
-          'stage_id': source.stageId,
-          'stage_version': version,
-          'job_id': qid(76),
-          'status': 'parsed',
-        };
-      }
-      throw StateError('unexpected $method $path');
+      // D3: the preview follows without another tap.
+      expect(previews, 1);
+      expect(find.byKey(const Key('import-apply')), findsOneWidget);
+      if (!atomic) expect(find.textContaining('新建分类「宵夜」'), findsOneWidget);
+      expect(source.calls.any((call) => call.contains('/apply')), isFalse);
+      expectPlainLanguage(tester);
+      await tester.pumpWidget(const SizedBox());
     });
-    // The mapping PUT needs its body, which the delegate does not receive.
-    final created = <StageImportNewResource>[];
-    final accepted = Completer<void>();
-    late StageImportLease capturing;
-    capturing = StageImportLease(
-      supportsStages: true,
-      sessionId: lease.sessionId,
-      upload: lease.upload,
-      data: DataToolsLease(
-        space: lease.data.space,
-        clientId: lease.data.clientId,
-        epoch: lease.data.epoch,
-        supportsGroupPull: true,
-        isCurrent: lease.data.isCurrent,
-        download: lease.data.download,
-        request: (method, path, {body, bodyJson, bodyBytes, contentType}) {
-          if (method == 'PUT' && path.endsWith('/mapping')) {
-            final incoming = dataToolsObject(jsonDecode(bodyJson!));
-            final mapping = dataToolsObject(incoming['mapping']);
-            mappings.add(mapping);
-            remote = {
-              ...remote,
-              'stage_version': (remote['stage_version'] as int) + 1,
-              'mapping_hash': stageMappingHash(mapping),
-              'requirements_version': (remote['stage_version'] as int) + 1,
-            };
-            return Future.value(remote);
-          }
-          return lease.data.request(
-            method,
-            path,
-            body: body,
-            bodyJson: bodyJson,
-            bodyBytes: bodyBytes,
-            contentType: contentType,
-          );
-        },
-      ),
-    );
-    await mount(
-      tester,
-      source,
-      capturing,
-      resources: [
-        StageImportResourceOption(
-          id: qid(501),
-          name: '饮食',
-          kind: 'category',
-          scopeId: qid(2),
-          categoryKind: 'expense',
-        ),
-      ],
-      createResources: (lease, items) async {
-        created.addAll(items);
-        await accepted.future;
-      },
-    );
-    final night = StageImportRequirement.parse(items[1]);
-    final draft = (await source.store.read(
-      source.fixture.space,
-      source.stageId,
-    ))!.mappingDraft!;
-    final newId = draft.choice(night)!;
-    expect(newId, isNot(qid(501)));
-    expect(find.text('2 个分类已经对好了'), findsOneWidget);
-    expect(find.text('将新建'), findsOneWidget);
-    expect(find.text('到这一步都不会改动你的账本'), findsOneWidget);
-    expectPlainLanguage(tester);
-
-    await tester.tap(find.byKey(const Key('import-confirm-mapping')));
-    await frames(tester, 20);
-    expect(created, hasLength(1));
-    expect(created.single.id, newId);
-    expect(created.single.type, 'category');
-    expect(created.single.name, '宵夜');
-    expect(created.single.categoryKind, 'expense');
-    expect(created.single.scopeId, qid(2));
-    // D1: the mapping waits until the server accepted the new category.
-    expect(mappings, isEmpty);
-    expect(previews, 0);
-    expect(find.text('正在新建分类…'), findsOneWidget);
-
-    accepted.complete();
-    await frames(tester, 40);
-    expect(mappings, hasLength(1));
-    expect(
-      dataToolsObject(mappings.single['template_mapping'])['category_names'],
-      {'支出 · 饮食': qid(501), '支出 · 宵夜': newId},
-    );
-    // D3: the preview follows without another tap.
-    expect(previews, 1);
-    expect(find.byKey(const Key('import-apply')), findsOneWidget);
-    expect(find.textContaining('新建分类「宵夜」'), findsOneWidget);
-    expect(source.calls.any((call) => call.contains('/apply')), isFalse);
-    expectPlainLanguage(tester);
-    await tester.pumpWidget(const SizedBox());
-  });
-
+  }
   testWidgets('新建分类没被服务器确认：说清楚并保留选择，不保存对应', (tester) async {
     final source = StageRig();
     addTearDown(source.close);

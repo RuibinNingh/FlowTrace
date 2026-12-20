@@ -36,9 +36,10 @@ final class DataToolsResourceOption {
     required this.name,
     required this.scopeId,
     this.categoryKind,
+    this.parentId,
   });
   final String id, kind, name, scopeId;
-  final String? categoryKind;
+  final String? categoryKind, parentId;
 }
 
 final class DataToolsCatalog {
@@ -957,7 +958,19 @@ class DataToolsPageState extends State<DataToolsPage> {
     authorityKey: widget.authorityKey,
     chooseFile: widget.chooseFile,
     chooseImage: widget.chooseImage,
-    refreshProjection: widget.refreshStageProjection,
+    refreshProjection: widget.refreshStageProjection == null
+        ? null
+        : (lease) async {
+            await widget.refreshStageProjection!(lease);
+            lease.check();
+            final updated = await widget.loadCatalog(lease.data);
+            lease.check();
+            if (mounted) {
+              setState(() => _catalog = updated);
+              await WidgetsBinding.instance.endOfFrame;
+              lease.check();
+            }
+          },
     createResources: widget.createResources,
     visible: _tab == 0,
     extraRecords: _historyEntries,
@@ -975,6 +988,7 @@ class DataToolsPageState extends State<DataToolsPage> {
           kind: resource.kind,
           scopeId: resource.scopeId,
           categoryKind: resource.categoryKind,
+          parentId: resource.parentId,
         ),
     ],
     destinations: [

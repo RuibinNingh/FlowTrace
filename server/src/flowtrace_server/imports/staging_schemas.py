@@ -54,7 +54,16 @@ StageRowStatus = Literal[
 ]
 
 
+class StageCategory(ClosedModel):
+    source_key: str = Field(min_length=1, max_length=2000)
+    name: Name
+    kind: Literal["expense", "income"]
+    client_id: Identifier
+    parent_source_key: str | None = Field(min_length=1, max_length=2000)
+
+
 class StageTemplateMapping(TemplateMapping):
+    category_paths: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     account_names: dict[str, Identifier] = Field(default_factory=dict, max_length=STAGE_MAX_ROWS)
     category_names: dict[str, Identifier] = Field(default_factory=dict, max_length=STAGE_MAX_ROWS)
     tag_names: dict[str, Identifier] = Field(default_factory=dict, max_length=STAGE_MAX_ROWS)
@@ -69,6 +78,9 @@ class StageTemplateMapping(TemplateMapping):
 
 
 class StageMapping(ClosedModel):
+    create_categories: list[StageCategory] = Field(
+        default_factory=list, max_length=STAGE_MAX_ROWS, exclude_if=lambda value: not value
+    )
     source_namespace: str = Field(default="file-import", min_length=1, max_length=80)
     template_mapping: StageTemplateMapping | None = None
     scope_mapping: dict[Identifier, Identifier] = Field(
@@ -466,6 +478,7 @@ class ReferenceTotal(ClosedModel):
 
 
 class StageRequirementStats(StageRequirement):
+    parent_name: str | None = Field(default=None, max_length=2000, exclude_if=lambda v: v is None)
     row_count: int = Field(ge=1, le=STAGE_MAX_ROWS)
     totals: list[ReferenceTotal]
 

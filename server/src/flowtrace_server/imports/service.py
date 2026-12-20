@@ -42,6 +42,7 @@ from .models import ImportBatch, ImportItem
 from .parsers import canonical, decode_json, digest
 from .publishing import publish_changes
 from .schemas import ImportRequest, UndoRequest
+from .stage_categories import install_categories, undo_categories
 
 REFERENCE_FIELDS = {
     "book_id",
@@ -414,6 +415,8 @@ def preview_import_in_transaction(
                 )
                 can_apply, pending_transfers = False, {}
             transfer_receipts = []
+            if can_apply:
+                install_categories(session, principal, body, preview_scopes, {}, budget)
             for command in commands if can_apply else []:
                 budget()
                 if status_by_target[command.entity_id] == "duplicate":
@@ -553,6 +556,7 @@ def apply_import_in_transaction(
     )
     transfer_receipts = []
     created, duplicates, changed, items = [], [], {}, []
+    category_receipts = install_categories(session, principal, body, scopes, changed, budget)
     for position, command in enumerate(commands):
         budget()
         row = source_by_target[command.entity_id]
@@ -654,6 +658,8 @@ def apply_import_in_transaction(
     }
     if published is not None:
         result.update(publication_id=str(publication_id), commit_ids=list(published.commit_ids))
+    if category_receipts:
+        result["category_receipts"] = category_receipts
     batch.required_scopes, batch.result = [str(i) for i in sorted(scopes)], deepcopy(result)
     assert_active_principal(session, principal, lock=True)
     if before_commit:
@@ -764,6 +770,9 @@ def undo_import_in_transaction(
         budget()
         for event in events:
             changed[(event.scope_id, event.entity_type, event.entity_id)] = event
+    if publication_id is not None and batch.result.get("category_receipts"):
+        kept = undo_categories(session, principal, batch, scopes, changed, budget)
+        batch.result = {**batch.result, "kept_categories": kept}
     restore_private_orphans(session, principal, transferred, check_budget=budget)
     published = None
     if publication_id is not None:

@@ -285,11 +285,14 @@ class StageImportPanelState extends State<StageImportPanel>
   Future<void> _undo([StageImportRecord? record]) async {
     final count =
         flow.summary?.count ?? (record ?? flow.selected)?.remote?.rowCount;
+    final categories = flow.includesCategoryPlan(record ?? flow.selected)
+        ? '未被使用或修改的新分类也会删除。'
+        : '新建的分类会保留。';
     final confirmed = await showFtConfirm(
       context,
       title: '撤销这次导入？',
       message:
-          '会删除这次导入的${count == null ? '' : ' $count 笔'}账单，新建的分类会保留。'
+          '会删除这次导入的${count == null ? '' : ' $count 笔'}账单。$categories'
           '如果其中有账单在导入后被你改过，撤销会停下，账本保持不变。',
       confirm: '撤销导入',
     );

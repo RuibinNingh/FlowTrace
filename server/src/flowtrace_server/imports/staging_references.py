@@ -23,31 +23,35 @@ class SourceReference:
     source_key: str
     resource_type: str | None
     first_line: int
+    parent_name: str | None = None
 
     @property
     def identity(self):
         return self.kind, self.source_kind, self.resource_type, self.source_key
 
 
-def qianji_references(raw, line, *, check_budget, exported=False):
+def qianji_references(raw, line, *, check_budget, exported=False, paths=False):
     """Yield names even when a later amount/date/mapping check rejects a row."""
     if not isinstance(raw, dict) or None in raw:
         return
 
-    def add(kind, value):
+    def add(kind, value, parent=None):
         check_budget()
         if value in (None, ""):
             return
         if not isinstance(value, str) or not 1 <= len(value) <= 2000 or "\x00" in value:
             raise ImportFormatError("mapping_source_value_invalid", row=line)
-        yield SourceReference(kind, "name", value, None, line)
+        yield SourceReference(kind, "name", value, None, line, parent)
 
     yield from add("account", raw.get("账户1"))
     if raw.get("类型") in {"转账", "还款"}:
         yield from add("account", raw.get("账户2"))
     yield from add(
         "category",
-        export_category_name(raw) if exported else raw.get("二级分类") or raw.get("分类"),
+        export_category_name(raw, paths=paths)
+        if exported
+        else raw.get("二级分类") or raw.get("分类"),
+        raw.get("分类") or None if exported and paths and raw.get("二级分类") else None,
     )
     tags = raw.get("标签", "")
     if isinstance(tags, str):

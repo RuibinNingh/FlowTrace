@@ -53,11 +53,51 @@ int stageChunkCount(int sourceBytes) =>
 Map<String, Object?> stageMapping(Map<String, Object?> raw) {
   dataToolsKeys(raw, {}, {
     'source_namespace',
+    'create_categories',
     'template_mapping',
     'scope_mapping',
     'resource_mapping',
     'attachment_transfers',
   });
+  if (raw.containsKey('create_categories')) {
+    final categories = raw['create_categories'];
+    if (categories is! List ||
+        categories.length > 200000 ||
+        raw['template_mapping'] == null) {
+      throw const FormatException('要新建的分类无效。');
+    }
+    final ids = <String>{};
+    final sources = <String>{};
+    for (final value in categories) {
+      final item = dataToolsObject(value);
+      dataToolsKeys(item, {
+        'client_id',
+        'source_key',
+        'name',
+        'kind',
+        'parent_source_key',
+      });
+      final key = item['source_key'],
+          name = item['name'],
+          parent = item['parent_source_key'];
+      if (!ids.add(dataToolsUuid(item['client_id'])) ||
+          key is! String ||
+          key.isEmpty ||
+          key.runes.length > 2000 ||
+          !sources.add(key) ||
+          name is! String ||
+          name.trim().isEmpty ||
+          name.runes.length > 80 ||
+          !{'expense', 'income'}.contains(item['kind']) ||
+          parent != null &&
+              (parent is! String ||
+                  parent.isEmpty ||
+                  parent.runes.length > 2000 ||
+                  parent == key)) {
+        throw const FormatException('要新建的分类信息不完整。');
+      }
+    }
+  }
   final namespace = raw['source_namespace'];
   if (namespace != null &&
       (namespace is! String ||
@@ -85,6 +125,7 @@ Map<String, Object?> stageMapping(Map<String, Object?> raw) {
       {
         'currency',
         'currency_scale',
+        'category_paths',
         'account_names',
         'category_names',
         'tag_names',
@@ -92,6 +133,10 @@ Map<String, Object?> stageMapping(Map<String, Object?> raw) {
       },
     );
     dataToolsUuid(template['scope_id']);
+    if (template.containsKey('category_paths') &&
+        template['category_paths'] is! bool) {
+      throw const FormatException('分类层级设置无效。');
+    }
     if (template['timezone'] is! String ||
         (template['timezone'] as String).isEmpty ||
         (template['timezone'] as String).runes.length > 100) {

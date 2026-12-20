@@ -70,3 +70,10 @@ parse只写暂存，preview为rollback-only领域检查；正式apply/undo全批
 
 - `import-stage-summary-v1` 允许 GET `/api/v1/data-tools/import-stages/{stage_id}/summary?stage_version=N`。同 rows 校验本人、原会话、客户端、代次、版本、原件保留状态。只能读取 ready、applying、applied、undoing、undone 的完整预览。版本、预览状态或行数不一致返回 409，已清理返回 410。返回 stage_id、stage_version、preview_hash、row_count、by_status、by_bill_type、totals、date_range、linked_refunds、categories_to_create。状态计数覆盖整批；仅对 new 且为账单的行统计类型、日期范围和合计。按 currency、currency_scale 分组，支出、收入、退款、报销入账分别提供 expense_minor、income_minor、refund_minor、reimbursement_minor，均为非负十进制整数串。金额按本金统计，不净额抵销，不使用浮点。linked_refunds 只计有分摊的新增退款。非账单行不进入金额，日期可为空。
 - `import-requirement-stats-v1` 允许在原 requirements GET 上加 `include_stats=true`。默认仍为原闭合结构。解析时为每项引用记录 row_count 和按币种的 totals（currency、currency_scale、amount_minor）。同一行同一项只计一次，未能确认金额时不展示该项合计。金额口径为源行本金，包含后续会跳过的重复行。新元数据与原清单同事务、同版本、同时清理，不参与 requirements_hash，不能用来建立授权或推断映射。旧记录无统计时省略附加字段。
+
+## 2026-12-20 导入时新建分类（import-create-categories-v1）
+
+- 仅在钱迹来源完成解析之后，映射 PUT 可附带非空 `mapping.create_categories`。每项为闭合对象 `{source_key, name, kind, parent_source_key, client_id}`。名称为去首尾空白后的原名（1–80 个字符），类型为 income 或 expense，父来源可为 null。client_id 为拟建分类 UUID，必须等于 template_mapping.category_names[source_key]。同一次更新不得改变来源路径模式。不得创建来源以外的分类，唯一例外是同一来源的一级父分类。无新建项、无路径能力时原有序列化及哈希保持不变。
+- 只允许目标账本有写权限的调用者操作，校验来源、类型、层级、父类、ID 和同父同类型同名冲突。409 import_category_conflict 仅在有权访问的账本通过 error.details.category_id 返回同名现有分类 ID。客户端刷新目录并重新核对，不能直接覆盖冻结命令。
+- 预览在可回滚的保存点内按父子顺序校验，账本零持久写入。实际发布在同一事务先建分类再写入账单，沿用分组发布、预览版本、权限、幂等和单次提交上限。分类计划进入发布请求摘要，不占用原始文件行、来源去重或账单笔数。每个拟建子类须被真实账单引用，自动父类须有真实子类。
+- 事务内记录分类 ID、作用域、修订及内容摘要。撤销先按原规则校验全部账单并逆序删除，再逆序处理新分类，修改过或仍被其他记录、预算、子分类使用的分类保留，其他错误整批回滚。保留数量通过统一历史返回。释放原件不影响上述证明及撤销。旧 50 行导入不接受该字段。

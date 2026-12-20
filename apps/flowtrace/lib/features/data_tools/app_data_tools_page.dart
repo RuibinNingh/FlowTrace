@@ -311,6 +311,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
               kind: item.type,
               name: item.name,
               scopeId: item.scopeId,
+              parentId: item.payload['parent_id'] as String?,
               categoryKind: item.type == 'category'
                   ? item.payload['kind'] as String?
                   : null,

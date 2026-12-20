@@ -26,6 +26,7 @@ from .service import (
     operations_for,
     target_ids,
 )
+from .stage_categories import category_commands, validate_stage_categories
 from .staging import _current, _now, _stage, stage_work_context
 from .staging_holds import acquire_stage_holds, release_stage_holds, validate_original_sources
 from .staging_models import ImportStage, ImportStageRow
@@ -75,6 +76,9 @@ def request_stage_preview(session, principal, stage_id, body):
         parsed = session.get(BackgroundJob, stage.parse_job_id)
         if parsed is None or parsed.status != "succeeded":
             raise ApiError("import_stage_parse_incomplete", 409)
+        validate_stage_categories(
+            session, principal, stage, StageMapping.model_validate(stage.mapping)
+        )
         acquire_stage_holds(session, principal, stage)
         intent = StagePreviewJob(
             action="preview",
@@ -148,7 +152,15 @@ def snapshot_from_authorized_stage(session, stage, *, check_budget):
                 rows.append(parsed.row)
             if next(stored, None) is not None or len(rows) != stage.row_count:
                 raise ApiError("import_stage_rows_changed", 409)
+            commands = category_commands(mapping, stage.batch_id)
+            if commands:
+                # Each category is used by the file, or is the parent of a used category.
+                used = {row.payload.get("category_id") for row in rows if row.entity_type == "bill"}
+                used.update(c.payload.parent_id for c in commands if c.entity_id in used)
+                if any(c.entity_id not in used for c in commands):
+                    raise ApiError("import_category_plan_invalid", 422)
             return PublicationStageSnapshot(
+                category_commands=commands,
                 stage_id=stage.id,
                 batch_id=stage.batch_id,
                 user_id=stage.owner_user_id,

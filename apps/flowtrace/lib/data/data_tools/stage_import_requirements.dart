@@ -18,12 +18,14 @@ final class StageImportRequirement extends StageImportWire {
   String get sourceKey => value['source_key'] as String;
   String? get resourceType => value['resource_type'] as String?;
   int get firstLine => value['first_line'] as int;
+  String? get parentName => value['parent_name'] as String?;
   int? get rowCount => value['row_count'] as int?;
   List<StageCurrencySum> get totals => value['totals'] == null
       ? const []
       : StageCurrencySum.parseList(value['totals'], reference: true);
   Map<String, Object?> get hashFields => {...body}
     ..remove('row_count')
+    ..remove('parent_name')
     ..remove('totals');
   String get identity =>
       canonicalSyncJson([kind, sourceKind, resourceType, sourceKey]);
@@ -46,7 +48,7 @@ final class StageImportRequirement extends StageImportWire {
         'first_line',
         'attachment_source',
       },
-      {'row_count', 'totals'},
+      {'row_count', 'totals', 'parent_name'},
     );
     if (raw.containsKey('row_count') || raw.containsKey('totals')) {
       stageInteger(raw['row_count'], 1, 200000);
@@ -64,6 +66,19 @@ final class StageImportRequirement extends StageImportWire {
       throw const FormatException('原始资源引用无效。');
     }
     final kind = raw['kind'], type = raw['resource_type'];
+    final parent = raw['parent_name'];
+    if (parent != null &&
+        (kind != 'category' ||
+            raw['source_kind'] != 'name' ||
+            parent is! String ||
+            parent.trim().isEmpty ||
+            parent.runes.length > 2000 ||
+            parent.contains('\u0000') ||
+            !key.contains(
+              ' · ${parent.replaceAll('%', '%25').replaceAll('/', '%2F')} / ',
+            ))) {
+      throw const FormatException('原始分类路径无效。');
+    }
     if (raw['source_kind'] == 'name') {
       if (!{'account', 'category', 'tag', 'image'}.contains(kind) ||
           type != null ||

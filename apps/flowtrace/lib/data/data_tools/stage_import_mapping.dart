@@ -13,6 +13,7 @@ Map<String, Object?> normalizeStageMapping(Map<String, Object?> input) {
   if (raw['template_mapping'] != null) {
     final source = dataToolsObject(raw['template_mapping']);
     template = {
+      if (source['category_paths'] == true) 'category_paths': true,
       'scope_id': source['scope_id'],
       'timezone': source['timezone'],
       'currency': source['currency'] ?? 'CNY',
@@ -29,6 +30,8 @@ Map<String, Object?> normalizeStageMapping(Map<String, Object?> input) {
   return {
     'source_namespace': raw['source_namespace'] ?? 'file-import',
     'template_mapping': template,
+    if ((raw['create_categories'] as List?)?.isNotEmpty == true)
+      'create_categories': raw['create_categories'],
     for (final key in [
       'scope_mapping',
       'resource_mapping',

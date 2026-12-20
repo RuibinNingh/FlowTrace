@@ -10,7 +10,9 @@ class ServiceUnavailable(Exception):
     """Public response never contains a database error or DSN."""
 
 
-def error_response(status: int, code: str, message: str) -> JSONResponse:
+def error_response(
+    status: int, code: str, message: str, *, category_id: str | None = None
+) -> JSONResponse:
     return JSONResponse(
         status_code=status,
         content={
@@ -18,7 +20,7 @@ def error_response(status: int, code: str, message: str) -> JSONResponse:
                 "code": code,
                 "message": message,
                 "request_id": request_id_context.get() or "unavailable",
-                "details": {},
+                "details": {"category_id": category_id} if category_id else {},
             }
         },
         headers={"Cache-Control": "no-store"},

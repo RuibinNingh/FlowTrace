@@ -134,6 +134,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "import-stages-v1",
                 "import-stage-summary-v1",
                 "import-requirement-stats-v1",
+                "import-create-categories-v1",
+                "qianji-category-path-v1",
                 "attachments",
                 "diagnostics",
                 "reports-v1",

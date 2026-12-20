@@ -15,7 +15,7 @@ from pydantic import Field
 
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.sync.common import run_transaction
-from flowtrace_server.sync.schemas import ClosedModel, Identifier, Revision
+from flowtrace_server.sync.schemas import ClosedModel, Identifier, Operation, Revision
 
 from .attachment_sources import AttachmentSource
 from .http_schemas import ImportPreview, TransferReceipt
@@ -47,6 +47,7 @@ class PublicationStageSnapshot:
     resource_mapping: dict[str, str] = field(default_factory=dict)
     attachment_transfers: dict[str, str] = field(default_factory=dict)
     attachment_sources: tuple[AttachmentSource, ...] = ()
+    category_commands: tuple[Operation, ...] = ()
 
 
 class _PublicationDocument(ImportDocument):
@@ -57,6 +58,9 @@ class _PublicationDocument(ImportDocument):
 
 
 class _PublicationRequest(ImportRequest):
+    category_commands: list[Operation] = Field(
+        default_factory=list, max_length=200000, exclude_if=lambda value: not value
+    )
     stage_id: Identifier
     stage_version: int = Field(ge=1, le=2**31 - 1)
     source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -80,6 +84,7 @@ def request_from_stage(snapshot: PublicationStageSnapshot, principal):
     # six-entity financial rule. No model_construct, oversized HTTP input, or
     # post-validation replacement is used to bypass the public row limit.
     return _PublicationRequest(
+        category_commands=list(snapshot.category_commands),
         stage_id=str(snapshot.stage_id),
         stage_version=snapshot.version,
         source_sha256=snapshot.source_sha256,
@@ -98,7 +103,18 @@ def request_from_stage(snapshot: PublicationStageSnapshot, principal):
     )
 
 
+class CategoryReceipt(ClosedModel):
+    id: Identifier
+    scope_id: Identifier
+    revision: int = Field(ge=1)
+    payload_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class PublicationApplied(ClosedModel):
+    category_receipts: list[CategoryReceipt] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    kept_categories: int | None = Field(default=None, exclude_if=lambda v: v is None)
     batch_id: Identifier
     publication_id: Identifier
     status: Literal["applied", "undone"]

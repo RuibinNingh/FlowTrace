@@ -121,7 +121,11 @@ class RequirementCollector:
                     "source_key": item.source_key,
                     "resource_type": item.resource_type,
                     "key_sha256": key,
-                    "stats": {"row_count": self.counts[identity], "totals": totals},
+                    "stats": {
+                        "row_count": self.counts[identity],
+                        "totals": totals,
+                        **({"parent_name": reference.parent_name} if reference.parent_name else {}),
+                    },
                     "first_line": item.first_line,
                     "attachment_sha256": source.sha256 if source else None,
                     "attachment_size_bytes": source.size_bytes if source else None,

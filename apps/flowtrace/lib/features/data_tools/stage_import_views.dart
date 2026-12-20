@@ -1336,13 +1336,13 @@ final class StageViews {
           const FtLabel('已撤销'),
           const SizedBox(height: 6),
           Text(
-            '账本已恢复到导入前',
+            '已移除这批新增账单',
             textAlign: TextAlign.center,
             style: FlowText.leadSmall.copyWith(color: t.ink),
           ),
           const SizedBox(height: FlowSpace.x2),
           Text(
-            '这次导入的账单都已删除。需要的话可以重新导入。',
+            '重复跳过的账单和其他记录保持不变。',
             textAlign: TextAlign.center,
             style: FlowText.body.copyWith(color: t.ink2),
           ),
@@ -1351,7 +1351,7 @@ final class StageViews {
     ),
     _buttons(context, [
       FtButton(
-        '重新导入',
+        '选择其他文件',
         key: const Key('import-restart'),
         onPressed: flow.startOver,
       ),

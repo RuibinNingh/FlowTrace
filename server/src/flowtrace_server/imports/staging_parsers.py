@@ -107,7 +107,11 @@ def _validated_rows(
         try:
             if qianji:
                 references = qianji_references(
-                    raw, line, check_budget=check_budget, exported=export_context is not None
+                    raw,
+                    line,
+                    check_budget=check_budget,
+                    exported=export_context is not None,
+                    paths=getattr(template, "category_paths", False),
                 )
                 if export_context is not None:
                     defined = export_context.definition(raw)

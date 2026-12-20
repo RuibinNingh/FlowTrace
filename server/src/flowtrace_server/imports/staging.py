@@ -22,6 +22,7 @@ from flowtrace_server.jobs.models import BackgroundJob
 from flowtrace_server.sync.common import require_current_client, run_transaction
 
 from .parsers import digest
+from .stage_categories import validate_stage_categories
 from .staging_holds import release_stage_holds
 from .staging_models import ImportStage, ImportStageRow, ImportStageUploadChunk
 from .staging_requirements import clear_stage_requirements
@@ -175,6 +176,8 @@ def create_stage(session, principal, body, *, policy=StagePolicy()):
         state = _current(session, principal, epoch=body.sync_epoch, client_id=body.client_id)
         if not body.format.startswith("qianji_") and body.mapping.template_mapping is not None:
             raise ApiError("template_mapping_not_applicable", 422)
+        if body.mapping.create_categories:
+            raise ApiError("import_category_plan_invalid", 422)
         identifier = UUID(body.stage_id) if body.stage_id is not None else uuid4()
         if body.stage_id is not None:
             existing = session.scalar(
@@ -449,6 +452,7 @@ def update_stage_mapping(session, principal, stage_id, body):
         row = _stage(session, principal, stage_id, state, version=body.stage_version)
         if not row.format.startswith("qianji_") and body.mapping.template_mapping is not None:
             raise ApiError("template_mapping_not_applicable", 422)
+        validate_stage_categories(session, principal, row, body.mapping)
         _invalidate(session, row)
         row.mapping = body.mapping.model_dump(mode="json")
         if row.sealed_at is not None:

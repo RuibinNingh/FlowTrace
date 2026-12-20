@@ -9,6 +9,8 @@
 
 ## 当前行为
 
+2026-12-20 [暂存导入](../../contracts/import-stages-v1.md) 和 [钱迹导出](../../contracts/qianji-export-v1.md) 支持非空分类计划及按需两级路径，旧请求字段形状与摘要保持。
+
 2026-12-20 [导入暂存契约](../../contracts/import-stages-v1.md)新增可选整批汇总和来源引用统计。
 
 2026-12-20 [同步契约](../../contracts/sync-v1.md)新增只读变更通知，[分组拉取](../../contracts/group-sync-v1.md)补充可重试的并发中止范围。

@@ -21896,6 +21896,60 @@
         ],
         "title": "StageApply"
       },
+      "StageCategory": {
+        "properties": {
+          "source_key": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Source Key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income"
+            ],
+            "title": "Kind"
+          },
+          "client_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Client Id"
+          },
+          "parent_source_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Source Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_key",
+          "name",
+          "kind",
+          "client_id",
+          "parent_source_key"
+        ],
+        "title": "StageCategory"
+      },
       "StageChunkReceipt": {
         "properties": {
           "stage_id": {
@@ -22368,6 +22422,14 @@
       },
       "StageMapping": {
         "properties": {
+          "create_categories": {
+            "items": {
+              "$ref": "#/components/schemas/StageCategory"
+            },
+            "type": "array",
+            "maxItems": 200000,
+            "title": "Create Categories"
+          },
           "source_namespace": {
             "type": "string",
             "maxLength": 80,
@@ -22740,6 +22802,18 @@
                 "type": "null"
               }
             ]
+          },
+          "parent_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Name"
           },
           "row_count": {
             "type": "integer",
@@ -23707,6 +23781,11 @@
             "type": "object",
             "maxProperties": 200000,
             "title": "Image Urls"
+          },
+          "category_paths": {
+            "type": "boolean",
+            "title": "Category Paths",
+            "default": false
           }
         },
         "additionalProperties": false,

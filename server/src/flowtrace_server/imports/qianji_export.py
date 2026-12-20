@@ -55,7 +55,11 @@ def source_identifier(value):
     return str(uuid5(NAMESPACE_URL, EXPORT_NAMESPACE + ":" + value))
 
 
-def export_category_name(raw):
+def category_segment(value):
+    return value.replace("%", "%25").replace("/", "%2F")
+
+
+def export_category_name(raw, *, paths=False):
     """Export names are scoped by financial kind, unlike legacy V10 names.
 
     Ordinary income/expense commands require their category kind to match.
@@ -67,6 +71,13 @@ def export_category_name(raw):
         return ""
     if not isinstance(category, str) or "\x00" in category:
         raise ImportFormatError("mapping_source_value_invalid", field="分类")
+    if paths:
+        category = category_segment(category)
+        if raw.get("二级分类") and raw.get("分类"):
+            parent = raw["分类"]
+            if not isinstance(parent, str) or "\x00" in parent:
+                raise ImportFormatError("mapping_source_value_invalid", field="分类")
+            category = category_segment(parent) + " / " + category
     key = ("收入" if raw.get("类型") == "收入" else "支出") + " · " + category
     if len(key) > 2000:
         raise ImportFormatError("mapping_source_value_invalid", field="分类")
@@ -106,7 +117,10 @@ class ExportContext:
         source = self.sources[raw["ID"]]
         receipt = source.kind in {"退款", "报销入账"}
         public = {key: raw.get(key, "") for key in PUBLIC_COLUMNS}
-        public["分类"], public["二级分类"] = export_category_name(raw), ""
+        key = export_category_name(raw, paths=getattr(mapping, "category_paths", False))
+        if key not in mapping.category_names:
+            key = export_category_name(raw)
+        public["分类"], public["二级分类"] = key, ""
         if receipt:
             public["类型"] = "收入"
         result = convert_public_record(public, "", mapping, line, allow_seconds=True)

@@ -17,7 +17,9 @@ from sqlalchemy.inspection import inspect
 from flowtrace_server.auth.errors import ApiError
 
 from .models import ImportBatch, ImportItem
+from .stage_categories import category_commands, proof
 from .staging_models import ImportPublication, ImportPublicationChunk, ImportStage
+from .staging_schemas import StageMapping
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,13 @@ def published_stage_context(session, principal, stage, *, check_budget):
     ):
         _invalid()
     check_budget()
+    if receipt.get("category_receipts") or stage.mapping.get("create_categories"):
+        try:
+            commands = category_commands(StageMapping.model_validate(stage.mapping), batch.id)
+        except (ApiError, ValueError):
+            _invalid()
+        if receipt.get("category_receipts") != [proof(c) for c in commands]:
+            _invalid()
     # ImportItems are the durable undo index. A missing index entry must not
     # silently mark an untouched imported entity as successfully undone.
     item_count = session.scalar(

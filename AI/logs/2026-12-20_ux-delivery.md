@@ -36,6 +36,12 @@ S1 服务端通知和客户端调度已接入。按仓库映射核对客户端�
 
 I1/I2 按契约先行实施，新增 0017_import_stats，隔离库迁移与 tests/data_tools/test_import_stats.py、test_staging_requirements.py、test_staging_parsers.py 合计 37 项通过。客户端把零行假预览改为真实的一笔测试输入，修复分页尚未就绪时可点导入。flutter test --no-pub test/data_tools test/ui 共 144 通过，含新旧汇总隐私与超范围整数字符串，定向分析通过。服务端 OpenAPI 已导出，数据工具、服务端、契约与客户端模块已核对。
 
+### I3、I4 分类发布与钱迹父子路径
+
+- 扩展导入契约、分组发布与 Flutter 映射计划。冲突只返回已授权账本内同名 ID，前端刷新目录再让用户核对。发布后保留分类证明，撤销按逆序处理，保留数量供 I6 展示。
+- `pg.py unit pytest -q tests/data_tools/test_stage_categories.py tests/data_tools/test_import_stats.py tests/data_tools/test_qianji_export.py tests/data_tools/test_qianji_export_integration.py` 共 35 项通过。覆盖原子预览、重放、权限、冲突、修改与后续引用、105 行退款和旧摘要兼容。服务端 Ruff 检查通过，已导出 OpenAPI。
+- 首轮客户端 134 通过，两处旧撤销标题断言失效。更新断言、补发布时父子分类场景并修复三处 lint，`flutter analyze --no-pub lib/data/data_tools lib/features/data_tools test/data_tools` 无问题，`flutter test --no-pub test/data_tools test/ui` 145 通过。
+
 ## 未执行验证
 
 本任务不含线上配置变更、生产部署、真实账本操作或推送。分阶段验证随进度补记。

@@ -40,9 +40,10 @@ final class StageImportResourceOption {
     required this.kind,
     required this.scopeId,
     this.categoryKind,
+    this.parentId,
   });
   final String id, name, kind, scopeId;
-  final String? categoryKind;
+  final String? categoryKind, parentId;
 }
 
 /// A category or tag the user chose to create during the mapping step (D1).
@@ -266,6 +267,8 @@ class StageImportFlow extends ChangeNotifier {
   List<StageImportDestination> _destinations;
   List<StageImportResourceOption> _resources;
   final _created = <StageImportResourceOption>[];
+  bool _atomicCategories = false;
+  bool _reviewCategories = false;
   final _newKinds = <String, String>{};
   String? _destinationId;
   ImportFileKind? _manualFormat;
@@ -397,7 +400,8 @@ class StageImportFlow extends ChangeNotifier {
 
   bool get mappingSaved {
     final draft = _draft, reader = _reader, record = _selected;
-    return draft != null &&
+    return !_reviewCategories &&
+        draft != null &&
         reader != null &&
         record != null &&
         reader.complete &&
@@ -464,6 +468,11 @@ class StageImportFlow extends ChangeNotifier {
   List<String> get createdCategoryNames =>
       _createdNames[_selected?.stageId] ?? const [];
 
+  bool includesCategoryPlan(StageImportRecord? record) =>
+      (record?.mappingDraft?.mapping['create_categories'] as List?)
+          ?.isNotEmpty ==
+      true;
+
   String? get destinationName {
     final record = _selected;
     if (record == null) return destination?.name;
@@ -479,6 +488,12 @@ class StageImportFlow extends ChangeNotifier {
     if (id == null) return null;
     for (final option in [..._resources, ..._created]) {
       if (option.id == id) return option.name;
+    }
+    final mapping = _selected?.mappingDraft?.mapping;
+    for (final planned
+        in (mapping?['create_categories'] as List? ?? const [])) {
+      final item = dataToolsObject(planned);
+      if (item['client_id'] == id) return item['name'] as String;
     }
     return null;
   }
@@ -519,6 +534,10 @@ class StageImportFlow extends ChangeNotifier {
     _selected = null;
     _clearDetail();
     _confirmed.clear();
+    _created.clear();
+    _createdNames.clear();
+    _summaries.clear();
+    _newKinds.clear();
     _previewRequested.clear();
     _reconnect = false;
     _loaded = false;
@@ -659,6 +678,10 @@ class StageImportFlow extends ChangeNotifier {
               ? {
                   'template_mapping': {
                     'scope_id': destination!.id,
+                    if (lease.supports('qianji-category-path-v1') &&
+                        lease.supports('import-create-categories-v1') &&
+                        lease.supports('import-requirement-stats-v1'))
+                      'category_paths': true,
                     'timezone': destination.timezone,
                     'currency': destination.currency,
                     'currency_scale': destination.currencyScale,
@@ -785,9 +808,19 @@ class StageImportFlow extends ChangeNotifier {
     }
     final key = item.sourceKey;
     for (final prefix in ['支出 · ', '收入 · ']) {
-      if (key.startsWith(prefix)) return key.substring(prefix.length);
+      if (key.startsWith(prefix)) {
+        final value = key.substring(prefix.length);
+        if (item.kind != 'category' || !_hasCategoryPaths) return value;
+        return value.replaceAll('%2F', '/').replaceAll('%25', '%');
+      }
     }
     return key;
+  }
+
+  bool get _hasCategoryPaths {
+    final template = _draft?.mapping['template_mapping'];
+    return template != null &&
+        dataToolsObject(template)['category_paths'] == true;
   }
 
   /// Existing choices for one requirement: id → name.
@@ -822,7 +855,11 @@ class StageImportFlow extends ChangeNotifier {
           !(kind == 'account' && option.scopeId == _userScope)) {
         continue;
       }
-      result[option.id] = option.name;
+      final parent = option.parentId;
+      final parentName = parent == null ? null : resourceName(parent);
+      result[option.id] = parentName == null
+          ? option.name
+          : '$parentName / ${option.name}';
     }
     return result;
   }
@@ -839,6 +876,17 @@ class StageImportFlow extends ChangeNotifier {
           .toList();
     }
     if (item.sourceKind != 'name' || item.kind == 'image') return const [];
+    if (item.kind == 'category' && _hasCategoryPaths) {
+      final source = _sourceName(item).trim().toLowerCase();
+      return optionsFor(item).entries
+          .where((e) {
+            final resource = _resources.where((r) => r.id == e.key).firstOrNull;
+            return (resource?.parentId == null) == (item.parentName == null) &&
+                e.value.trim().toLowerCase() == source;
+          })
+          .map((e) => e.key)
+          .toList();
+    }
     final source = item.sourceKey.trim();
     final names = <String>{source};
     final separator = source.lastIndexOf(' · ');
@@ -852,6 +900,7 @@ class StageImportFlow extends ChangeNotifier {
   /// Close names: one contains the other (at least two characters each).
   List<String> _similar(StageImportRequirement item) {
     if (item.sourceKind != 'name' || item.kind == 'image') return const [];
+    if (item.kind == 'category' && _hasCategoryPaths) return const [];
     final source = _sourceName(item).trim();
     if (source.runes.length < 2) return const [];
     return optionsFor(item).entries
@@ -869,7 +918,8 @@ class StageImportFlow extends ChangeNotifier {
   List<String> similarFor(StageImportRequirement item) => _similar(item);
 
   bool canCreate(StageImportRequirement item) =>
-      createResources != null &&
+      (createResources != null ||
+          _atomicCategories && item.kind == 'category') &&
       item.sourceKind == 'name' &&
       (item.kind == 'category' || item.kind == 'tag');
 
@@ -1001,9 +1051,124 @@ class StageImportFlow extends ChangeNotifier {
         _draft = draft;
       });
 
-  /// “确认分类，预览账单”: creates the new categories/tags (D1), waits until
-  /// the server accepted them, then saves the mapping. The preview follows
-  /// automatically.
+  /// Build the private stage intent once. A retry after a lost response must
+  /// retain the same parent UUIDs as the frozen PUT, even after a restart.
+  StageImportMappingDraft _planCategories(
+    List<StageMappingRow> rows,
+    String scope,
+  ) {
+    final draft = _draft!;
+    final mapping = draft.mapping;
+    final template = dataToolsObject(mapping['template_mapping']);
+    final oldNames = dataToolsObject(template['category_names'] ?? {});
+    final previous = <String, String>{
+      for (final value in mapping['create_categories'] as List? ?? const [])
+        dataToolsObject(value)['source_key'] as String:
+            dataToolsObject(value)['client_id'] as String,
+    };
+    final names = <String, Object?>{
+      for (final row in rows)
+        if (row.item.kind == 'category' && row.item.sourceKind == 'name')
+          row.item.sourceKey: oldNames[row.item.sourceKey],
+    };
+    final categories = <String, Map<String, Object?>>{};
+    void plan(String key, String name, String kind, String id, String? parent) {
+      if (name.trim().isEmpty || name.trim().runes.length > 80) {
+        throw const ApiFailure(
+          'stage_category_parent',
+          '新分类名称需在 1 到 80 个字以内，请改选已有分类。',
+        );
+      }
+      names[key] = id;
+      categories[key] = {
+        'source_key': key,
+        'name': name.trim(),
+        'kind': kind,
+        'client_id': id,
+        'parent_source_key': parent,
+      };
+    }
+
+    for (final row in rows) {
+      if (row.item.kind != 'category' || row.match != StageMatch.create) {
+        continue;
+      }
+      final key = row.item.sourceKey, kind = row.categoryKind!;
+      final parent = row.item.parentName;
+      String? parentKey;
+      var name = row.name;
+      if (parent != null) {
+        parentKey = key.substring(0, key.indexOf(' / '));
+        name = row.name.substring(parent.length + 3);
+        if (!names.containsKey(parentKey)) {
+          final existing = _resources
+              .where(
+                (r) =>
+                    r.kind == 'category' &&
+                    r.scopeId == scope &&
+                    r.categoryKind == kind &&
+                    r.parentId == null &&
+                    r.name.trim().toLowerCase() == parent.trim().toLowerCase(),
+              )
+              .toList();
+          if (existing.length > 1) {
+            throw const ApiFailure(
+              'stage_category_parent',
+              '有多个同名的一级分类，请为子分类选择已有的对应项。',
+            );
+          }
+          if (existing.isNotEmpty) {
+            names[parentKey] = existing.single.id;
+          } else {
+            plan(
+              parentKey,
+              parent,
+              kind,
+              previous[parentKey] ?? _uuid.v4(),
+              null,
+            );
+          }
+        }
+      }
+      plan(key, name, kind, row.target!, parentKey);
+    }
+    if (categories.isEmpty && previous.isEmpty) return draft;
+    template['category_names'] = names;
+    mapping['template_mapping'] = template;
+    mapping.remove('create_categories');
+    if (categories.isNotEmpty) {
+      mapping['create_categories'] = [
+        for (final cat in categories.values)
+          if (cat['parent_source_key'] == null) cat,
+        for (final cat in categories.values)
+          if (cat['parent_source_key'] != null) cat,
+      ];
+    }
+    return StageImportMappingDraft.parse({...draft.body, 'mapping': mapping});
+  }
+
+  /// A concurrent device can create the same category while this screen is
+  /// open. Only suggest a unique local match, awaiting explicit confirmation.
+  Future<void> _reviewConflict(StageImportLease lease) async {
+    _reviewCategories = true;
+    final pending = mappingRows
+        .where((row) => row.match == StageMatch.create)
+        .toList();
+    await commands.refreshProjection(lease);
+    lease.check();
+    var draft = _draft!;
+    for (final row in pending) {
+      if (row.item.kind != 'category') continue;
+      final matches = _sameName(row.item);
+      if (matches.length == 1) {
+        draft = draft.withChoice(row.item, matches.single);
+      }
+    }
+    await store.saveMappingDraft(lease, _selected!.stageId, draft);
+    _draft = draft;
+  }
+
+  /// With the capability, only tags need the legacy create-and-sync path.
   Future<void> confirmMapping() => _run((lease) async {
     _requireNetwork();
     if (!mappingComplete) {
@@ -1013,7 +1178,15 @@ class StageImportFlow extends ChangeNotifier {
     final template = dataToolsObject(_draft!.mapping['template_mapping'] ?? {});
     final scope = template['scope_id'] as String?;
     final planned = <StageImportNewResource>[];
-    for (final row in mappingRows) {
+    final rows = mappingRows;
+    if (scope != null && _atomicCategories) {
+      final draft = _planCategories(rows, scope);
+      await store.saveMappingDraft(lease, record.stageId, draft);
+      lease.check();
+      _draft = draft;
+    }
+    for (final row in rows) {
+      if (row.item.kind == 'category' && _atomicCategories) continue;
       if (row.match != StageMatch.create || scope == null) continue;
       if (planned.any((item) => item.id == row.target)) continue;
       planned.add(
@@ -1057,12 +1230,19 @@ class StageImportFlow extends ChangeNotifier {
     _busyLabel = '正在保存…';
     _notify();
     _confirmed.add(record.stageId);
-    await commands.changeMapping(
-      lease,
-      record.stageId,
-      _draft!.mapping,
-      _reader!,
-    );
+    try {
+      await commands.changeMapping(
+        lease,
+        record.stageId,
+        _draft!.mapping,
+        _reader!,
+      );
+    } on ApiFailure catch (error) {
+      if (error.code == 'import_category_conflict') {
+        await _reviewConflict(lease);
+      }
+      rethrow;
+    }
     await _reloadRecords(lease);
     _clearDetail();
     await _advance(lease);
@@ -1297,6 +1477,7 @@ class StageImportFlow extends ChangeNotifier {
     _reader = null;
     _items = [];
     _draft = null;
+    _reviewCategories = false;
     _sourceBooksReader = null;
     _sourceBooksPage = null;
     _imageBooks.clear();
@@ -1331,6 +1512,7 @@ class StageImportFlow extends ChangeNotifier {
       lease.check();
       if (generation != _generation) return;
       _supported = lease.supportsStages;
+      _atomicCategories = lease.supports('import-create-categories-v1');
       _userScope = lease.data.space.userId;
       _loaded = true;
       await action(lease);
@@ -1397,6 +1579,9 @@ class StageImportFlow extends ChangeNotifier {
       'stage_resources_rejected' ||
       'stage_reconnect_expired' ||
       'stage_unsupported' => error.message,
+      'import_category_conflict' => '账本已有同名分类，请核对更新后的分类再继续。',
+      'import_category_plan_invalid' => '分类名称或层级不合适，请改选已有分类。',
+      'stage_category_parent' => error.message,
       'sync_busy' => '正在同步账本，请稍后再试。',
       'identity_changed' => '账号有变化，请重新登录后继续。',
       'stage_preview_changed' => '账单有变化，请再看一眼后导入。',
@@ -1523,6 +1708,11 @@ class StageImportFlow extends ChangeNotifier {
       });
     }
     _items = items;
+    for (final value
+        in draft.mapping['create_categories'] as List? ?? const []) {
+      final category = dataToolsObject(value);
+      _newKinds[category['client_id'] as String] = category['kind'] as String;
+    }
     for (final item in items) {
       if (draft.choice(item) != null) continue;
       final target = _autoTarget(item);
@@ -1573,8 +1763,11 @@ class StageImportFlow extends ChangeNotifier {
         record.stageId,
         _reader!,
       );
-    } catch (_) {
+    } catch (error) {
       _previewRequested.remove(key);
+      if (error is ApiFailure && error.code == 'import_category_conflict') {
+        await _reviewConflict(lease);
+      }
       rethrow;
     }
     await _refreshJobs(lease);
