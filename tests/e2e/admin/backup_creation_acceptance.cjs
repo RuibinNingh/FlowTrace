@@ -39,7 +39,7 @@ async function login(label) {
   await page.getByRole('heading', {name: '服务概况', exact: true}).waitFor();
 }
 async function logout() {
-  await page.getByRole('button', {name: '退出登录', exact: true}).click();
+  await require('./paper_navigation.cjs').signOut(page);
   await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor();
 }
 async function worker() {
@@ -48,7 +48,8 @@ async function worker() {
     {cwd: root, timeout: 90000, windowsHide: true, maxBuffer: 65536});
   assert.deepEqual(JSON.parse(result.stdout.trim()), {worked: true}); assert.equal(result.stderr.trim(), '');
 }
-const row = id => page.locator('tbody tr').filter({hasText: id});
+const {openRecord} = require('./paper_navigation.cjs');
+const row = id => page.locator('main #job-' + id);
 async function create(label, wrongPassword = false) {
   await page.goto(origin + '/admin/backups');
   await page.getByRole('link', {name: '创建新备份', exact: true}).click();
@@ -69,12 +70,13 @@ async function create(label, wrongPassword = false) {
   await page.getByRole('heading', {name: '任务队列', exact: true}).waitFor();
   const jobId = new URL(page.url()).searchParams.get('created');
   assert.match(jobId, /^[0-9a-f-]{36}$/);
-  await row(jobId).getByText('待执行', {exact: true}).waitFor();
+  await row(jobId).locator('summary').getByText('待执行', {exact: true}).waitFor();
   await worker(); await page.reload();
-  await row(jobId).getByText('已完成', {exact: true}).waitFor();
-  const text = await row(jobId).innerText(); assert.match(text, /backup_created/);
-  const backupId = text.match(/产物 ([0-9a-f-]{36})/)[1];
-  assert.match(text, /5 文件/);
+  await row(jobId).locator('summary').getByText('已完成', {exact: true}).waitFor();
+  const detail = await openRecord(page, row(jobId));
+  const text = await detail.innerText(); assert.match(text, /backup_created/);
+  const backupId = await detail.locator('dt:text-is("产物编号") + dd').innerText();
+  assert.match(text, /5 个文件/);
   receipt.creations.push({role: label, job_id: jobId, backup_id: backupId}); await save();
   await screen('created-' + label);
   return backupId;
@@ -87,10 +89,11 @@ async function verify(backupId) {
   await page.locator('[name=confirm_target]').check();
   await page.getByRole('button', {name: '排队校验', exact: true}).click();
   await page.getByRole('heading', {name: '任务队列', exact: true}).waitFor();
-  const jobId = (await page.locator('tbody tr').first().innerText()).match(/[0-9a-f-]{36}/)[0];
+  const jobId = (await page.locator('main details.record').first().getAttribute('id')).slice(4);
   await worker(); await page.reload();
-  await row(jobId).getByText('已完成', {exact: true}).waitFor();
-  assert.match(await row(jobId).innerText(), /backup_verified/);
+  await row(jobId).locator('summary').getByText('已完成', {exact: true}).waitFor();
+  const verified = await openRecord(page, row(jobId));
+  assert.match(await verified.innerText(), /backup_verified/);
   receipt.verification_job_id = jobId;
   await page.goto(origin + '/admin/backups');
   await page.locator('section').filter({has: page.getByRole('heading', {name: '最近成功校验', exact: true})})
@@ -128,9 +131,10 @@ async function main() {
         const report = await read(reportPath);
         assert.equal(report.kind, 'real-browser-creation-package-postconditions');
         for (const artifact of report.artifacts) {
-          const item = page.locator('tbody tr').filter({hasText: artifact.backup_id});
+          const item = await openRecord(page, page.locator('main details.record').filter({hasText: artifact.backup_id}));
           assert.match(await item.innerText(), new RegExp(artifact.package_bytes_including_manifest + ' 字节'));
           assert.match(await item.innerText(), /5 个文件（含清单）/);
+          await page.keyboard.press('Escape');
         }
         receipt.complete_package_metadata_verified = true;
         receipt.postconditions = reportPath;
@@ -139,7 +143,7 @@ async function main() {
       const response = await page.goto(origin + '/admin/backups/create'); assert.equal(response.status(), 503);
       assert.equal(await page.getByRole('button', {name: '排队创建备份', exact: true}).count(), 0);
       await page.goto(origin + '/admin/jobs');
-      assert.doesNotMatch(await page.locator('header p').innerText(), /备份创建/);
+      assert.doesNotMatch(await page.locator('main details.fold').last().textContent(), /备份创建/);
       await screen('unconfigured-tool');
     });
   } else {

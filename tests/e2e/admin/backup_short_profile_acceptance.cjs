@@ -30,6 +30,6 @@ async function main(){
  const download=await downloadPromise;
  if(download){receipt.download_event=true;receipt.suggested_filename=download.suggestedFilename();receipt.download_failure=await download.failure();assert.equal(receipt.download_failure,null);const local=path.join(output,'native-backup.zip');await download.saveAs(local);const bytes=await fs.readFile(local);receipt.bytes=bytes.length;receipt.sha256=createHash('sha256').update(bytes).digest('hex');receipt.phase='native-file-received-needs-independent-package-verification';}
  else receipt.phase='native-download-unpassed-no-event';
- await save();await page.goto(fixture.origin+'/admin/overview');await page.getByRole('button',{name:'退出登录',exact:true}).click();await page.getByRole('heading',{name:'流迹管理',exact:true}).waitFor();console.log(JSON.stringify({receipt:path.join(output,'receipt.json'),phase:receipt.phase,download_event:receipt.download_event}));
+ await save();await page.goto(fixture.origin+'/admin/overview');await require('./paper_navigation.cjs').signOut(page);await page.getByRole('heading',{name:'流迹管理',exact:true}).waitFor();console.log(JSON.stringify({receipt:path.join(output,'receipt.json'),phase:receipt.phase,download_event:receipt.download_event}));
 }
 main().catch(async e=>{receipt.phase='failed';receipt.failure={name:e.name};await save();console.error('FAILED '+e.name);process.exitCode=1;}).finally(async()=>{if(context)await context.close();});

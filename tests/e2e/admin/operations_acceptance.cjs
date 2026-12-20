@@ -17,7 +17,7 @@ const runId = randomUUID();
 const output = path.join(path.dirname(fixturePath), `operations-browser-${runId}`);
 const profile = path.join(root, 'work/flowtrace-dev/browser-profiles', `chrome-p5-operations-${runId}`);
 const receipt = {run_id: runId, kind: 'real-admin-jobs-worker-backup-verification', phase: 'starting',
-  personal_profile: false, headed: true, checks: [], page_errors: [], console_issues: []};
+  personal_profile: false, headed: process.env.FLOWTRACE_ADMIN_HEADLESS !== '1', checks: [], page_errors: [], console_issues: []};
 let context, page, secrets = [], fixture, credentials, origin;
 const read = async (file) => JSON.parse((await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
 const safe = (value) => secrets.reduce((text, secret) => text.split(secret).join('[redacted]'), String(value));
@@ -38,7 +38,7 @@ async function login(label) {
   await page.getByRole('heading', {name: '服务概况', exact: true}).waitFor();
 }
 async function logout() {
-  await page.getByRole('button', {name: '退出登录', exact: true}).click();
+  await require('./paper_navigation.cjs').signOut(page);
   await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor();
 }
 async function workerOnce(expected) {
@@ -48,7 +48,8 @@ async function workerOnce(expected) {
   assert.deepEqual(JSON.parse(result.stdout.trim()), {worked: expected});
   assert.equal(result.stderr.trim(), '');
 }
-const row = (jobId) => page.locator('tbody tr').filter({hasText: jobId});
+const {openRecord} = require('./paper_navigation.cjs');
+const row = id => page.locator('main #job-' + id);
 async function enqueue(backupId, testWrongPassword = false) {
   await page.goto(origin + '/admin/jobs/backup-verify');
   await page.getByLabel('备份UUID', {exact: true}).fill(backupId);
@@ -66,8 +67,8 @@ async function enqueue(backupId, testWrongPassword = false) {
   await page.locator('input[name=confirm_target]').check();
   await page.getByRole('button', {name: '排队校验', exact: true}).click();
   await page.getByRole('heading', {name: '任务队列', exact: true}).waitFor();
-  const id = (await page.locator('tbody tr').first().locator('td').first().innerText()).match(/[0-9a-f-]{36}/)[0];
-  await row(id).getByText('待执行', {exact: true}).waitFor();
+  const id = (await page.locator('main details.record').first().getAttribute('id')).slice(4);
+  await row(id).locator('summary').getByText('待执行', {exact: true}).waitFor();
   return id;
 }
 async function main() {
@@ -83,7 +84,7 @@ async function main() {
   await fs.mkdir(output); await fs.mkdir(profile, {recursive: true});
   receipt.operations_fixture = fixture.run_id; receipt.origin = origin; receipt.profile = profile;
   context = await chromium.launchPersistentContext(profile, {executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    headless: false, locale: 'zh-CN', viewport: {width: 1280, height: 900}});
+    headless: !receipt.headed, locale: 'zh-CN', viewport: {width: 1280, height: 900}});
   receipt.browser = context.browser().version(); page = context.pages()[0]; page.setDefaultTimeout(15000);
   page.on('pageerror', (error) => receipt.page_errors.push({name: error.name, phase: receipt.phase}));
   page.on('console', (message) => {
@@ -97,48 +98,55 @@ async function main() {
   await check('real-verified-backup-enqueued-reauthenticated-and-completed-by-worker', async () => {
     receipt.good_job_id = await enqueue(fixture.good_backup_id, true);
     await workerOnce(true); await page.reload();
-    await row(receipt.good_job_id).getByText('已完成', {exact: true}).waitFor();
-    assert.match(await row(receipt.good_job_id).innerText(), /backup_verified/);
-    assert.match(await row(receipt.good_job_id).innerText(), new RegExp(fixture.good_backup_id));
+    await row(receipt.good_job_id).locator('summary').getByText('已完成', {exact: true}).waitFor();
+    const result = await openRecord(page, row(receipt.good_job_id));
+    assert.match(await result.innerText(), /backup_verified/);
+    assert.match(await result.innerText(), new RegExp(fixture.good_backup_id));
     await screen('verified-backup');
   });
   await check('actual-corrupt-backup-fails-and-manual-retry-keeps-original-job', async () => {
     receipt.damaged_job_id = await enqueue(fixture.damaged_backup_id);
     await workerOnce(true); await page.reload();
-    await row(receipt.damaged_job_id).getByText('失败', {exact: true}).waitFor();
-    assert.match(await row(receipt.damaged_job_id).innerText(), /backup_file_hash_mismatch/);
-    await row(receipt.damaged_job_id).getByRole('link', {name: '重试', exact: true}).click();
+    await row(receipt.damaged_job_id).locator('summary').getByText('失败', {exact: true}).waitFor();
+    const failure = await openRecord(page, row(receipt.damaged_job_id));
+    assert.match(await failure.innerText(), /backup_file_hash_mismatch/);
+    await failure.getByRole('link', {name: '重试', exact: true}).click();
     await page.getByRole('heading', {name: '确认重试任务', exact: true}).waitFor();
     await page.getByLabel('当前管理密码', {exact: true}).fill(credentials.owner.password);
     await page.locator('input[name=confirm_target]').check();
     await page.getByRole('button', {name: '确认重试', exact: true}).click();
-    await row(receipt.damaged_job_id).getByText('待执行', {exact: true}).waitFor();
+    await row(receipt.damaged_job_id).locator('summary').getByText('待执行', {exact: true}).waitFor();
     await workerOnce(true); await page.reload();
-    await row(receipt.damaged_job_id).getByText('失败', {exact: true}).waitFor();
-    assert.match(await row(receipt.damaged_job_id).innerText(), /手工重试 1 · generation 2/);
+    await row(receipt.damaged_job_id).locator('summary').getByText('失败', {exact: true}).waitFor();
+    const retried = await openRecord(page, row(receipt.damaged_job_id));
+    assert.match(await retried.innerText(), /手工重试 1 次/);
+    assert.equal(await retried.locator('dt:text-is("租约版本") + dd').innerText(), '2');
     assert.equal(await row(receipt.damaged_job_id).count(), 1);
     await screen('corrupt-retry-same-job');
   });
   await check('cancelled-job-is-not-claimed-and-unimplemented-kind-remains-pending', async () => {
     receipt.cancelled_job_id = await enqueue(fixture.good_backup_id);
-    await row(receipt.cancelled_job_id).getByRole('link', {name: '取消', exact: true}).click();
+    const cancel = await openRecord(page, row(receipt.cancelled_job_id));
+    await cancel.getByRole('link', {name: '取消任务', exact: true}).click();
     await page.getByLabel('当前管理密码', {exact: true}).fill(credentials.owner.password);
     await page.locator('input[name=confirm_target]').check();
     await page.getByRole('button', {name: '确认取消', exact: true}).click();
-    await row(receipt.cancelled_job_id).getByText('已取消', {exact: true}).waitFor();
+    await row(receipt.cancelled_job_id).locator('summary').getByText('已取消', {exact: true}).waitFor();
     await workerOnce(false);
     await page.goto(origin + '/admin/jobs?kind=export');
-    assert.equal(await page.getByRole('link', {name: '重试', exact: true}).count(), 0);
-    assert.match(await page.locator('tbody').innerText(), /处理器未接入/);
-    assert.equal((await page.locator('tbody').innerText()).includes(fixture.private_body_sentinel), false);
+    assert.equal(await page.locator('main a[href$="/retry"]').count(), 0);
+    const pending = await openRecord(page, page.locator('main details.record').first());
+    assert.match(await pending.innerText(), /此类型尚未接入执行器/);
+    assert.equal((await page.locator('body').textContent()).includes(fixture.private_body_sentinel), false);
   });
   await check('real-cursor-pagination-and-actual-fresh-stale-worker-records', async () => {
     await page.goto(origin + '/admin/jobs');
     const ids = new Set(); let pages = 0;
     for (;;) {
-      const count = await page.locator('tbody tr').count(); assert.ok(count <= 50);
-      for (const text of await page.locator('tbody tr td:first-child').allInnerTexts()) {
-        const id = text.match(/[0-9a-f-]{36}/)[0]; assert.equal(ids.has(id), false); ids.add(id);
+      const count = await page.locator('main details.record').count(); assert.ok(count <= 50);
+      for (const text of await page.locator('main details.record').evaluateAll(rows => rows.map(r => r.id))) {
+        assert.match(text, /^job-[0-9a-f-]{36}$/);
+        const id = text.slice('job-'.length); assert.equal(ids.has(id), false); ids.add(id);
       }
       pages += 1; assert.ok(pages < 20);
       if (!await page.getByRole('link', {name: '更早任务', exact: true}).count()) break;
@@ -147,7 +155,7 @@ async function main() {
     for (const id of fixture.unsupported_job_ids) assert.equal(ids.has(id), true);
     assert.ok(pages >= 2); receipt.pagination = {pages, unique_jobs: ids.size};
     await page.goto(origin + '/admin/workers');
-    await row(fixture.stale_worker_id).getByText('心跳已过期', {exact: true}).waitFor();
+    await page.locator('main details.record').filter({hasText: fixture.stale_worker_id}).locator('summary').getByText('心跳已过期', {exact: true}).waitFor();
     assert.ok(await page.getByText('60秒内联系', {exact: true}).count() >= 1);
     await screen('worker-heartbeats');
   });
@@ -155,10 +163,10 @@ async function main() {
     await logout(); await login('service');
     await page.goto(origin + '/admin/jobs?kind=backup_verify');
     assert.equal(await page.getByRole('link', {name: '校验指定备份', exact: true}).count(), 0);
-    assert.equal(await page.getByRole('link', {name: '重试', exact: true}).count(), 0);
+    assert.equal(await page.locator('main a[href$="/retry"]').count(), 0);
     assert.equal((await context.request.get(origin + '/admin/jobs/backup-verify')).status(), 403);
     await logout(); await login('recovery'); await page.goto(origin + '/admin/jobs');
-    assert.equal(await page.locator('tbody').getByText('数据导出', {exact: true}).count(), 0);
+    assert.equal(await page.locator('main details.record summary').getByText('数据导出', {exact: true}).count(), 0);
     assert.equal((await context.request.get(origin + '/admin/jobs/' + fixture.unsupported_job_ids[0] + '/cancel')).status(), 404);
     await page.setViewportSize({width: 390, height: 844});
     await page.emulateMedia({reducedMotion: 'reduce'});

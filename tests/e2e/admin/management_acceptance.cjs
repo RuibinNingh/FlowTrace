@@ -17,7 +17,7 @@ let context;
 let page;
 let secrets = [];
 let priorChecks = new Set();
-const receipt = {run_id: runId, kind: 'normal-admin-management-browser', phase: 'starting', headed: true,
+const receipt = {run_id: runId, kind: 'normal-admin-management-browser', phase: 'starting', headed: process.env.FLOWTRACE_ADMIN_HEADLESS !== '1',
   personal_profile: false, checks: [], page_errors: [], console_issues: []};
 const safe = (text) => secrets.reduce((value, secret) => value.split(secret).join('[redacted]'), String(text));
 const json = async (file) => JSON.parse((await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
@@ -31,7 +31,7 @@ async function check(name, action) {
 }
 async function screen(name) {
   await page.screenshot({path: path.join(output, name + '.png'),
-    mask: [page.locator('input'), page.locator('header p'), page.locator('tbody td:first-child')]});
+    mask: [page.locator('input'), page.locator('header p'), page.locator('tbody td:first-child'), page.locator('#sheet .info'), page.locator('#sheet-title')]});
   await fs.writeFile(path.join(output, name + '-aria.txt'), safe(await page.locator('body').ariaSnapshot()));
 }
 async function main() {
@@ -60,7 +60,7 @@ async function main() {
     receipt.prior_checks = previous.checks; receipt.prior_receipt = path.relative(root, previousPath);
   }
   context = await chromium.launchPersistentContext(profile, {executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    headless: false, locale: 'zh-CN', viewport: {width: 1280, height: 900}, acceptDownloads: true});
+    headless: !receipt.headed, locale: 'zh-CN', viewport: {width: 1280, height: 900}, acceptDownloads: true});
   receipt.browser = context.browser().version(); page = context.pages()[0]; page.setDefaultTimeout(15000);
   page.on('pageerror', (error) => receipt.page_errors.push({name: error.name, phase: receipt.phase}));
   page.on('console', (message) => {
@@ -79,13 +79,14 @@ async function main() {
     await page.getByRole('button', {name: '登录后台', exact: true}).click();
     await page.getByRole('heading', {name: '服务概况', exact: true}).waitFor();
   };
-  const logout = async () => { await page.getByRole('button', {name: '退出登录', exact: true}).click(); await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor(); };
+  const logout = async () => { await require('./paper_navigation.cjs').signOut(page); await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor(); };
   const search = async (label) => {
     await page.goto(fixture.origin + '/admin/users');
     await page.getByLabel('账号名称或编号', {exact: true}).fill(credentials[label].username);
     await page.getByRole('button', {name: '搜索用户', exact: true}).click();
     assert.equal(await page.locator('tbody tr').count(), 1);
-    assert.match(await page.locator('tbody').innerText(), /有效会话|无摘要/);
+    const detail = await require('./paper_navigation.cjs').openRecord(page, page.locator('main details.record'));
+    assert.match(await detail.innerText(), /有效会话|无摘要/);
   };
   if (priorChecks.size) await login('owner');
   await check('owner-keyboard-login-operational-metadata-and-user-search', async () => {
@@ -93,7 +94,7 @@ async function main() {
     await page.getByText('最近成功校验', {exact: true}).waitFor();
     await page.getByText('执行器心跳', {exact: true}).waitFor();
     await search('reset_target');
-    assert.match(await page.locator('tbody').innerText(), /就绪 0 个 · 0 字节/);
+    assert.match(await page.locator('#sheet-slot').innerText(), /就绪 0 个 · 0 字节/);
     await screen('user-search');
   });
   await check('reauthenticated-password-reset-revokes-original-api-session', async () => {
@@ -132,7 +133,7 @@ async function main() {
     await page.getByLabel('当前管理密码', {exact: true}).fill(credentials.owner.password);
     await page.locator('input[name=confirm_target]').check();
     await page.getByRole('button', {name: '确认保存角色', exact: true}).click();
-    await search('role_target'); assert.match(await page.locator('tbody').innerText(), /恢复管理员/);
+    await search('role_target'); assert.match(await page.locator('#sheet-slot').innerText(), /恢复管理员/);
     await search('owner'); await page.getByRole('link', {name: '管理角色', exact: true}).click();
     await page.locator('input[name=roles][value=server_owner]').uncheck();
     await page.getByLabel('当前管理密码', {exact: true}).fill(credentials.owner.password);
@@ -144,6 +145,7 @@ async function main() {
   });
   await check('audit-filters-stable-pagination-and-reauthenticated-jsonl-download', async () => {
     await page.goto(fixture.origin + '/admin/audit');
+    await page.locator('#audit-filters summary').click();
     await page.getByLabel('动作', {exact: true}).fill('fixture.browser_page');
     await page.getByLabel('操作者编号', {exact: true}).fill(fixture.identities.owner.user_id);
     const date = new Date(); const yesterday = new Date(date.valueOf() - 86400000).toISOString().slice(0, 10);
@@ -153,11 +155,14 @@ async function main() {
     await page.getByRole('button', {name: '查询审计', exact: true}).click();
     assert.match(await page.locator('.pagination').innerText(), /共 56 条/);
     assert.equal(await page.locator('tbody tr').count(), 50);
-    const first = await page.locator('tbody tr td:last-child').allTextContents();
+    const first = await page.locator('tbody [data-audit-target]').allTextContents();
     await page.getByRole('link', {name: '下一页', exact: true}).click();
     assert.equal(await page.locator('tbody tr').count(), 6);
-    const second = await page.locator('tbody tr td:last-child').allTextContents();
+    const second = await page.locator('tbody [data-audit-target]').allTextContents();
+    assert.equal(first.length, 50);
+    assert.equal(second.length, 6);
     assert(!second.some((id) => first.includes(id)));
+    await page.locator('#audit-export summary').click();
     await page.getByLabel('当前管理密码', {exact: true}).fill(credentials.owner.password);
     const downloaded = page.waitForEvent('download');
     await page.getByRole('button', {name: '导出审计JSONL', exact: true}).click();
@@ -195,6 +200,7 @@ async function main() {
     await page.getByRole('button', {name: '搜索用户', exact: true}).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await screen('admin-narrow');
+    await require('./paper_navigation.cjs').openAccountMenu(page);
     await page.getByRole('link', {name: '本机恢复说明', exact: true}).click();
     await page.getByRole('heading', {name: '本机受控恢复', exact: true}).waitFor();
     assert.equal(await page.locator('code.command').count(), 1);

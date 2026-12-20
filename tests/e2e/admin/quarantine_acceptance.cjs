@@ -80,7 +80,7 @@ async function main() {
     };
     const logout = async () => {
       await page.goto(route('/admin/overview'));
-      await page.getByRole('button', { name: '退出登录', exact: true }).click();
+      await require('./paper_navigation.cjs').signOut(page);
       await page.getByRole('heading', { name: '流迹管理', exact: true }).waitFor();
     };
     const catalog = async () => {
@@ -103,7 +103,7 @@ async function main() {
       await login('owner');
       await check('real-candidate-entry-protected-and-only-two-eligible', async () => {
         await page.goto(route('/admin/backups'));
-        await page.getByRole('link', { name: '查看保留候选', exact: true }).click();
+        await page.getByRole('link', { name: /^查看保留候选/ }).click();
         for (const id of selected) assert.equal(await page.getByRole('checkbox', { name: '选择备份 ' + id, exact: true }).isEnabled(), true);
         for (const key of ['pinned', 'unregistered', 'newest_witness']) assert.equal(
           await page.getByRole('checkbox', { name: '选择备份 ' + fixture.packages[key].id, exact: true }).isDisabled(), true);
@@ -153,9 +153,10 @@ async function main() {
       });
       await check('genuine-pending-job-list-no-generic-cancel-or-retry', async () => {
         const row = page.locator('#job-' + result.job_id);
-        await row.getByText('待执行', { exact: true }).waitFor();
-        assert.equal(await row.getByRole('link', { name: '取消', exact: true }).count(), 0);
-        assert.equal(await row.getByRole('link', { name: '重试', exact: true }).count(), 0);
+        await row.locator('summary').getByText('待执行', { exact: true }).waitFor();
+        const detail = await require('./paper_navigation.cjs').openRecord(page, row);
+        assert.equal(await detail.getByRole('link', { name: '取消任务', exact: true }).count(), 0);
+        assert.equal(await detail.getByRole('link', { name: '重试', exact: true }).count(), 0);
         await screen('queued-narrow');
         await page.setViewportSize({ width: 1280, height: 900 });
         await screen('queued-desktop');
@@ -167,9 +168,10 @@ async function main() {
       await check('actual-cli-failure-observed-with-reservations-preserved', async () => {
         await page.goto(route('/admin/jobs?kind=backup_quarantine#job-' + jobArgument));
         const row = page.locator('#job-' + jobArgument);
-        await row.getByText('失败', { exact: true }).waitFor();
-        await row.getByText('backup_package_unavailable', { exact: true }).waitFor();
-        assert.equal(await row.getByRole('link', { name: /取消|重试/ }).count(), 0);
+        await row.locator('summary').getByText('失败', { exact: true }).waitFor();
+        const detail = await require('./paper_navigation.cjs').openRecord(page, row);
+        await detail.getByText('backup_package_unavailable', { exact: true }).waitFor();
+        assert.equal(await detail.getByRole('link', { name: /取消|重试/ }).count(), 0);
         await screen('failed-desktop');
         await page.setViewportSize({ width: 390, height: 844 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -185,9 +187,10 @@ async function main() {
       await check('real-cli-completion-visible-in-normal-job-list', async () => {
         await page.goto(route('/admin/jobs?kind=backup_quarantine#job-' + jobArgument));
         const row = page.locator('#job-' + jobArgument);
-        await row.getByText('已完成', { exact: true }).waitFor();
-        await row.getByText('backup_quarantined', { exact: true }).waitFor();
-        assert.equal(await row.getByRole('link', { name: /取消|重试/ }).count(), 0);
+        await row.locator('summary').getByText('已完成', { exact: true }).waitFor();
+        const detail = await require('./paper_navigation.cjs').openRecord(page, row);
+        await detail.getByText('backup_quarantined', { exact: true }).waitFor();
+        assert.equal(await detail.getByRole('link', { name: /取消|重试/ }).count(), 0);
         await screen('completed-desktop');
         await page.setViewportSize({ width: 390, height: 844 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

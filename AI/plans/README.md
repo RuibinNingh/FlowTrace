@@ -1,5 +1,7 @@
 # 跨轮计划约定
 
+2026-12-20 [管理后台重构](admin-ui-overhaul/plan.md)已按[确认的原型](admin-ui-overhaul/prototype/index.html)部署。接续先读[后台进度](admin-ui-overhaul/progress.md)。
+
 需要跨阶段或跨轮恢复的任务，建立 `AI/plans/主题/plan.md` 和 `progress.md`。简单且可当轮交付的任务直接使用任务日志，不额外制造计划文件。
 
 - [计划模板](../../.agents/skills/repo-collaboration-logging/assets/templates/plan.md)：保留用户原话，写明完成状态、现状证据、范围、默认决策、执行顺序、验收与停止条件。

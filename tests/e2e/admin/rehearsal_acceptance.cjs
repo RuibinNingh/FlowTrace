@@ -25,7 +25,7 @@ async function save(){await fs.writeFile(path.join(output,'receipt.json'),JSON.s
 async function check(name,action){receipt.phase=name;await save();await action();receipt.checks.push({name,result:'passed'});await save();console.log('PASS '+name);}
 async function screen(name){await page.screenshot({path:path.join(output,name+'.png'),mask:[page.locator('input[type=password]')]});await fs.writeFile(path.join(output,name+'-aria.txt'),safe(await page.locator('body').ariaSnapshot()));}
 async function login(role){await page.goto(fixture.origin+'/admin/login');await page.getByLabel('管理员账号',{exact:true}).fill(credentials[role].username);await page.getByLabel('密码',{exact:true}).fill(credentials[role].password);await page.getByRole('button',{name:'登录后台',exact:true}).click();await page.getByRole('heading',{name:'服务概况',exact:true}).waitFor();}
-async function logout(){await page.getByRole('button',{name:'退出登录',exact:true}).click();await page.getByRole('heading',{name:'流迹管理',exact:true}).waitFor();}
+async function logout(){await require('./paper_navigation.cjs').signOut(page);await page.getByRole('heading',{name:'流迹管理',exact:true}).waitFor();}
 async function password(value){await page.locator('[name=current_password]').fill(value);}
 async function main(){
  fixture=await read(fixturePath);assert.equal(fixture.purpose,'flowtrace-p5-restore-browser-synthetic');
@@ -40,7 +40,7 @@ async function main(){
  if(capabilityOnly){await check('unregistered-targets-have-no-execution-form',async()=>{await page.goto(fixture.origin+'/admin/restores');await page.getByText('部署未登记隔离恢复目标',{exact:false}).waitFor();assert.equal(await page.locator('form[action="/admin/restores/preview"]').count(),0);await screen('unregistered-targets');});}
  else{
  await check('ordinary-owner-form-reauthenticates-and-previews-real-empty-target-without-restoring',async()=>{
-  await page.goto(fixture.origin+'/admin/backups');await page.getByRole('link',{name:'隔离恢复演练',exact:true}).click();
+  await page.goto(fixture.origin+'/admin/backups');await page.getByRole('link',{name: /^隔离恢复演练/}).click();
   await page.getByRole('heading',{name:'隔离恢复演练',exact:true}).waitFor();
   await page.getByLabel('备份UUID',{exact:true}).fill(fixture.backup_id);await password(credentials.wrong_password);
   await page.getByRole('button',{name:'校验并预览恢复',exact:true}).click();await page.getByRole('alert').filter({hasText:'当前管理密码验证失败'}).waitFor();assert.equal(await page.locator('[name=current_password]').inputValue(),'');

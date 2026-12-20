@@ -1,5 +1,13 @@
 # 后台浏览器验收
 
+## 纸面账页（2026-12-20）
+
+`paper_acceptance.cjs` 只接受 `prepare_management_fixture.py` 生成的隔离账号、独立端口的 127.0.0.1 服务及本地 Chrome。按下方账号准备流程创建全新测试数据库，按实际监听端口设置夹具 origin。将 Playwright 所在目录设为 NODE_PATH，Chrome 路径可通过 CHROME_PATH 指定。仓库根目录运行 `node tests/e2e/admin/paper_acceptance.cjs <fixture.json>`。第一次运行需要有可撤销设备，备份预览还需要隔离目录内有测试备份。报告只列出实际执行的检查项。测试会创建、撤销合成邀请并让一个合成设备退出，其他需要该设备的测试请使用独立夹具。
+
+账号与任务脚本继续用 `--fixture` 并核对 18087 端口，使用 `FLOWTRACE_ADMIN_HEADLESS=1` 可在独立 Chrome 后台运行。账号菜单、退出与记录弹层共用 `paper_navigation.cjs`。权限检查还需核对直接请求和未展开的 DOM，不能将操作折叠视为已经禁止。正式站点只读验收和本地写操作的范围见[本次记录](../../../AI/logs/2026-12-20_admin-ui-overhaul.md)。
+
+## 以往记录
+
 2026-10-23最新备份保留页面：独立Chrome155、1280×900/390×844七项旅程通过，涵盖普通备份入口、保护原因、显式登记、密码错误空回填、pin创建/解除、20+1分页、仅两选包零删除报告、三管理角色、键盘/reduced-motion和根无横向溢出。真实HTTP另14项含20选multipart及hash阶段第二连接NOWAIT；helper/模板24为另一分次证据。详细步骤与边界见[保留页面](../../../server/tests/backup_retention/PAGES.md)。回执在`outputs/validation/P5/admin/retention-36ed99e2a9b94f79aaed420e790a24d0/browser-ca82ea4d-5f91-41e4-ae95-547c71b2fe05/receipt.json`，四截图人工视检通过。四个合成hash包/目录后验不变、活跃会话0；18092自有宿主及Chrome关闭，库和包保留。不是实际pg_restore、隔离/销毁或最终部署证明。以下按各自日期保留历史结果。
 
 本轮在2026-10-21使用真实IAB访问隔离服务 `127.0.0.1:18080`，数据库为本机 `flowtrace_dev_local`，全部账号和数据为合成。后端权限/CSRF/改密码等自动回归位于 `server/tests/test_identity.py` 和管理模板测试；这里记录实际浏览器主路径，不宣称已有自动浏览器测试脚本。

@@ -10,6 +10,7 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
+| 流迹管理后台，纸面账页已上线 | [后台模块](modules/admin.md)、[界面示例](plans/admin-ui-overhaul/prototype/index.html)、[计划](plans/admin-ui-overhaul/plan.md)、[进度](plans/admin-ui-overhaul/progress.md)、[发布回执](logs/2026-12-20_admin-ui-overhaul.md) |
 | UI 重构、自动同步与钱迹导入，0.1.3+4 | [生产记录](logs/2026-12-20_production-release-sync.md)、[本地交付记录](logs/2026-12-20_ux-delivery.md)、[进度](plans/ux-overhaul/progress.md)、[组件库](modules/ui-kit.md)、[组件使用手册](../apps/flowtrace/lib/ui/README.md)、[后端计划](plans/ux-overhaul/backend-plan.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[需求记录](plans/ux-overhaul/requirements.md) |
 | 钱迹单入口引导、分类错误原因与本地易用性修复 | [本包记录](logs/2026-11-15_qianji-guided-import.md)、[数据工具](modules/data-tools.md)；仅本地，生产未更新 |
 | 0.1.2+3三端生产、钱迹自动完整导入及新版UI | [本包记录](logs/2026-10-27_qianji-auto-import-production.md)、[数据工具](modules/data-tools.md)、[生产模块](modules/production-deployment.md) |

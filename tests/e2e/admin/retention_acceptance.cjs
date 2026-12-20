@@ -39,7 +39,7 @@ async function login(name) {
 }
 async function logout() {
   await page.goto(route('/admin/overview'));
-  await page.getByRole('button', {name: '退出登录', exact: true}).click();
+  await require('./paper_navigation.cjs').signOut(page);
   await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor();
 }
 async function catalog() {
@@ -83,7 +83,7 @@ async function main() {
   await login('owner');
   await check('ordinary-backup-entry-and-protected-candidate-reasons', async () => {
     await page.goto(route('/admin/backups'));
-    await page.getByRole('link', {name: '查看保留候选', exact: true}).click();
+    await page.getByRole('link', {name: /^查看保留候选/}).click();
     await page.getByRole('heading', {name: '备份保留与保护', exact: true}).waitFor();
     for (const key of ['old_unregistered', 'newest_witness', 'pinned']) {
       assert.equal(await page.getByRole('checkbox', {name: '选择备份 ' + packageId(key), exact: true}).isDisabled(), true);
@@ -157,7 +157,7 @@ async function main() {
     const config = await page.goto(route('/admin/configuration')); assert.equal(config.status(), 403);
     await logout(); await login('service_only');
     await page.goto(route('/admin/backups'));
-    assert.equal(await page.getByRole('link', {name: '查看保留候选', exact: true}).count(), 0);
+    assert.equal(await page.getByRole('link', {name: /^查看保留候选/}).count(), 0);
     for (const target of ['/admin/backups/retention', '/admin/backups/' + packageId('pinned') + '/protection']) {
       const response = await page.goto(route(target)); assert.equal(response.status(), 403);
       assert.ok(!(await page.locator('body').innerText()).includes(packageId('pinned')));

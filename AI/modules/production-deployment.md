@@ -8,6 +8,8 @@
 
 ## 当前部署
 
+2026-12-20 17:59:38（北京时间），[管理后台](admin.md)基于 `ec02d67` 的正式安装包叠加 `07f3b1e`，独立后端发行名为 `20261220-admin-paper-07f3b1e`。保留 185 份非后台文件、依赖、实例、同步世代和数据库 `0018_import_file_name`。此次未切换 Web 和下载。后续客户端发布从生产最新清单继承 `backend_current`、`backend_source_commit`、`backend_wheel_sha256` 和后台回执。见[验证记录](../logs/2026-12-20_admin-ui-overhaul.md)、[单独更新和回退](../../deployment/linux/README.md#管理后台单独更新)。
+
 2026-12-20 已将已验的 0.1.3+4 Web、Windows、Android 和配套后端发布到正式 18473 入口。来源 `ec02d67`，数据库迁移至 `0018_import_file_name`。正式交付按同一版本登记 Web、原生下载和所需后端，并用生产主机的 `/run/lock/flowtrace-release.lock` 串行切换。下方保留早期发行证据。见[本次部署记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-10-27已按用户明确授权更新三端客户端0.1.2+3，来源abb4688，包含新版UI/图表与钱迹文件自动完整导入；不是复用旧原生包。Web切到`/www/wwwroot/flowtrace/releases/20261027-clients-0.1.2-3`，原生下载为`/downloads/0.1.2-3/`。231项输入前后不变，40项Web资源与两包HTTPS完整hash通过，后端1447709/API-worker PID/环境/实例身份及Nginx配置保持。切换前备份`05c4edbc-ba14-4df6-a0c0-07d4416b1150`已校验5文件/228295B，控制备份为`/root/workspace/backups/flowtrace-clients-20261027T145552Z`；旧Web/下载保留，本包没有回退、DDL或真实账本导入。APK原.dev证书/code3、Windows未签名和设备/旧库边界见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。

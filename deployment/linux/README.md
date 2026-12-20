@@ -2,6 +2,14 @@
 
 正式入口为 **https://home.ruibin-ningh.top:18473/**，后台路径为 `/admin/login`，部署目标为 `root@192.168.0.145`。2026-12-20 已发布 Web、Windows、Android 0.1.3+4 和配套后端 `ec02d67`，数据库升级至 `0018_import_file_name`。后续版本以生产项目 `/root/workspace/apps/flowtrace/delivery-manifest.json` 与实际访问结果为准。见[本包记录](../../AI/logs/2026-12-20_production-release-sync.md)和[生产模块](../../AI/modules/production-deployment.md)。
 
+## 管理后台单独更新
+
+2026-12-20 后台发行 `20261220-admin-paper-07f3b1e` 基于 0.1.3+4 的 `ec02d67`。独立[后台发布记录](../../AI/logs/2026-12-20_admin-ui-overhaul.md)对应生产项目目录 `updates/20261220-admin-paper-07f3b1e/`。其中 `overlay.json` 记录来源，`production-receipt.json` 记录实际后端路径、依赖、备份和资源校验，`chrome-receipt.json` 记录未登录的 HTTPS 检查。
+
+1. 先查生产 `/opt/flowtrace/current`、`/www/wwwroot/flowtrace/current` 和最新交付清单。冻结在用后端的非后台文件及依赖，仅替换已验的 `flowtrace_server/admin/`。独立目录安装并核对发行、目录权限和依赖。代码归 root，服务仍由 flowtrace 运行。
+2. 持有 `/run/lock/flowtrace-release.lock` 后复核当前链接、数据库迁移版本、实例和同步世代。取得当次已验证的备份和清单快照，原子替换后端链接，仅重启 API 与 worker。核对 HTTPS 就绪、管理登录页、静态资源、实例和数据库版本，合并最新清单中的后端字段，保留客户端字段和独立回执。
+3. 本包回退只适用于后端仍指向该发行且数据库仍兼容 `0018_import_file_name` 时。在同一锁内切回 `/opt/flowtrace/releases/20261220-0.1.3-4-ec02d67`，重启两个服务，复查就绪与身份，并同步最新清单中的后端字段。不要覆盖数据库、客户端指针或后来发布的下载目录。若有后续后端或迁移，先按其对应回执判断兼容性。
+
 ## 开始试用
 
 正式账号为 `flowtrace_owner`。初始密码在目标机 `/root/workspace/apps/flowtrace/bootstrap-credentials.json`（root:0600）；本地交接副本在忽略目录 `work/flowtrace-production/bootstrap-credentials.json`，ACL仅授予当前Windows用户。不要把该文件复制进网站、版本库或wiki。

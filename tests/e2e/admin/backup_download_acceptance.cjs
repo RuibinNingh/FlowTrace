@@ -47,7 +47,7 @@ async function login(label) {
   await page.getByRole('button', {name: '登录后台', exact: true}).click();
   await page.getByRole('heading', {name: '服务概况', exact: true}).waitFor();
 }
-async function logout() { await page.getByRole('button', {name: '退出登录', exact: true}).click(); await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor(); }
+async function logout() { await require('./paper_navigation.cjs').signOut(page); await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor(); }
 async function validate(archive) {
   const result = await execute(path.join(root, 'server/.venv/Scripts/python.exe'),
     [path.join(root, 'tests/e2e/admin/validate_backup_download.py'), '--fixture', fixturePath, '--archive', archive],
@@ -120,11 +120,13 @@ async function main() {
     await page.getByText('最近成功校验', {exact: true}).waitFor();
     await page.getByRole('link', {name: '备份管理', exact: true}).first().click();
     await page.getByRole('heading', {name: '备份管理', exact: true}).waitFor();
-    await page.locator('tbody tr').filter({hasText: fixture.partial_backup_id}).getByText('不可用', {exact: true}).waitFor();
-    const row = page.locator('tbody tr').filter({hasText: fixture.good_backup_id});
+    await page.locator('main details.record').filter({hasText: fixture.partial_backup_id}).getByText('不可用', {exact: true}).waitFor();
+    const row = await require('./paper_navigation.cjs').openRecord(page,
+      page.locator('main details.record').filter({hasText: fixture.good_backup_id}));
     assert.match(await row.innerText(), /5 个文件（含清单）/);
     assert.equal(await row.getByRole('link', {name: '下载原始包', exact: true}).count(), 1);
-    await page.getByText('网页备份创建和隔离恢复服务尚未接入。', {exact: false}).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByText('下载前会重新验证整个备份', {exact: false}).waitFor();
     await screen('backup-catalog');
   });
   await check(accessOnly ? 'owner-wrong-password-rejected-with-empty-password-field' : 'owner-wrong-password-rejected-then-real-five-member-download', async () => {
@@ -149,7 +151,7 @@ async function main() {
     await logout();
     for (const label of ['service', 'owner_without_recovery']) {
       await login(label); await page.goto(origin + '/admin/backups');
-      assert.equal(await page.getByRole('link', {name: '下载原始包', exact: true}).count(), 0);
+      assert.equal(await page.locator('main a[href$="/download"]').count(), 0);
       const url = origin + '/admin/backups/' + fixture.good_backup_id + '/download';
       assert.equal((await context.request.get(url)).status(), 403);
       const csrf = await page.locator('input[name=csrf_token]').first().inputValue();
@@ -194,6 +196,7 @@ main().catch(async (error) => {
     await fs.writeFile(path.join(output, 'diagnostic-http.zip'), body);
   } catch (diagnosticError) { receipt.diagnostic_http_error = safe(diagnosticError.message); } }
   if (page) { try { await page.goto(origin + '/admin/audit');
+    await page.locator('#audit-export summary').click();
     await page.getByLabel('当前管理密码', {exact: true}).fill(credentials.owner.password);
     const [control] = await Promise.all([page.waitForEvent('download', {timeout: 8000}), page.getByRole('button', {name: '导出审计JSONL', exact: true}).click()]);
     await control.saveAs(path.join(output, 'diagnostic-control.jsonl')); receipt.ndjson_control_download = true;

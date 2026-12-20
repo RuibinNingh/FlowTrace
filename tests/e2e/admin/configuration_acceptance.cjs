@@ -36,7 +36,7 @@ async function login(label) {
   await page.getByRole('heading', {name: '服务概况', exact: true}).waitFor();
 }
 async function logout() {
-  await page.getByRole('button', {name: '退出登录', exact: true}).click();
+  await require('./paper_navigation.cjs').signOut(page);
   await page.getByRole('heading', {name: '流迹管理', exact: true}).waitFor();
 }
 async function configuration(target = page) {
