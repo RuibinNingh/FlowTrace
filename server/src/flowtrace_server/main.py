@@ -78,24 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
     )
     app.add_middleware(RequestContextMiddleware)
-    app.include_router(auth_router)
-    app.include_router(books_router)
-    app.include_router(attachments_router)
-    app.include_router(sync_router)
-    app.include_router(group_sync_router)
-    app.include_router(reports_router)
-    app.include_router(assets_router)
-    app.include_router(currencies_router)
-    app.include_router(imports_router)
-    app.include_router(import_stages_router)
-    app.include_router(exports_router)
-    app.include_router(admin_router)
-    app.mount(
-        "/admin/static",
-        StaticFiles(directory=str(Path(__file__).parent / "admin/static")),
-        name="admin-static",
-    )
-
+    # Match health and bootstrap paths before materializing lazy business routers.
     @app.get("/health/live", response_model=Health, operation_id="health_live")
     def live() -> Health:
         return Health()
@@ -146,6 +129,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "currencies-v1",
             ],
         )
+
+    app.include_router(auth_router)
+    app.include_router(books_router)
+    app.include_router(attachments_router)
+    app.include_router(sync_router)
+    app.include_router(group_sync_router)
+    app.include_router(reports_router)
+    app.include_router(assets_router)
+    app.include_router(currencies_router)
+    app.include_router(imports_router)
+    app.include_router(import_stages_router)
+    app.include_router(exports_router)
+    app.include_router(admin_router)
+    app.mount(
+        "/admin/static",
+        StaticFiles(directory=str(Path(__file__).parent / "admin/static")),
+        name="admin-static",
+    )
 
     register_routes(app.routes)
     return app

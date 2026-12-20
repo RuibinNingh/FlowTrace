@@ -179,8 +179,10 @@ def test_main_openapi_closed_dtos_and_old_public_limits(stage_http):
         for method, operation in methods.items()
         if method in {"get", "post", "put"}
     ]
-    assert len(operations) == 17
-    assert len({operation["operationId"] for operation in operations}) == 17
+    assert len(operations) == 18
+    assert len({operation["operationId"] for operation in operations}) == 18
+    assert paths[PREFIX + "/{stage_id}/summary"]["get"]["operationId"] == "import_stage_summary"
+    assert schemas["StageSummary"]["additionalProperties"] is False
     for operation in operations:
         schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
         response = schemas[schema["$ref"].rsplit("/", 1)[1]]

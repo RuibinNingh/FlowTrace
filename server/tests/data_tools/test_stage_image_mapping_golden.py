@@ -15,6 +15,7 @@ from flowtrace_server.imports.attachment_transfers import plan_transfers
 from flowtrace_server.imports.schemas import ImportRequest
 from flowtrace_server.imports.service import operations_for, target_ids
 from flowtrace_server.imports.staging_parsers import open_stage_source
+from flowtrace_server.imports.staging_references import SourceReference
 from flowtrace_server.imports.staging_schemas import StageMapping, StageRequirement
 
 GOLDEN_PATH = Path(__file__).parent / "fixtures/stage_image_mapping_golden.json"
@@ -37,7 +38,15 @@ def production_plan(case, mapping):
         manifest = source.attachment_sources
     requirement = StageRequirement.model_validate(case["requirement"])
     reference = images[0]
-    assert {key: getattr(requirement, key) for key in reference.__dict__} == reference.__dict__
+    # A parent name belongs only to the optional category statistics response.
+    assert reference == SourceReference(
+        requirement.kind,
+        requirement.source_kind,
+        requirement.source_key,
+        requirement.resource_type,
+        requirement.first_line,
+        parent_name=None,
+    )
     attachment = next(
         (item for item in manifest if item["source_id"] == reference.source_key), None
     )
