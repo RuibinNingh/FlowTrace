@@ -21,12 +21,15 @@ final class StageImportLease {
     required this.sessionId,
     required this.upload,
     this.supportsStages = false,
+    this.capabilities = const {},
   });
 
   final DataToolsLease data;
   final String sessionId;
   final StageChunkRequest upload;
   final bool supportsStages;
+  final Set<String> capabilities;
+  bool supports(String capability) => capabilities.contains(capability);
 
   factory StageImportLease.capture(IdentityController identity) {
     final data = DataToolsLease.capture(identity);
@@ -45,6 +48,7 @@ final class StageImportLease {
       ),
       sessionId: sessionId,
       supportsStages: identity.serverIdentity!.supportsStagedImports,
+      capabilities: identity.serverIdentity!.capabilities,
       upload: (path, bytes, chunkSha256) => identity.authorizedRequest(
         'PUT',
         path,

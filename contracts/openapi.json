@@ -10668,6 +10668,172 @@
         }
       }
     },
+    "/api/v1/data-tools/import-stages/{stage_id}/summary": {
+      "get": {
+        "tags": [
+          "import-stages"
+        ],
+        "summary": "Summary Route",
+        "operationId": "import_stage_summary",
+        "parameters": [
+          {
+            "name": "stage_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 36,
+              "maxLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Stage Id"
+            }
+          },
+          {
+            "name": "stage_version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Stage Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StageSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/data-tools/import-stages/{stage_id}/requirements": {
       "get": {
         "tags": [
@@ -10727,6 +10893,16 @@
               "minimum": 1,
               "default": 100,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "include_stats",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Stats"
             }
           }
         ],
@@ -20535,6 +20711,34 @@
         "title": "ReceiptLookupRequest",
         "description": "One exact frozen push intent; lookup never executes its operation."
       },
+      "ReferenceTotal": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "currency_scale": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Currency Scale"
+          },
+          "amount_minor": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,24})$",
+            "title": "Amount Minor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currency",
+          "currency_scale",
+          "amount_minor"
+        ],
+        "title": "ReferenceTotal"
+      },
       "RefreshInput": {
         "properties": {
           "refresh_token": {
@@ -21876,6 +22080,71 @@
         ],
         "title": "StageCreated"
       },
+      "StageCurrencyTotal": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency"
+          },
+          "currency_scale": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Currency Scale"
+          },
+          "expense_minor": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,24})$",
+            "title": "Expense Minor"
+          },
+          "income_minor": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,24})$",
+            "title": "Income Minor"
+          },
+          "refund_minor": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,24})$",
+            "title": "Refund Minor"
+          },
+          "reimbursement_minor": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,24})$",
+            "title": "Reimbursement Minor"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "currency",
+          "currency_scale",
+          "expense_minor",
+          "income_minor",
+          "refund_minor",
+          "reimbursement_minor"
+        ],
+        "title": "StageCurrencyTotal"
+      },
+      "StageDateRange": {
+        "properties": {
+          "first": {
+            "type": "string",
+            "title": "First"
+          },
+          "last": {
+            "type": "string",
+            "title": "Last"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "first",
+          "last"
+        ],
+        "title": "StageDateRange"
+      },
       "StageDiscard": {
         "properties": {
           "stage_version": {
@@ -22401,6 +22670,104 @@
         ],
         "title": "StageRequirement"
       },
+      "StageRequirementStats": {
+        "properties": {
+          "position": {
+            "type": "integer",
+            "maximum": 200000.0,
+            "minimum": 1.0,
+            "title": "Position"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "account",
+              "category",
+              "tag",
+              "image",
+              "scope",
+              "resource"
+            ],
+            "title": "Kind"
+          },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "name",
+              "identifier"
+            ],
+            "title": "Source Kind"
+          },
+          "source_key": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Source Key"
+          },
+          "resource_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "book",
+                  "account",
+                  "category",
+                  "tag",
+                  "bill",
+                  "budget",
+                  "account_group",
+                  "user"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Type"
+          },
+          "first_line": {
+            "type": "integer",
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "First Line"
+          },
+          "attachment_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row_count": {
+            "type": "integer",
+            "maximum": 200000.0,
+            "minimum": 1.0,
+            "title": "Row Count"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceTotal"
+            },
+            "type": "array",
+            "title": "Totals"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "position",
+          "kind",
+          "source_kind",
+          "source_key",
+          "first_line",
+          "row_count",
+          "totals"
+        ],
+        "title": "StageRequirementStats"
+      },
       "StageRequirementsPage": {
         "properties": {
           "stage_id": {
@@ -22423,7 +22790,14 @@
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/StageRequirement"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StageRequirementStats"
+                },
+                {
+                  "$ref": "#/components/schemas/StageRequirement"
+                }
+              ]
             },
             "type": "array",
             "maxItems": 100,
@@ -23169,6 +23543,101 @@
           "expires_at"
         ],
         "title": "StageStatusResponse"
+      },
+      "StageSummary": {
+        "properties": {
+          "stage_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Stage Id"
+          },
+          "stage_version": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Stage Version"
+          },
+          "preview_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Hash"
+          },
+          "row_count": {
+            "type": "integer",
+            "maximum": 200000.0,
+            "minimum": 0.0,
+            "title": "Row Count"
+          },
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "new",
+                "duplicate",
+                "source_conflict",
+                "previously_undone",
+                "source_modified",
+                "invalid"
+              ]
+            },
+            "type": "object",
+            "title": "By Status"
+          },
+          "by_bill_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "By Bill Type"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/StageCurrencyTotal"
+            },
+            "type": "array",
+            "title": "Totals"
+          },
+          "date_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StageDateRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked_refunds": {
+            "type": "integer",
+            "title": "Linked Refunds"
+          },
+          "categories_to_create": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories To Create"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage_id",
+          "stage_version",
+          "preview_hash",
+          "row_count",
+          "by_status",
+          "by_bill_type",
+          "totals",
+          "date_range",
+          "linked_refunds",
+          "categories_to_create"
+        ],
+        "title": "StageSummary"
       },
       "StageTemplateMapping": {
         "properties": {

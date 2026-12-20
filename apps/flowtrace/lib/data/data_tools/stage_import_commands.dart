@@ -13,6 +13,7 @@ import 'stage_import_mutation_models.dart';
 import 'stage_import_requirements.dart';
 import 'stage_import_reauthorization.dart';
 import 'stage_import_store.dart';
+import 'stage_import_summary.dart';
 
 typedef StageProjectionRefresh = Future<void> Function(StageImportLease lease);
 
@@ -83,6 +84,34 @@ final class StageImportCommands {
       );
     }
   }
+
+  Future<StageBatchSummary> summary(
+    StageImportLease lease,
+    StageImportRecord record,
+  ) => store.track(() async {
+    final current = await store.require(lease, record.stageId);
+    final remote = current.remote;
+    if (!lease.supports('import-stage-summary-v1') ||
+        remote == null ||
+        current.version != record.version ||
+        remote.previewHash == null ||
+        remote.previewHash != record.remote?.previewHash ||
+        remote.sourceReleased) {
+      throw const ApiFailure('stage_preview_changed', '预览已更新，请重新核对。');
+    }
+    final raw = await _request(
+      lease,
+      'GET',
+      '/data-tools/import-stages/${record.stageId}/summary?stage_version=${record.version}',
+    );
+    return StageBatchSummary.parse(
+      raw,
+      stageId: current.stageId,
+      version: current.version,
+      previewHash: remote.previewHash!,
+      rowCount: remote.rowCount,
+    );
+  });
 
   Future<StageImportJobs> jobs(
     StageImportLease lease,

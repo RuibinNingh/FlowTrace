@@ -132,6 +132,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "sync-notify-v1",
                 "group-sync-v1",
                 "import-stages-v1",
+                "import-stage-summary-v1",
+                "import-requirement-stats-v1",
                 "attachments",
                 "diagnostics",
                 "reports-v1",

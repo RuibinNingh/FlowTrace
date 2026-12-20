@@ -8,6 +8,8 @@
 
 ## 当前入口
 
+2026-12-20 新增迁移 0017_import_stats。服务端能力 import-stage-summary-v1、import-requirement-stats-v1 支持只读整批汇总和来源引用统计，详见[数据工具](data-tools.md)。
+
 2026-12-20 新增 sync-notify-v1。普通 ASGI 实例维护会话等待集合，以短只读快照合并检查，等待中不占用连接。见[同步](sync.md)。
 
 2026-10-24钱迹修复包已在Linux生产更新，后端来源`1447709`、wheel431617B，Python3.13私有诊断分派已实际TCP验证。新适配器保留105条/3退款、收支分型分类及旧V10/50行语义；未加迁移，head仍0016。阶段集成175项通过，分类窄修84项、最终诊断30项分次通过；真实原文件Linux隔离导入/精确金额/重放/撤销与生产HTTPS/后台脱敏导出通过。版本、备份与测试边界见[生产模块](production-deployment.md)和[本包记录](../logs/2026-10-24_qianji-export-import-fix.md)。下文M1安装是首次部署快照。

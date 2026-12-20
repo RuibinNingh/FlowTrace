@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+from collections import Counter, defaultdict
 
 from sqlalchemy import delete, insert, select
 
@@ -10,7 +11,12 @@ from flowtrace_server.sync.common import run_transaction
 
 from .parsers import ImportFormatError, canonical, decode_json, digest
 from .staging_models import ImportStageRequirement
-from .staging_schemas import STAGE_MAX_REQUIREMENTS, StageRequirement, StageRequirementsPage
+from .staging_schemas import (
+    STAGE_MAX_REQUIREMENTS,
+    StageRequirement,
+    StageRequirementsPage,
+    StageRequirementStats,
+)
 
 MAX_PAGE_BYTES = 1024 * 1024
 
@@ -37,14 +43,26 @@ class RequirementCollector:
         if not callable(check_budget):
             raise TypeError("trusted_budget_callback_required")
         self.references, self.definitions, self.check_budget = {}, set(), check_budget
+        self.counts, self.totals, self.incomplete = Counter(), defaultdict(Counter), set()
 
     def add(self, parsed):
         self.check_budget()
         if parsed.defined_source_id is not None:
             self.definitions.add(parsed.defined_source_id)
+        seen = set()
         for item in parsed.requirements:
             self.check_budget()
-            self.references.setdefault(item.identity, item)
+            key = item.identity
+            if key in seen:
+                continue
+            seen.add(key)
+            self.references.setdefault(key, item)
+            self.counts[key] += 1
+            if parsed.reference_money is not None:
+                currency, scale, amount = parsed.reference_money
+                self.totals[key][currency, scale] += amount
+            elif parsed.errors:
+                self.incomplete.add(key)
             # Up to 200k native definitions may satisfy forward references.
             # The final external-reference limit remains 200k, not 400k.
             if len(self.references) > STAGE_MAX_REQUIREMENTS * 2:
@@ -84,6 +102,15 @@ class RequirementCollector:
             encoded = canonical(item.model_dump(mode="json"))
             whole.update((b"," if count > 1 else b"") + encoded)
             source = item.attachment_source
+            identity = reference.identity
+            totals = (
+                []
+                if identity in self.incomplete
+                else [
+                    {"currency": code, "currency_scale": scale, "amount_minor": str(amount)}
+                    for (code, scale), amount in sorted(self.totals.get(identity, {}).items())
+                ]
+            )
             pending.append(
                 {
                     "stage_id": stage.id,
@@ -94,6 +121,7 @@ class RequirementCollector:
                     "source_key": item.source_key,
                     "resource_type": item.resource_type,
                     "key_sha256": key,
+                    "stats": {"row_count": self.counts[identity], "totals": totals},
                     "first_line": item.first_line,
                     "attachment_sha256": source.sha256 if source else None,
                     "attachment_size_bytes": source.size_bytes if source else None,
@@ -113,7 +141,7 @@ class RequirementCollector:
         self.check_budget()
 
 
-def _item(row):
+def _item(row, include_stats=False):
     source = (
         None
         if row.attachment_sha256 is None
@@ -135,6 +163,8 @@ def _item(row):
     )
     if key_hash(result) != row.key_sha256:
         raise ApiError("import_stage_requirements_changed", 409)
+    if include_stats and row.stats is not None:
+        return StageRequirementStats(**result.model_dump(), **row.stats)
     return result
 
 
@@ -169,7 +199,9 @@ def _after(stage, cursor):
         raise ApiError("import_stage_requirements_cursor_invalid", 422) from None
 
 
-def stage_requirements(session, principal, stage_id, *, stage_version, cursor=None, limit=100):
+def stage_requirements(
+    session, principal, stage_id, *, stage_version, cursor=None, limit=100, include_stats=False
+):
     """Only the current real source owner/origin/epoch can read these names."""
     from .staging import _current, _stage
 
@@ -205,7 +237,7 @@ def stage_requirements(session, principal, stage_id, *, stage_version, cursor=No
             raise ApiError("import_stage_requirements_changed", 409)
         items, size = [], 0
         for row in values[:limit]:
-            item = _item(row)
+            item = _item(row, include_stats)
             encoded_size = len(canonical(item.model_dump(mode="json"))) + 1
             if size + encoded_size > MAX_PAGE_BYTES - 2048:
                 if not items:

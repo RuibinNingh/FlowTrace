@@ -8,6 +8,7 @@ import '../../data/data_tools/stage_import_draft.dart';
 import '../../data/data_tools/stage_import_mutation_models.dart';
 import '../../data/data_tools/stage_import_requirements.dart';
 import '../../data/data_tools/stage_import_store.dart';
+import '../../data/data_tools/stage_import_summary.dart';
 import '../../ui/ui.dart';
 import '../shared/money_format.dart';
 import 'stage_import_flow.dart';
@@ -72,8 +73,9 @@ String stageDateRange(String? first, String? last) {
 }
 
 /// Amount with thousands separators, e.g. `12,345.60`.
-String stageAmount(Money money) {
-  final text = money.display();
+String stageAmount(Money money) => _groupAmount(money.display());
+
+String _groupAmount(String text) {
   final negative = text.startsWith('-');
   final body = negative ? text.substring(1) : text;
   final dot = body.indexOf('.');
@@ -787,6 +789,13 @@ final class StageViews {
     );
   }
 
+  String _sum(StageCurrencySum sum, String kind, {bool code = false}) {
+    if (hideAmounts) return '••••';
+    if (sum.amounts[kind] == BigInt.zero) return '—';
+    final prefix = code ? '${sum.currency} ' : MoneyFormat.symbol(sum.currency);
+    return '$prefix${_groupAmount(sum.display(kind))}';
+  }
+
   Widget _mappingRow(StageMappingRow row) {
     final item = row.item;
     final (tag, tone) = switch (row.match) {
@@ -800,6 +809,13 @@ final class StageViews {
         ? row.name
         : '${row.name} · 第 ${item.firstLine} 行';
     final target = row.targetName;
+    final stats = item.totals;
+    final secondary = [
+      if (item.rowCount != null) '${item.rowCount} 笔',
+      if (!hideAmounts)
+        for (final sum in stats) _sum(sum, 'amount', code: stats.length > 1),
+      if (hideAmounts && stats.isNotEmpty) '••••',
+    ].join(' · ');
     return InkWell(
       key: ValueKey('map-${stageRequirementKey(item)}'),
       onTap: flow.busy ? null : () => onPickTarget(row),
@@ -813,11 +829,21 @@ final class StageViews {
           children: [
             Expanded(
               flex: 4,
-              child: Text(
-                source,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: FlowText.body.copyWith(color: t.ink),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    source,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: FlowText.body.copyWith(color: t.ink),
+                  ),
+                  if (secondary.isNotEmpty)
+                    Text(
+                      secondary,
+                      style: FlowText.caption.copyWith(color: t.ink2),
+                    ),
+                ],
               ),
             ),
             Padding(
@@ -937,6 +963,7 @@ final class StageViews {
     final remote = flow.remote!;
     final totals = flow.totals;
     final complete = flow.previewComplete;
+    final batch = totals.batch;
     final applying = flow.step == StageImportStep.applying;
     final count = complete ? totals.newCount : remote.rowCount;
     final created = flow.createdCategoryNames;
@@ -953,7 +980,8 @@ final class StageViews {
       return switch (filter) {
         'expense' => row.status == 'new' && type == 'expense',
         'income' => row.status == 'new' && type == 'income',
-        'refund' => type == 'refund' || type == 'reimbursement',
+        'refund' =>
+          row.status == 'new' && (type == 'refund' || type == 'reimbursement'),
         'duplicate' => row.status == 'duplicate',
         'problem' => {
           'invalid',
@@ -1004,7 +1032,24 @@ final class StageViews {
                 '${totals.duplicates} 笔重复，将全部跳过',
                 style: FlowText.body.copyWith(color: t.ink),
               )
-            else if (complete && !totals.mixedCurrency)
+            else if (batch != null) ...[
+              for (final sum in batch.totals) ...[
+                if (batch.totals.length > 1) FtLabel(sum.currency),
+                FtKeyValues([
+                  FtKeyValue('支出', _sum(sum, 'expense')),
+                  FtKeyValue('收入', _sum(sum, 'income'), tone: FtTone.income),
+                  if (sum.amounts['refund'] != BigInt.zero)
+                    FtKeyValue('退款', _sum(sum, 'refund')),
+                  if (sum.amounts['reimbursement'] != BigInt.zero)
+                    FtKeyValue('报销', _sum(sum, 'reimbursement')),
+                ]),
+              ],
+              if (batch.linkedRefunds > 0)
+                Text(
+                  '${batch.linkedRefunds} 笔退款已关联原支出',
+                  style: FlowText.caption.copyWith(color: t.ink2),
+                ),
+            ] else if (complete && !totals.mixedCurrency)
               FtKeyValues([
                 FtKeyValue(
                   '支出',
@@ -1035,41 +1080,10 @@ final class StageViews {
           FtChipRow(
             children: [
               for (final (key, label, value) in [
-                ('all', '全部', rows.length),
-                (
-                  'expense',
-                  '支出',
-                  rows
-                      .where(
-                        (r) =>
-                            r.status == 'new' &&
-                            r.row?.payload['bill_type'] == 'expense',
-                      )
-                      .length,
-                ),
-                (
-                  'income',
-                  '收入',
-                  rows
-                      .where(
-                        (r) =>
-                            r.status == 'new' &&
-                            r.row?.payload['bill_type'] == 'income',
-                      )
-                      .length,
-                ),
-                (
-                  'refund',
-                  '退款',
-                  rows
-                      .where(
-                        (r) => {
-                          'refund',
-                          'reimbursement',
-                        }.contains(r.row?.payload['bill_type']),
-                      )
-                      .length,
-                ),
+                ('all', '全部', totals.rows),
+                ('expense', '支出', totals.expenseCount),
+                ('income', '收入', totals.incomeCount),
+                ('refund', '退款', totals.refunds),
                 if (totals.duplicates > 0)
                   ('duplicate', '重复', totals.duplicates),
                 if (totals.problems > 0) ('problem', '有问题', totals.problems),
@@ -1134,6 +1148,9 @@ final class StageViews {
               ? '${int.tryParse(parts[1])}月'
               : '${parts[0]}年${int.tryParse(parts[1])}月'
         : '其他';
+    if (flow.previewHasMore) {
+      return FtDayHeader(title: title, caption: '已加载 ${rows.length} 笔');
+    }
     Money? expense, income;
     for (final row in rows) {
       if (row.status != 'new') continue;
@@ -1251,6 +1268,16 @@ final class StageViews {
     final record = flow.selected!;
     final summary = flow.summary;
     final parts = [
+      if (summary?.batch != null)
+        for (final sum in summary!.batch!.totals)
+          for (final (kind, label) in const [
+            ('expense', '支出'),
+            ('income', '收入'),
+            ('refund', '退款'),
+            ('reimbursement', '报销'),
+          ])
+            if (sum.amounts[kind] != BigInt.zero)
+              '$label ${_sum(sum, kind, code: summary.batch!.totals.length > 1)}',
       if (summary?.expense != null) '支出 ${_money(summary!.expense!)}',
       if (summary?.income != null) '收入 ${_money(summary!.income!)}',
       if (summary != null && summary.created.isNotEmpty)

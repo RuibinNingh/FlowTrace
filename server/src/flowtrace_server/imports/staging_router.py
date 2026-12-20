@@ -44,6 +44,7 @@ from .staging_reauthorize import reauthorize_published_stage
 from .staging_requirements import stage_requirements
 from .staging_rows import stage_rows
 from .staging_source_books import stage_source_books
+from .staging_summary import stage_summary
 
 router = APIRouter(prefix="/api/v1/data-tools/import-stages", tags=["import-stages"])
 MAX_JSON_BYTES = 1024 * 1024
@@ -350,6 +351,24 @@ async def rows_route(
 
 
 @router.get(
+    "/{stage_id}/summary", response_model=model.StageSummary, operation_id="import_stage_summary"
+)
+async def summary_route(
+    stage_id: Identifier,
+    stage_version: Annotated[model.StageVersion, Query()],
+    request: Request,
+    response: Response,
+    session: Session = Depends(get_session),
+):
+    principal = await run_in_threadpool(authenticated_request, session, request)
+    _queries(request, {"stage_version"})
+    private(response)
+    return await run_in_threadpool(
+        stage_summary, session, principal, UUID(stage_id), stage_version=stage_version
+    )
+
+
+@router.get(
     "/{stage_id}/requirements",
     response_model=model.StageRequirementsPage,
     operation_id="import_stage_requirements",
@@ -361,16 +380,18 @@ async def requirements_route(
     response: Response,
     cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    include_stats: bool = False,
     session: Session = Depends(get_session),
 ):
     principal = await run_in_threadpool(authenticated_request, session, request)
-    _queries(request, {"stage_version", "cursor", "limit"})
+    _queries(request, {"stage_version", "cursor", "limit", "include_stats"})
     private(response)
     return await run_in_threadpool(
         stage_requirements,
         session,
         principal,
         UUID(stage_id),
+        include_stats=include_stats,
         stage_version=stage_version,
         cursor=cursor,
         limit=limit,

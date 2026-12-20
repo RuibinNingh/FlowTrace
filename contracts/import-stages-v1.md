@@ -65,3 +65,8 @@ parse只写暂存，preview为rollback-only领域检查；正式apply/undo全批
 正式stage刷新要求完成一次在该次调用中新建的group pull，旧固定快照不代替导入后的刷新。最多先完成两份旧pull，整个调用仍合计最多64步/128页；未完成保进度并报告pending。pull后重新GET真实stage相位/hash；其他设备撤销或转undoing时不能沿旧GET显示导入成功。
 
 当前后端分项、真实备份恢复和客户端分项证据分别见[数据工具模块](../AI/modules/data-tools.md)与[实施分册](../AI/plans/flowtrace/large-import-implementation.md)。普通main已接能力与完整映射页面，真实跨端图片/大文件旅程及最终三端产物仍按[当前进度](../AI/plans/flowtrace/progress.md)闭合，不能由本文或纯DTO测试推算完成。
+
+## 整批预览与分类参考统计（可选能力）
+
+- `import-stage-summary-v1` 允许 GET `/api/v1/data-tools/import-stages/{stage_id}/summary?stage_version=N`。同 rows 校验本人、原会话、客户端、代次、版本、原件保留状态。只能读取 ready、applying、applied、undoing、undone 的完整预览。版本、预览状态或行数不一致返回 409，已清理返回 410。返回 stage_id、stage_version、preview_hash、row_count、by_status、by_bill_type、totals、date_range、linked_refunds、categories_to_create。状态计数覆盖整批；仅对 new 且为账单的行统计类型、日期范围和合计。按 currency、currency_scale 分组，支出、收入、退款、报销入账分别提供 expense_minor、income_minor、refund_minor、reimbursement_minor，均为非负十进制整数串。金额按本金统计，不净额抵销，不使用浮点。linked_refunds 只计有分摊的新增退款。非账单行不进入金额，日期可为空。
+- `import-requirement-stats-v1` 允许在原 requirements GET 上加 `include_stats=true`。默认仍为原闭合结构。解析时为每项引用记录 row_count 和按币种的 totals（currency、currency_scale、amount_minor）。同一行同一项只计一次，未能确认金额时不展示该项合计。金额口径为源行本金，包含后续会跳过的重复行。新元数据与原清单同事务、同版本、同时清理，不参与 requirements_hash，不能用来建立授权或推断映射。旧记录无统计时省略附加字段。

@@ -9,6 +9,8 @@
 
 ## 当前行为
 
+2026-12-20 [导入暂存契约](../../contracts/import-stages-v1.md)新增可选整批汇总和来源引用统计。
+
 2026-12-20 [同步契约](../../contracts/sync-v1.md)新增只读变更通知，[分组拉取](../../contracts/group-sync-v1.md)补充可重试的并发中止范围。
 
 2026-10-24新增[钱迹原始导出v1](../../contracts/qianji-export-v1.md)：19列识别、稳定来源ID、收支分类分型和明确退款关联，复用stage而不扩大普通导入上限。parse/rows以`include_diagnostics=true`显式返回可选请求ID；未选择时旧响应键集合保持。当前唯一OpenAPI仍72路径/176schema/79操作，SHA256为`35c882b686e73a70228755d4aea8c590343d719bc5ffc04f12e2f01963964bc7`；契约21项及113个subtest通过。以下导出hash为对应旧快照。

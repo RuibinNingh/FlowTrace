@@ -413,7 +413,14 @@ class StageImportPanelState extends State<StageImportPanel>
       flow: flow,
       records: _records,
       filter: _filter,
-      onFilter: (value) => setState(() => _filter = value),
+      onFilter: (value) {
+        setState(() => _filter = value);
+        if (flow.previewHasMore) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _maybeLoadMore();
+          });
+        }
+      },
       onChoose: flow.step == StageImportStep.choose
           ? flow.choose
           : _chooseAgain,

@@ -456,11 +456,52 @@ class StageRequirement(ClosedModel):
         return self
 
 
+AggregateMinor = Annotated[str, StringConstraints(pattern=r"^(0|[1-9][0-9]{0,24})$")]
+
+
+class ReferenceTotal(ClosedModel):
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+    currency_scale: int = Field(ge=0, le=6)
+    amount_minor: AggregateMinor
+
+
+class StageRequirementStats(StageRequirement):
+    row_count: int = Field(ge=1, le=STAGE_MAX_ROWS)
+    totals: list[ReferenceTotal]
+
+
+class StageCurrencyTotal(ClosedModel):
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+    currency_scale: int = Field(ge=0, le=6)
+    expense_minor: AggregateMinor
+    income_minor: AggregateMinor
+    refund_minor: AggregateMinor
+    reimbursement_minor: AggregateMinor
+
+
+class StageDateRange(ClosedModel):
+    first: str
+    last: str
+
+
+class StageSummary(ClosedModel):
+    stage_id: Identifier
+    stage_version: StageVersion
+    preview_hash: Digest
+    row_count: int = Field(ge=0, le=STAGE_MAX_ROWS)
+    by_status: dict[StageRowStatus, int]
+    by_bill_type: dict[str, int]
+    totals: list[StageCurrencyTotal]
+    date_range: StageDateRange | None
+    linked_refunds: int
+    categories_to_create: list[str]
+
+
 class StageRequirementsPage(ClosedModel):
     stage_id: Identifier
     stage_version: StageVersion
     requirements_hash: Digest
-    items: list[StageRequirement] = Field(max_length=100)
+    items: list[StageRequirementStats | StageRequirement] = Field(max_length=100)
     has_more: bool
     next_cursor: Annotated[str, StringConstraints(min_length=1, max_length=512)] | None
 

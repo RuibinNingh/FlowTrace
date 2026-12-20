@@ -8,6 +8,7 @@ import 'data_tools_models.dart';
 import 'stage_import_lease.dart';
 import 'stage_import_models.dart';
 import 'stage_import_store.dart';
+import 'stage_import_summary.dart';
 
 final class StageImportRequirement extends StageImportWire {
   StageImportRequirement._(super.value);
@@ -17,6 +18,13 @@ final class StageImportRequirement extends StageImportWire {
   String get sourceKey => value['source_key'] as String;
   String? get resourceType => value['resource_type'] as String?;
   int get firstLine => value['first_line'] as int;
+  int? get rowCount => value['row_count'] as int?;
+  List<StageCurrencySum> get totals => value['totals'] == null
+      ? const []
+      : StageCurrencySum.parseList(value['totals'], reference: true);
+  Map<String, Object?> get hashFields => {...body}
+    ..remove('row_count')
+    ..remove('totals');
   String get identity =>
       canonicalSyncJson([kind, sourceKind, resourceType, sourceKey]);
   DataAttachmentSource? get attachment => value['attachment_source'] == null
@@ -27,15 +35,23 @@ final class StageImportRequirement extends StageImportWire {
 
   factory StageImportRequirement.parse(Object? input) {
     final raw = dataToolsObject(input);
-    dataToolsKeys(raw, {
-      'position',
-      'kind',
-      'source_kind',
-      'source_key',
-      'resource_type',
-      'first_line',
-      'attachment_source',
-    });
+    dataToolsKeys(
+      raw,
+      {
+        'position',
+        'kind',
+        'source_kind',
+        'source_key',
+        'resource_type',
+        'first_line',
+        'attachment_source',
+      },
+      {'row_count', 'totals'},
+    );
+    if (raw.containsKey('row_count') || raw.containsKey('totals')) {
+      stageInteger(raw['row_count'], 1, 200000);
+      StageCurrencySum.parseList(raw['totals'], reference: true);
+    }
     stageInteger(raw['position'], 1, 200000);
     // The server allows int64, while the client deliberately keeps control
     // integers <= int32. A 50MiB source cannot contain that many physical lines.
@@ -188,12 +204,15 @@ final class StageImportRequirementsReader {
           current.batchId != record.batchId) {
         throw const ApiFailure('stage_remote_changed', '资源清单版本已变化，请重新载入。');
       }
+      final stats = lease.supports('import-requirement-stats-v1')
+          ? '&include_stats=true'
+          : '';
       final suffix = _cursor == null
           ? ''
           : '&cursor=${Uri.encodeQueryComponent(_cursor!)}';
       final raw = await lease.data.request(
         'GET',
-        '/data-tools/import-stages/${record.stageId}/requirements?stage_version=${record.version}&limit=100$suffix',
+        '/data-tools/import-stages/${record.stageId}/requirements?stage_version=${record.version}&limit=100$stats$suffix',
       );
       lease.check();
       final page = StageImportRequirementsPage.parse(raw);
@@ -215,7 +234,7 @@ final class StageImportRequirementsReader {
       }
       for (final item in items) {
         if (_position > 0) _conversion.add(utf8.encode(','));
-        _conversion.add(utf8.encode(canonicalSyncJson(item.body)));
+        _conversion.add(utf8.encode(canonicalSyncJson(item.hashFields)));
         _position++;
       }
       if (!page.hasMore) {

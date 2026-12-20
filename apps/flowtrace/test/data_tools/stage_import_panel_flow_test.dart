@@ -31,8 +31,10 @@ StageImportLease delegateLease(
     String,
     Future<Map<String, Object?>> Function(),
   )
-  handler,
-) => StageImportLease(
+  handler, {
+  Set<String> capabilities = const {},
+}) => StageImportLease(
+  capabilities: capabilities,
   supportsStages: base.supportsStages,
   sessionId: base.sessionId,
   upload: base.upload,
@@ -146,96 +148,129 @@ void main() {
   FtButton button(WidgetTester tester, String key) =>
       tester.widget<FtButton>(find.byKey(Key(key)));
 
-  testWidgets('隐藏完整预览、月小计及完成金额，仅跳到服务端分配的新增账单', (tester) async {
-    final rig = MutationRig();
-    await rig.init();
-    addTearDown(rig.close);
-    final semantics = tester.ensureSemantics();
-    Set<String>? seen;
-    final jobs = <String, Map<String, Object?>>{};
-    final lease = delegateLease(rig.lease, (method, path, next) async {
-      final endpoint = Uri.parse(path).pathSegments.last;
-      if (endpoint == 'jobs') {
-        return {
-          'stage_id': rig.source.stageId,
-          'stage_version': 1,
-          'jobs': jobs.values.toList(),
-        };
-      }
-      if (endpoint == 'rows') {
-        return {
-          'stage_id': rig.source.stageId,
-          'stage_version': 1,
-          'has_more': false,
-          'next_cursor': null,
-          'rows': [
-            for (var i = 1; i <= 2; i++)
+  for (final serverTotals in [false, true]) {
+    testWidgets('整批汇总 $serverTotals 隐藏完整预览、月小计及完成金额，仅跳到服务端分配的新增账单', (
+      tester,
+    ) async {
+      final rig = MutationRig();
+      await rig.init();
+      addTearDown(rig.close);
+      final semantics = tester.ensureSemantics();
+      Set<String>? seen;
+      final jobs = <String, Map<String, Object?>>{};
+      final lease = delegateLease(rig.lease, (method, path, next) async {
+        final endpoint = Uri.parse(path).pathSegments.last;
+        if (endpoint == 'jobs') {
+          return {
+            'stage_id': rig.source.stageId,
+            'stage_version': 1,
+            'jobs': jobs.values.toList(),
+          };
+        }
+        if (endpoint == 'summary') {
+          expect(serverTotals, isTrue);
+          return {
+            'stage_id': rig.source.stageId,
+            'stage_version': 1,
+            'preview_hash': rig.previewHash,
+            'row_count': 2,
+            'by_status': {'new': 1, 'duplicate': 1, 'invalid': 0},
+            'by_bill_type': {
+              'expense': 1,
+              'income': 0,
+              'refund': 0,
+              'reimbursement': 0,
+              'transfer': 0,
+            },
+            'date_range': {'first': '2026-12-01', 'last': '2026-12-01'},
+            'linked_refunds': 0,
+            'categories_to_create': <String>[],
+            'totals': [
               {
-                'position': i,
-                'source_line': i + 1,
-                'source_id': qid(120 + i),
-                'target_entity_id': qid(130 + i),
-                'status': i == 1 ? 'new' : 'duplicate',
-                'warning': null,
-                'errors': [],
-                'row': {
-                  'entity_type': 'bill',
-                  'scope_id': qid(2),
+                'currency': 'CNY',
+                'currency_scale': 2,
+                'expense_minor': '98765',
+                'income_minor': '0',
+                'refund_minor': '0',
+                'reimbursement_minor': '0',
+              },
+            ],
+          };
+        }
+        if (endpoint == 'rows') {
+          return {
+            'stage_id': rig.source.stageId,
+            'stage_version': 1,
+            'has_more': false,
+            'next_cursor': null,
+            'rows': [
+              for (var i = 1; i <= 2; i++)
+                {
+                  'position': i,
+                  'source_line': i + 1,
                   'source_id': qid(120 + i),
-                  'payload': {
-                    'money': {
-                      'currency': 'CNY',
-                      'currency_scale': 2,
-                      'amount_minor': '98765',
+                  'target_entity_id': qid(130 + i),
+                  'status': i == 1 ? 'new' : 'duplicate',
+                  'warning': null,
+                  'errors': [],
+                  'row': {
+                    'entity_type': 'bill',
+                    'scope_id': qid(2),
+                    'source_id': qid(120 + i),
+                    'payload': {
+                      'money': {
+                        'currency': 'CNY',
+                        'currency_scale': 2,
+                        'amount_minor': '98765',
+                      },
+                      'business_date': '2026-12-01',
+                      'bill_type': 'expense',
+                      'note': '合成餐饮',
                     },
-                    'business_date': '2026-12-01',
-                    'bill_type': 'expense',
-                    'note': '合成餐饮',
                   },
                 },
-              },
-          ],
-        };
-      }
-      final result = await next();
-      if (endpoint == rig.source.stageId) return {...result, 'row_count': 2};
-      if (method == 'POST' && {'preview', 'apply'}.contains(endpoint)) {
-        jobs[endpoint] = jobMetadata(
-          endpoint,
-          'succeeded',
-          endpoint == 'preview' ? 76 : 77,
-        );
-      }
-      return result;
-    });
-    await mount(
-      tester,
-      rig.source,
-      lease,
-      refresh: (_) async {},
-      hideAmounts: true,
-      onViewBills: (ids) => seen = ids,
-    );
-    void private() {
-      expect(find.textContaining('987.65', findRichText: true), findsNothing);
-      expect(
-        tester.getSemantics(find.byType(Scaffold)).toStringDeep(),
-        isNot(contains('987.65')),
+            ],
+          };
+        }
+        final result = await next();
+        if (endpoint == rig.source.stageId) return {...result, 'row_count': 2};
+        if (method == 'POST' && {'preview', 'apply'}.contains(endpoint)) {
+          jobs[endpoint] = jobMetadata(
+            endpoint,
+            'succeeded',
+            endpoint == 'preview' ? 76 : 77,
+          );
+        }
+        return result;
+      }, capabilities: {if (serverTotals) 'import-stage-summary-v1'});
+      await mount(
+        tester,
+        rig.source,
+        lease,
+        refresh: (_) async {},
+        hideAmounts: true,
+        onViewBills: (ids) => seen = ids,
       );
-      expect(find.textContaining('••••', findRichText: true), findsWidgets);
-    }
+      void private() {
+        expect(find.textContaining('987.65', findRichText: true), findsNothing);
+        expect(
+          tester.getSemantics(find.byType(Scaffold)).toStringDeep(),
+          isNot(contains('987.65')),
+        );
+        expect(find.textContaining('••••', findRichText: true), findsWidgets);
+      }
 
-    expect(find.text('导入 1 笔'), findsOneWidget);
-    private();
-    await tapKey(tester, const Key('import-apply'));
-    expect(find.text('已导入 1 笔'), findsOneWidget);
-    private();
-    await tapKey(tester, const Key('import-view-bills'));
-    semantics.dispose();
-    expect(seen, {qid(131)});
-    await tester.pumpWidget(const SizedBox());
-  });
-
+      expect(find.text('导入 1 笔'), findsOneWidget);
+      private();
+      await tapKey(tester, const Key('import-apply'));
+      expect(find.text('已导入 1 笔'), findsOneWidget);
+      private();
+      await tapKey(tester, const Key('import-view-bills'));
+      semantics.dispose();
+      expect(seen, {qid(131)});
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('预览自动生成；一次点击即导入（无确认框）；撤销必须确认', (tester) async {
     final rig = MutationRig();
     await rig.init();
@@ -251,7 +286,42 @@ void main() {
           'jobs': jobs.values.toList(),
         };
       }
+      if (endpoint == 'rows') {
+        return {
+          'stage_id': rig.source.stageId,
+          'stage_version': 1,
+          'has_more': false,
+          'next_cursor': null,
+          'rows': [
+            {
+              'position': 1,
+              'source_line': 2,
+              'source_id': qid(120),
+              'target_entity_id': qid(130),
+              'status': 'new',
+              'warning': null,
+              'errors': [],
+              'row': {
+                'entity_type': 'bill',
+                'scope_id': qid(2),
+                'source_id': qid(120),
+                'payload': {
+                  'money': {
+                    'currency': 'CNY',
+                    'currency_scale': 2,
+                    'amount_minor': '1234',
+                  },
+                  'business_date': '2026-12-01',
+                  'bill_type': 'expense',
+                  'note': '合成早餐',
+                },
+              },
+            },
+          ],
+        };
+      }
       final result = await next();
+      if (endpoint == rig.source.stageId) return {...result, 'row_count': 1};
       if (method == 'POST' && {'preview', 'apply', 'undo'}.contains(endpoint)) {
         jobs[endpoint] = jobMetadata(
           endpoint,
@@ -288,7 +358,7 @@ void main() {
     await frames(tester, 30);
     expect(rig.bodies['apply'], hasLength(1));
     expect(projections, 1);
-    expect(find.text('已导入 0 笔'), findsOneWidget);
+    expect(find.text('已导入 1 笔'), findsOneWidget);
     expectPlainLanguage(tester);
 
     // Undo deletes data, so it still asks first.

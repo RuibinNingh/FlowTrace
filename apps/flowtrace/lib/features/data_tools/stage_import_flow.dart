@@ -18,6 +18,7 @@ import '../../data/data_tools/stage_import_mutation_models.dart';
 import '../../data/data_tools/stage_import_requirements.dart';
 import '../../data/data_tools/stage_import_source_books.dart';
 import '../../data/data_tools/stage_import_store.dart';
+import '../../data/data_tools/stage_import_summary.dart';
 import 'import_error_labels.dart';
 
 final class StageImportDestination {
@@ -118,8 +119,7 @@ final class StageProblem {
   final String code, reason;
 }
 
-/// Totals over the loaded preview rows. [complete] is true only when every
-/// row has been read, so amounts are never shown for a partial file.
+/// Prefer a verified full preview cut. Fall back to complete row pages.
 final class StagePreviewTotals {
   int rows = 0, newCount = 0, duplicates = 0, problems = 0, refunds = 0;
   int expenseCount = 0, incomeCount = 0;
@@ -127,7 +127,22 @@ final class StagePreviewTotals {
   bool mixedCurrency = false;
   String? firstDate, lastDate;
 
+  StageBatchSummary? batch;
+  void useSummary(StageBatchSummary value) {
+    batch = value;
+    rows = value.counts.values.fold(0, (n, c) => n + c);
+    newCount = value.counts['new']!;
+    duplicates = value.counts['duplicate']!;
+    problems = value.counts['invalid']!;
+    expenseCount = value.types['expense']!;
+    incomeCount = value.types['income']!;
+    refunds = value.types['refund']! + value.types['reimbursement']!;
+    firstDate = value.firstDate;
+    lastDate = value.lastDate;
+  }
+
   void add(StageImportPreviewRow item) {
+    if (batch != null) return;
     rows++;
     final status = item.status;
     if (status == 'duplicate') {
@@ -183,10 +198,12 @@ final class StageImportSummary {
     this.expense,
     this.income,
     this.created = const [],
+    this.batch,
   });
   final int count;
   final Money? expense, income;
   final List<String> created;
+  final StageBatchSummary? batch;
 }
 
 const _readingStatuses = {'uploading', 'uploaded', 'parsing'};
@@ -307,7 +324,8 @@ class StageImportFlow extends ChangeNotifier {
   List<StageImportPreviewRow> get previewRows => _previewRows;
   StagePreviewTotals get totals => _totals;
   bool get previewHasMore => _previewHasMore;
-  bool get previewComplete => _previewVersion != null && !_previewHasMore;
+  bool get previewComplete =>
+      _previewVersion != null && (_totals.batch != null || !_previewHasMore);
   List<StageProblem> get problems => _problems ?? const [];
   bool get reconnectBlocked => _reconnectBlocked;
   StageImportSourceBooksPage? get sourceBooksPage => _sourceBooksPage;
@@ -391,6 +409,8 @@ class StageImportFlow extends ChangeNotifier {
     final remote = this.remote, jobs = _jobs;
     return !_busy &&
         step == StageImportStep.preview &&
+        _previewVersion == _selected?.version &&
+        _previewRows.isNotEmpty &&
         remote != null &&
         remote.errorCount == 0 &&
         remote.previewHash != null &&
@@ -1077,6 +1097,7 @@ class StageImportFlow extends ChangeNotifier {
       expense: previewComplete && !totals.mixedCurrency ? totals.expense : null,
       income: previewComplete && !totals.mixedCurrency ? totals.income : null,
       created: _createdNames[record.stageId] ?? const [],
+      batch: totals.batch,
     );
     _selected = await commands.apply(
       lease,
@@ -1495,6 +1516,12 @@ class StageImportFlow extends ChangeNotifier {
     }
     _reader = reader;
     _draft = draft;
+    if (lease.supports('import-requirement-stats-v1')) {
+      items.sort((a, b) {
+        final count = (b.rowCount ?? 0).compareTo(a.rowCount ?? 0);
+        return count != 0 ? count : a.position.compareTo(b.position);
+      });
+    }
     _items = items;
     for (final item in items) {
       if (draft.choice(item) != null) continue;
@@ -1560,11 +1587,26 @@ class StageImportFlow extends ChangeNotifier {
     _previewBySource.clear();
     _totals = StagePreviewTotals();
     _previewCursor = null;
-    _previewVersion = record.version;
+    _previewVersion = null;
     _previewHasMore = record.remote!.rowCount > 0;
+    if (lease.supports('import-stage-summary-v1')) {
+      final batch = await commands.summary(lease, record);
+      lease.check();
+      _totals.useSummary(batch);
+      if (batch.categories.isNotEmpty) {
+        _createdNames[record.stageId] = batch.categories;
+      }
+    }
+    _previewVersion = record.version;
     if (!_previewHasMore) return;
-    await _nextPreviewPage(lease);
-    if (record.remote!.rowCount <= previewTotalsLimit) {
+    try {
+      await _nextPreviewPage(lease);
+    } catch (_) {
+      _previewVersion = null;
+      rethrow;
+    }
+    if (_totals.batch == null &&
+        record.remote!.rowCount <= previewTotalsLimit) {
       while (_previewHasMore && _selected?.version == record.version) {
         await _nextPreviewPage(lease);
       }

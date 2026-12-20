@@ -34,6 +34,8 @@ Chrome 可点击示例的管理、搜索等九处截图见 outputs/validation/ux
 
 S1 服务端通知和客户端调度已接入。按仓库映射核对客户端、同步、服务端、契约和 AI/README.md。导出 OpenAPI。flutter test --no-pub test/app test/identity test/sync test/widget_test.dart 57 通过。隔离库 pytest -q tests/test_sync_canonical.py tests/test_sync_schema.py tests/test_sync_input.py tests/sync tests/domain 370 通过，2 项并发事务失败。对分组拉取建立时明确中止的快照仅重试一次，重新鉴权且共享原时限，把全库空表假设改为核对测试账本、用户的零新增。复测 test_group_budget_retry.py 和 test_notify.py 共 5 通过。真实回环 notify_load.py 同时挂起 200 个会话，初次压测发现请求排队。合并快照并将压测客户端拆为独立连接池，四轮 8 秒等待，服务端最长 8.11 秒，客户端与服务同一进程工作集 176.84–178.29 MiB，每轮结束挂起和借出连接均为零。并发等待限制按单个 ASGI 应用实例生效。
 
+I1/I2 按契约先行实施，新增 0017_import_stats，隔离库迁移与 tests/data_tools/test_import_stats.py、test_staging_requirements.py、test_staging_parsers.py 合计 37 项通过。客户端把零行假预览改为真实的一笔测试输入，修复分页尚未就绪时可点导入。flutter test --no-pub test/data_tools test/ui 共 144 通过，含新旧汇总隐私与超范围整数字符串，定向分析通过。服务端 OpenAPI 已导出，数据工具、服务端、契约与客户端模块已核对。
+
 ## 未执行验证
 
 本任务不含线上配置变更、生产部署、真实账本操作或推送。分阶段验证随进度补记。

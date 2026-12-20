@@ -24,7 +24,7 @@ from flowtrace_server.sync.schemas import ClosedModel, Identifier
 from .attachment_sources import validate_attachment_manifest
 from .parsers import HEADERS, ImportFormatError, _decode_json, _secure_workbook
 from .qianji_export import EXPORT_NAMESPACE, export_profile, prepare_export, xlsx_text
-from .qianji_template import convert_public_record
+from .qianji_template import _amount, convert_public_record
 from .schemas import HistoricalPosting, ImportRow
 from .staging_references import (
     SourceReference,
@@ -53,6 +53,7 @@ class ParsedStageRow:
     errors: tuple[dict, ...]
     requirements: tuple[SourceReference, ...] = ()
     defined_source_id: str | None = None
+    reference_money: tuple[str, int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,7 @@ def _validated_rows(
     qianji=False,
     table=False,
     export_context=None,
+    template=None,
 ):
     seen, referenced, hint_rows, count, any_errors = set(), set(), set(), 0, False
     for position, (line, raw) in enumerate(records, 1):
@@ -160,8 +162,30 @@ def _validated_rows(
             errors = tuple(dict(item) for item in unique_errors)[:100]
             row = None
         any_errors |= bool(errors)
+        money = None
+        if row is not None and row.entity_type == "bill":
+            value = row.payload["money"]
+            money = (value["currency"], value["currency_scale"], int(value["amount_minor"]))
+        elif (
+            qianji
+            and template
+            and errors
+            and all(
+                e["code"] in {"mapping_required", "two_account_mapping_required"} for e in errors
+            )
+        ):
+            # The first pass intentionally has no category/account mappings.
+            # The converter has already checked the exact principal before it
+            # attempted to resolve a name.
+            scale = template.currency_scale
+            principal = (
+                _amount(raw["金额"], scale)
+                - _amount(raw.get("手续费") or "0", scale)
+                - _amount(raw.get("优惠券") or "0", scale)
+            )
+            money = (template.currency, scale, principal)
         yield ParsedStageRow(
-            position, line, row, _hash_raw(raw), errors, tuple(requirements), defined
+            position, line, row, _hash_raw(raw), errors, tuple(requirements), defined, money
         )
     if not count:
         raise ImportFormatError("empty_import")
@@ -431,6 +455,7 @@ def open_stage_source(content, format_name, mapping, *, check_budget):
                 qianji=format_name.startswith("qianji_"),
                 table=format_name in {"flowtrace_csv", "flowtrace_xlsx"},
                 export_context=export_context,
+                template=mapping.template_mapping,
             ),
         )
     finally:

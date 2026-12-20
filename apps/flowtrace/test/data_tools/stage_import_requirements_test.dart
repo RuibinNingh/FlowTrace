@@ -46,13 +46,15 @@ Future<StageImportRecord> withRequirements(
 
 StageImportLease pageLease(
   StageRig rig,
-  Future<Map<String, Object?>> Function(String) handler,
-) {
+  Future<Map<String, Object?>> Function(String) handler, {
+  bool stats = false,
+}) {
   final original = rig.lease;
   return StageImportLease(
     sessionId: original.sessionId,
     upload: original.upload,
     supportsStages: original.supportsStages,
+    capabilities: {if (stats) 'import-requirement-stats-v1'},
     data: DataToolsLease(
       space: original.data.space,
       clientId: original.data.clientId,
@@ -82,6 +84,50 @@ Map<String, Object?> requirementPage(
 };
 
 void main() {
+  test(
+    'optional counts and exact currency totals are outside the original hash',
+    () async {
+      final rig = StageRig();
+      await rig.init();
+      addTearDown(rig.close);
+      final items = [requirement(1, '夏日')];
+      final record = await withRequirements(rig, items);
+      final reader = StageImportRequirementsReader(rig.store, record);
+      final lease = pageLease(rig, (path) async {
+        expect(Uri.parse(path).queryParameters['include_stats'], 'true');
+        return requirementPage(rig, items, [
+          {
+            ...items.single,
+            'row_count': 3,
+            'totals': [
+              {
+                'currency': 'CNY',
+                'currency_scale': 2,
+                'amount_minor': '18446744073709551616',
+              },
+            ],
+          },
+        ]);
+      }, stats: true);
+      final page = await reader.next(lease);
+      expect(reader.complete, isTrue);
+      expect(page.items.single.rowCount, 3);
+      expect(
+        page.items.single.totals.single.display('amount'),
+        '184467440737095516.16',
+      );
+      expect(
+        () => StageImportRequirement.parse({
+          ...items.single,
+          'row_count': 1,
+          'totals': [
+            {'currency': 'CNY', 'currency_scale': 2, 'amount_minor': '1.50'},
+          ],
+        }),
+        throwsFormatException,
+      );
+    },
+  );
   test('资源原名分页按精确位置与完整canonical SHA验证后才complete', () async {
     final rig = StageRig();
     await rig.init();

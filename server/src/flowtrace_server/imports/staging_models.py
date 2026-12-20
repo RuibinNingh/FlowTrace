@@ -297,10 +297,13 @@ class ImportStageRow(Base):
 
 
 class ImportStageRequirement(Base):
-    """Only explicit source references, never source financial text or rights."""
+    """Source references and display aggregates, never notes or authority."""
 
     __tablename__ = "import_stage_requirements"
     __table_args__ = (
+        CheckConstraint(
+            "stats IS NULL OR jsonb_typeof(stats)='object'", name="ck_stage_requirement_stats"
+        ),
         UniqueConstraint(
             "stage_id", "parsed_version", "key_sha256", name="uq_stage_requirement_key"
         ),
@@ -317,8 +320,7 @@ class ImportStageRequirement(Base):
             name="ck_stage_requirement_types",
         ),
         CheckConstraint(
-            "char_length(source_key) BETWEEN 1 AND 2000 "
-            "AND key_sha256 ~ '^[0-9a-f]{64}$'",
+            "char_length(source_key) BETWEEN 1 AND 2000 AND key_sha256 ~ '^[0-9a-f]{64}$'",
             name="ck_stage_requirement_key",
         ),
         CheckConstraint(
@@ -355,6 +357,7 @@ class ImportStageRequirement(Base):
     source_key: Mapped[str] = mapped_column(Text)
     resource_type: Mapped[str | None] = mapped_column(String(16))
     key_sha256: Mapped[str] = mapped_column(String(64))
+    stats: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     first_line: Mapped[int] = mapped_column(BigInteger)
     attachment_sha256: Mapped[str | None] = mapped_column(String(64))
     attachment_size_bytes: Mapped[int | None]
