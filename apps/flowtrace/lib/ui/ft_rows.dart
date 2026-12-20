@@ -56,9 +56,9 @@ class FtDayHeader extends StatelessWidget {
             const SizedBox(width: 6),
             Text(caption!, style: small),
           ],
-          const Spacer(),
+          const SizedBox(width: FlowSpace.x3),
           if (trailing != null)
-            Flexible(
+            Expanded(
               child: Text(
                 trailing!,
                 maxLines: 1,
@@ -363,7 +363,8 @@ class FtListItem extends StatelessWidget {
             ),
             if (value != null) ...[
               const SizedBox(width: FlowSpace.x2),
-              Flexible(
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 200),
                 child: Text(
                   value!,
                   maxLines: 1,

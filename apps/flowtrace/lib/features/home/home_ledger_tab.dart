@@ -297,7 +297,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                   TextSpan(
                     text: _periodTitle,
                     children: [
-                      if (_mode == 'month')
+                      if (_mode == 'month' && wide)
                         TextSpan(
                           text: '  ${widget.month.year}',
                           style: FlowText.label.copyWith(color: t.ink2),

@@ -64,22 +64,13 @@ class FtHeroNumber extends StatelessWidget {
       TextSpan(
         children: [
           if (prefix != null)
-            WidgetSpan(
-              alignment: PlaceholderAlignment.top,
-              child: Padding(
-                padding: EdgeInsets.only(
-                  top: base.fontSize! * .12,
-                  right: FlowSpace.x1,
-                ),
-                child: Text(
-                  prefix!,
-                  style: base.copyWith(
-                    fontSize: base.fontSize! * .48,
-                    color: t.ink2,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0,
-                  ),
-                ),
+            TextSpan(
+              text: '${prefix!} ',
+              style: base.copyWith(
+                fontSize: base.fontSize! * .42,
+                color: t.ink2,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0,
               ),
             ),
           TextSpan(

@@ -9,6 +9,8 @@
 
 ## 当前实现
 
+2026-12-20新增自动同步`lib/app/auto_sync.dart`（`AppController.autoSync`，仅`main.dart`调用`start()`，测试默认不启动）：本机待同步数增加后去抖1.5秒推送；登录/恢复联网/回到前台立即同步；联网期间每60秒拉取；失败按5、15、45秒…最长5分钟退避，连续3次失败显示“同步暂未完成”；锁定、准备更新、切换账号或离线时不运行。它只决定何时调用既有`SyncEngine.synchronize`，不改协议、冲突、权限或游标规则。界面只保留一个同步状态徽标（顶栏/侧栏/我的），“同步与备份”页说明自动同步并保留立即同步、冲突处理和恢复备份。`test/app/auto_sync_test.dart` 5项覆盖去抖合并、离线停止周期拉取、退避恢复、前台同步和未启动惰性。另一台设备写入后的即时通知需后端`sync-notify-v1`，见[后端计划](../plans/ux-overhaul/backend-plan.md) S1；当前最长延迟约60秒。
+
 2026-10-23当前schema5全量1009通过/6专用live默认跳过（59秒），完整analyze No issues（8.1秒）；大文件相关122/122包含原件恢复、明确续接和discard错误/晚SQL失败保BLOB与ACK回滚。更新屏障同时覆盖stage store busy；普通映射页与现有root刷新已接，正式金融结果必须fresh group+相位复核。真实stage TCP/普通Chrome仍待专项；以下908/29/44/42等各自快照保留，不合计成新的测试总数。
 
 schema5现增加大文件source/chunk/冻结command三表及独立恢复chunk表，上传/封存/完整清单reader与普通页面首片已接，跨页映射草稿/显式reauth继续。恢复checkpoint同事务保存完整source/command元数据及chunk摘要、原ack，SQLite用INSERT SELECT独立复制BLOB；不把最大200MiB原件编码到JSON，也不依赖将来可清理的活跃source。晚复制失败连checkpoint/状态回滚，原输入保留；epoch/client恢复不自动发送stage命令。新schema4→5保持partial group/草稿及schema1/2/3相关、source备份/旧小迁移备份、专用binary transport合并29/29通过，能力/清单/更新屏障44/44为后续分次结果；窄分析clean，JIT生成29秒。此前908完整回归属于schema5前快照。

@@ -34,6 +34,7 @@ class FtMeter extends StatelessWidget {
           child: SizedBox(
             height: 4,
             child: Stack(
+              fit: StackFit.expand,
               children: [
                 Positioned.fill(child: ColoredBox(color: track)),
                 TweenAnimationBuilder<double>(
@@ -41,6 +42,7 @@ class FtMeter extends StatelessWidget {
                   duration: FlowMotion.of(context, FlowMotion.grow),
                   curve: FlowMotion.ease,
                   builder: (context, v, _) => FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
                     widthFactor: v,
                     child: ColoredBox(color: color),
                   ),
@@ -52,9 +54,10 @@ class FtMeter extends StatelessWidget {
         if (left != null || right != null) ...[
           const SizedBox(height: FlowSpace.x2),
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               if (left != null)
-                Expanded(
+                Flexible(
                   child: Text(
                     left!,
                     overflow: TextOverflow.ellipsis,
@@ -153,6 +156,7 @@ class FtRankItem extends StatelessWidget {
                     child: SizedBox(
                       height: 4,
                       child: Stack(
+                        fit: StackFit.expand,
                         children: [
                           Positioned.fill(child: ColoredBox(color: t.surface2)),
                           TweenAnimationBuilder<double>(
@@ -163,6 +167,7 @@ class FtRankItem extends StatelessWidget {
                             duration: FlowMotion.of(context, FlowMotion.grow),
                             curve: FlowMotion.ease,
                             builder: (context, v, _) => FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
                               widthFactor: v,
                               child: ColoredBox(
                                 color: first ? t.accent : t.ink,

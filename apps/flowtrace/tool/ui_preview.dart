@@ -99,7 +99,7 @@ Future<void> main() async {
       );
     }
     // Synthetic month mirroring the paper-ledger prototype (only past days).
-    var serial = 100;
+    var serial = 200;
     for (final item in [
       (1, 11, '850', '早餐'),
       (1, 12, '400', '地铁'),

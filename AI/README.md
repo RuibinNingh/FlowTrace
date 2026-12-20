@@ -10,7 +10,7 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
-| UI 大规模重构与钱迹导入优化（设计规范与示例 v1 已交付，等用户反馈；Flutter 未改） | [需求记录](plans/ux-overhaul/requirements.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[示例](plans/ux-overhaul/prototype/index.html)、[计划](plans/ux-overhaul/plan.md)、[进度](plans/ux-overhaul/progress.md)、[本包记录](logs/2026-12-20_ui-design-prototype.md) |
+| UI 重构落地（设计系统、外壳、自动同步、页面重做）与后端配套计划；仅本地提交，未部署 | [进度](plans/ux-overhaul/progress.md)、[组件库](modules/ui-kit.md)、[组件使用手册](../apps/flowtrace/lib/ui/README.md)、[后端计划](plans/ux-overhaul/backend-plan.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[需求记录](plans/ux-overhaul/requirements.md) |
 | 钱迹单入口引导、分类错误原因与本地易用性修复 | [本包记录](logs/2026-11-15_qianji-guided-import.md)、[数据工具](modules/data-tools.md)；仅本地，生产未更新 |
 | 0.1.2+3三端生产、钱迹自动完整导入及新版UI | [本包记录](logs/2026-10-27_qianji-auto-import-production.md)、[数据工具](modules/data-tools.md)、[生产模块](modules/production-deployment.md) |
 | GitHub 公开源码、Alpha 构建与校验清单 | [发布记录](logs/2026-10-25_github-publication.md)、[工作区说明](modules/workspace.md) |
@@ -40,6 +40,7 @@
 | Web离线资源壳与多标签更新保护 | [Web模块](modules/web.md) |
 | Windows原生目录、单实例、打包与升级 | [Windows模块](modules/windows.md) |
 | 本机外观/功能偏好与Web、Windows应用保护 | [偏好与保护](modules/preferences.md) |
+| 界面令牌、组件库、主题与样式守门 | [组件库模块](modules/ui-kit.md)、[使用手册](../apps/flowtrace/lib/ui/README.md) |
 | 首页、基础账户、精确计算器与记账编辑器 | [记账界面](modules/entry.md) |
 | 个人资产、净资产估值与账户扩展 | [资产模块](modules/assets.md) |
 | 退款报销追踪、来源授权/因果读取、预览与单笔确认 | [退款报销模块](modules/reimbursements.md) |
