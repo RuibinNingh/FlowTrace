@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../domain/assets/asset_config.dart';
+import '../../ui/ui.dart';
 import 'asset_configuration_controller.dart';
 
 class AssetGroupsPage extends StatefulWidget {
@@ -39,7 +40,7 @@ class _AssetGroupsPageState extends State<AssetGroupsPage> {
       builder: (context) => AnimatedBuilder(
         animation: _controller,
         builder: (context, _) => !_controller.current
-            ? const AlertDialog(content: Text('资料空间已切换，请关闭此窗口。'))
+            ? const AlertDialog(content: Text('已切换到其他账号，请关闭这个窗口。'))
             : AlertDialog(
                 scrollable: true,
                 title: Text(group == null ? '添加分组' : '编辑分组'),
@@ -78,13 +79,15 @@ class _AssetGroupsPageState extends State<AssetGroupsPage> {
                   ),
                 ),
                 actions: [
-                  TextButton(
+                  FtButton.text(
+                    '返回',
                     onPressed: _controller.busy
                         ? null
                         : () => Navigator.pop(context),
-                    child: const Text('返回'),
                   ),
-                  FilledButton(
+                  FtButton(
+                    '保存并确认',
+                    busy: _controller.busy,
                     onPressed: _controller.busy
                         ? null
                         : () async {
@@ -113,7 +116,6 @@ class _AssetGroupsPageState extends State<AssetGroupsPage> {
                               Navigator.pop(context);
                             }
                           },
-                    child: Text(_controller.busy ? '正在保存…' : '保存并确认'),
                   ),
                 ],
               ),
@@ -125,84 +127,104 @@ class _AssetGroupsPageState extends State<AssetGroupsPage> {
     order.dispose();
   }
 
+  Future<void> _delete(AssetGroup group) async {
+    final remove = await showDialog<bool>(
+      context: context,
+      builder: (context) => AssetConfigConfirmation(
+        controller: _controller,
+        title: '删除空分组？',
+        content: group.name,
+      ),
+    );
+    if (remove == true) {
+      await _controller.perform((lease) async {
+        await _controller.repository.deleteGroup(lease, group.id);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _controller,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: const Text('账户分组'),
+    builder: (context, _) {
+      final t = context.ft;
+      final groups =
+          _controller.sections[AssetConfigSection.groups]?.groups ??
+          <AssetGroup>[];
+      return FtPage(
+        title: '账户分组',
         actions: [
           IconButton(
             tooltip: '联网刷新',
             onPressed: _controller.busy ? null : _controller.refresh,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
-      ),
-      body: !_controller.current
-          ? const Center(child: Text('资料空间已切换。'))
-          : _controller.loading
-          ? const Center(child: CircularProgressIndicator())
-          : Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    const Text('分组只属于你。先由服务器确认分组，再将账户放入；空分组会保留，仍被账户引用的分组不能删除。'),
-                    if (_controller.message != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(_controller.message!),
-                      ),
-                    if (_controller.busy) const LinearProgressIndicator(),
-                    PendingAssetOperations(_controller),
-                    for (final group
-                        in _controller
-                                .sections[AssetConfigSection.groups]
-                                ?.groups ??
-                            <AssetGroup>[])
-                      ListTile(
-                        title: Text(group.name),
-                        subtitle: Text('排序 ${group.sortOrder}'),
-                        onTap: _controller.busy ? null : () => _edit(group),
-                        trailing: IconButton(
-                          tooltip: '删除空分组',
-                          onPressed: _controller.busy
-                              ? null
-                              : () async {
-                                  final remove = await showDialog<bool>(
-                                    context: context,
-                                    builder: (context) =>
-                                        AssetConfigConfirmation(
-                                          controller: _controller,
-                                          title: '删除空分组？',
-                                          content: group.name,
-                                        ),
-                                  );
-                                  if (remove == true) {
-                                    await _controller.perform((lease) async {
-                                      await _controller.repository.deleteGroup(
-                                        lease,
-                                        group.id,
-                                      );
-                                    });
-                                  }
-                                },
-                          icon: const Icon(Icons.delete_outline),
-                        ),
-                      ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: _controller.busy ? null : _edit,
-                      icon: const Icon(Icons.add),
-                      label: const Text('添加分组'),
-                    ),
-                  ],
+        children: !_controller.current
+            ? const [FtEmpty(title: '已切换到其他账号', message: '请返回当前账本。')]
+            : _controller.loading
+            ? const []
+            : [
+                Padding(
+                  padding: ftPagePadding(context, top: 4, bottom: 16),
+                  child: Text(
+                    '分组只属于你。联网保存后就能把账户放进去；空分组会保留，还有账户的分组不能删。',
+                    style: FlowText.caption.copyWith(color: t.ink2),
+                  ),
                 ),
-              ),
-            ),
-    ),
+                if (_controller.message != null)
+                  Padding(
+                    padding: ftPagePadding(context, bottom: 12),
+                    child: Text(
+                      _controller.message!,
+                      style: FlowText.caption.copyWith(color: t.ink),
+                    ),
+                  ),
+                if (_controller.busy)
+                  Padding(
+                    padding: ftPagePadding(context, bottom: 8),
+                    child: const LinearProgressIndicator(minHeight: 3),
+                  ),
+                PendingAssetOperations(_controller),
+                if (groups.isNotEmpty)
+                  FtGroup(
+                    children: [
+                      for (final group in groups)
+                        FtListItem(
+                          key: ValueKey('asset-group-${group.id}'),
+                          leading: FtGlyph.of(
+                            group.name,
+                            size: FtGlyphSize.small,
+                          ),
+                          title: group.name,
+                          subtitle: '排序 ${group.sortOrder}',
+                          onTap: _controller.busy ? null : () => _edit(group),
+                          trailing: IconButton(
+                            tooltip: '删除空分组',
+                            onPressed: _controller.busy
+                                ? null
+                                : () => _delete(group),
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              color: t.ink2,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                Padding(
+                  padding: ftPagePadding(context, top: 20),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FtButton.quiet(
+                      '添加分组',
+                      icon: Icons.add_rounded,
+                      onPressed: _controller.busy ? null : _edit,
+                    ),
+                  ),
+                ),
+              ],
+      );
+    },
   );
 }

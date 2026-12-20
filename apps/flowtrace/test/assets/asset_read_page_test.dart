@@ -235,7 +235,7 @@ void main() {
       await flushAssetReads(tester);
       expect(find.byKey(const Key('asset-history-chart')), findsNothing);
       expect(find.textContaining('90071992547409.93'), findsNothing);
-      expect(find.text('资料空间已变化，请返回。'), findsOneWidget);
+      expect(find.text('已切换到其他账号'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

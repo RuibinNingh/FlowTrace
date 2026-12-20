@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money/money.dart';
+import '../../ui/ui.dart';
 
 String reportAmount(String currency, int scale, Object? minor) =>
     Money(currency, scale, parseMinor(minor)).display();
@@ -20,85 +21,71 @@ String reportPercent(BigInt value, BigInt total) {
   return '$sign${n ~/ BigInt.from(10)}.${n % BigInt.from(10)}%';
 }
 
-class ReportMetric extends StatelessWidget {
-  const ReportMetric(
-    this.label,
-    this.value, {
-    this.color,
-    this.width = 160,
-    this.compact = false,
-    super.key,
-  });
-  final String label, value;
-  final Color? color;
-  final double width;
-  final bool compact;
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: width,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              maxLines: 1,
-              style:
-                  (compact
-                          ? Theme.of(context).textTheme.titleMedium
-                          : Theme.of(context).textTheme.headlineSmall)
-                      ?.copyWith(color: color, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
+/// Whole-number percentage of [value] / [total] for the small budget hero.
+String reportWholePercent(BigInt value, BigInt total) {
+  if (total <= BigInt.zero) return '—';
+  return roundHalfUp(value * BigInt.from(100), total).toString();
 }
 
-class ReportSection extends StatelessWidget {
-  const ReportSection({
-    required this.title,
-    required this.child,
-    this.action,
+/// 小节标题：左侧标题与说明，右侧任意控件（分段、图标按钮）。
+///
+/// 与 [FtSectionHeader] 一致的字号与边距，但右侧可以放非文字操作。
+class ReportHeader extends StatelessWidget {
+  const ReportHeader(
+    this.title, {
+    this.caption,
+    this.trailing,
+    this.padding,
     super.key,
   });
   final String title;
-  final Widget child;
-  final Widget? action;
+  final String? caption;
+  final Widget? trailing;
+  final EdgeInsets? padding;
+
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    return Padding(
+      padding: padding ?? ftPagePadding(context, top: 28, bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+          Text(title, style: FlowText.section.copyWith(color: t.ink)),
+          if (caption != null) ...[
+            const SizedBox(width: FlowSpace.x2),
+            Flexible(
+              child: Text(
+                caption!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: FlowText.captionSmall.copyWith(color: t.ink2),
               ),
-              ?action,
-            ],
-          ),
-          const SizedBox(height: 16),
-          child,
+            ),
+          ],
+          const Spacer(),
+          ?trailing,
         ],
       ),
-    ),
-  );
+    );
+  }
+}
+
+/// 一句浅色说明（空状态、隐私、提示），带页面左右边距。
+class ReportNote extends StatelessWidget {
+  const ReportNote(this.text, {this.danger = false, this.padding, super.key});
+  final String text;
+  final bool danger;
+  final EdgeInsets? padding;
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    return Padding(
+      padding: padding ?? ftPagePadding(context, top: 4, bottom: 4),
+      child: Text(
+        text,
+        style: FlowText.caption.copyWith(color: danger ? t.danger : t.ink2),
+      ),
+    );
+  }
 }

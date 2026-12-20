@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../ui/ui.dart';
+
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../core/network/api_failure.dart';
@@ -70,7 +72,7 @@ final class AssetConfigurationController extends ChangeNotifier {
         operations = pending;
       }
     } catch (_) {
-      if (current) message = '请联网登录并完成资料同步后读取配置。';
+      if (current) message = '联网登录并同步完成后才能读取这些设置。';
     } finally {
       loading = false;
       _notify();
@@ -116,8 +118,8 @@ final class AssetConfigurationController extends ChangeNotifier {
     } catch (error) {
       if (current) {
         message = error is ApiFailure && error.status == 409
-            ? '服务器配置已变化，原请求与输入已保留。请刷新并核对，再明确放弃旧请求或重试原请求。'
-            : '操作未完成。原请求与输入会保留；请检查登录、恢复状态或联网后重试。';
+            ? '服务器上的设置已经变了，你填的内容都还在。刷新核对后，再选择重试或放弃上次的修改。'
+            : '这一步没完成，你填的内容都还在。请确认已联网登录后再试。';
       }
       return false;
     } finally {
@@ -138,16 +140,41 @@ final class AssetConfigurationController extends ChangeNotifier {
 class PendingAssetOperations extends StatelessWidget {
   const PendingAssetOperations(this.controller, {super.key});
   final AssetConfigurationController controller;
+
+  Future<void> _abandon(BuildContext context, String id) async {
+    final abandon = await showFtConfirm(
+      context,
+      title: '放弃上次的修改？',
+      message: '如果上次其实已经保存成功、只是没收到回复，建议先重试，避免重复创建。',
+      confirm: '放弃修改',
+    );
+    if (abandon && controller.current) {
+      await controller.perform(
+        (lease) => controller.repository.abandon(lease, id),
+        success: '已放弃上次的修改，填过的内容仍在本机。',
+      );
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final operation in controller.operations.where(
-        (operation) => operation.pending,
-      ))
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final operation in controller.operations.where(
+          (operation) => operation.pending,
+        ))
+          Container(
+            key: ValueKey('asset-pending-${operation.id}'),
+            margin: ftPagePadding(context, bottom: FlowSpace.x3),
+            padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: t.line),
+                bottom: BorderSide(color: t.line),
+              ),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -155,14 +182,23 @@ class PendingAssetOperations extends StatelessWidget {
                   '${switch (operation.section) {
                     AssetConfigSection.groups => '账户分组',
                     AssetConfigSection.preferences => '币种设置',
-                    AssetConfigSection.rates => '手动估值',
-                  }} · ${operation.state == 'conflict' ? '需要核对' : '等待确认'}',
+                    AssetConfigSection.rates => '手动汇率',
+                  }} · ${operation.state == 'conflict' ? '和服务器上的不一致' : '还没保存到服务器'}',
+                  style: FlowText.bodyStrong.copyWith(
+                    color: operation.state == 'conflict' ? t.danger : t.ink,
+                  ),
                 ),
-                const Text('冻结请求已保留。重试会发送相同内容，放弃后可按刷新结果重新填写。'),
+                const SizedBox(height: FlowSpace.x1),
+                Text(
+                  '上次的修改还在本机。重试会原样再发一次；放弃后可以按最新内容重新填写。',
+                  style: FlowText.caption.copyWith(color: t.ink2),
+                ),
+                const SizedBox(height: FlowSpace.x2),
                 Wrap(
-                  spacing: 12,
+                  spacing: FlowSpace.x2,
                   children: [
-                    TextButton(
+                    FtButton.quiet(
+                      '重试',
                       onPressed: controller.busy
                           ? null
                           : () => controller.perform((lease) async {
@@ -171,53 +207,21 @@ class PendingAssetOperations extends StatelessWidget {
                                 operation.id,
                               );
                             }),
-                      child: const Text('重试原请求'),
                     ),
-                    TextButton(
+                    FtButton.text(
+                      '放弃修改',
                       onPressed: controller.busy
                           ? null
-                          : () async {
-                              final abandon = await showDialog<bool>(
-                                context: context,
-                                builder: (context) => AlertDialog(
-                                  title: const Text('放弃原配置请求？'),
-                                  content: const Text(
-                                    '原请求仍保存在本机。若上次服务器已保存但回复丢失，请优先重试并刷新核对，避免重复创建。',
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.pop(context, false),
-                                      child: const Text('返回'),
-                                    ),
-                                    FilledButton(
-                                      onPressed: () =>
-                                          Navigator.pop(context, true),
-                                      child: const Text('已核对，放弃'),
-                                    ),
-                                  ],
-                                ),
-                              );
-                              if (abandon == true && controller.current) {
-                                await controller.perform(
-                                  (lease) => controller.repository.abandon(
-                                    lease,
-                                    operation.id,
-                                  ),
-                                  success: '原请求已标记放弃，冻结内容仍保留。',
-                                );
-                              }
-                            },
-                      child: const Text('放弃原请求'),
+                          : () => _abandon(context, operation.id),
                     ),
                   ],
                 ),
               ],
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// Dialog overlays outlive their underlying route's rebuild. Bind their
@@ -236,18 +240,19 @@ class AssetConfigConfirmation extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: controller,
     builder: (context, _) => !controller.current
-        ? const AlertDialog(content: Text('资料空间已切换，请关闭此窗口。'))
+        ? const AlertDialog(content: Text('已切换到其他账号，请关闭这个窗口。'))
         : AlertDialog(
             title: Text(title),
             content: Text(content),
             actions: [
-              TextButton(
+              FtButton.text(
+                '返回',
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('返回'),
               ),
-              FilledButton(
+              FtButton.danger(
+                confirm,
+                key: const Key('asset-config-confirm'),
                 onPressed: () => Navigator.pop(context, true),
-                child: Text(confirm),
               ),
             ],
           ),

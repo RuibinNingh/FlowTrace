@@ -16,7 +16,6 @@ const _patterns = {
 
 /// 文件 → 允许的旧写法总数（2026-12-20 迁移起点）。
 const _legacy = <String, int>{
-  'lib/features/calendar/calendar_view.dart': 3,
   'lib/features/data_tools/stage_import_panel.dart': 1,
   'lib/features/management/management_editor.dart': 1,
   'lib/features/management/management_page.dart': 1,

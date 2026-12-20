@@ -7,6 +7,7 @@ import '../../core/money/currency_catalog.dart';
 import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/calendar_rules.dart';
+import '../../ui/ui.dart';
 
 class BudgetEditor extends StatefulWidget {
   const BudgetEditor({
@@ -146,12 +147,12 @@ class _BudgetEditorState extends State<BudgetEditor> {
             'budget.total_below_categories' => '总预算不能低于分类预算之和。',
             'budget.overlapping_categories' => '不能同时给父分类和子分类设置预算。',
             'budget.negative' => '预算金额不能为负。',
-            _ => '请核对预算金额、分类与权限；输入已保留。',
+            _ => '预算没有保存。请检查金额和分类，填好的内容都还在。',
           },
         );
       }
     } catch (_) {
-      if (_current) setState(() => _error = '预算未能保存，输入已保留，请重试。');
+      if (_current) setState(() => _error = '预算没有保存，填好的内容都还在，请再试一次。');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -160,180 +161,200 @@ class _BudgetEditorState extends State<BudgetEditor> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(title: Text(widget.existing == null ? '设置预算' : '编辑预算')),
-      body: !_current
-          ? const Center(child: Text('资料空间已切换。'))
-          : StreamBuilder<LedgerView>(
-              stream: _stream,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const Center(child: Text('预算资料读取失败。'));
-                }
-                final view = snapshot.data;
-                if (view == null) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (view.find('book', widget.book.id) == null) {
-                  return const Center(child: Text('当前无权访问此账本。'));
-                }
-                final allowed = widget.existing == null
-                    ? view.canCreate('budget', widget.book.id)
-                    : view.find('budget', widget.existing!.id)?.canEdit == true;
-                final categories = view.categories
-                    .where(
-                      (c) =>
-                          c.scopeId == widget.book.id &&
-                          c.payload['kind'] == 'expense' &&
-                          (!c.effectiveArchived || _limits.containsKey(c.id)),
-                    )
-                    .toList();
-                return AbsorbPointer(
-                  absorbing: _busy,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: ListView(
-                        padding: const EdgeInsets.all(20),
-                        children: [
-                          Text(
-                            widget.book.name,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            '${widget.periodStart} 至 ${isoBusinessDate(businessDate(widget.periodEndExclusive).subtract(const Duration(days: 1)))} · $_currency',
-                          ),
-                          const SizedBox(height: 20),
-                          if (widget.app.preferences.value.hideAmounts)
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton.icon(
-                                key: const Key('budget-reveal-amounts'),
-                                onPressed: () => setState(
-                                  () => _revealAmounts = !_revealAmounts,
-                                ),
-                                icon: Icon(
-                                  _revealAmounts
-                                      ? Icons.visibility
-                                      : Icons.visibility_off,
-                                ),
-                                label: Text(
-                                  _revealAmounts ? '隐藏本次编辑金额' : '显示本次编辑金额',
-                                ),
-                              ),
-                            ),
-                          DropdownButtonFormField<String>(
-                            initialValue: _mode,
-                            decoration: const InputDecoration(
-                              labelText: '预算方式',
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'total',
-                                child: Text('仅设置总预算'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'categories',
-                                child: Text('仅设置分类预算'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'mixed',
-                                child: Text('总预算与分类预算'),
-                              ),
-                            ],
-                            onChanged: (v) => setState(() => _mode = v!),
-                          ),
-                          if (_mode != 'categories') ...[
-                            const SizedBox(height: 16),
-                            TextField(
-                              key: const Key('budget-total'),
-                              controller: _total,
-                              obscureText: _concealAmounts,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              decoration: InputDecoration(
-                                labelText: '总预算 ($_currency)',
-                              ),
-                            ),
-                          ],
-                          if (_mode != 'total') ...[
-                            const SizedBox(height: 20),
-                            const Text('选择分类并填写限额。父类包含子类，不能重复选择父子。'),
-                            const SizedBox(height: 12),
-                            for (final category in categories) ...[
-                              CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(
-                                  '${category.payload['parent_id'] == null ? '' : '↳ '}${category.name}',
-                                ),
-                                value: _limits.containsKey(category.id),
-                                onChanged: (selected) => setState(() {
-                                  if (selected == true) {
-                                    _limits[category.id] =
-                                        TextEditingController();
-                                  } else {
-                                    final controller = _limits.remove(
-                                      category.id,
-                                    );
-                                    if (controller != null) {
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback(
-                                            (_) => controller.dispose(),
-                                          );
-                                    }
-                                  }
-                                }),
-                              ),
-                              if (_limits.containsKey(category.id))
-                                TextField(
-                                  key: ValueKey(
-                                    'budget-category-${category.id}',
-                                  ),
-                                  controller: _limits[category.id],
-                                  obscureText: _concealAmounts,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                  decoration: InputDecoration(
-                                    labelText:
-                                        '${category.name}限额 ($_currency)',
-                                  ),
-                                ),
-                            ],
-                          ],
-                          const SizedBox(height: 20),
-                          const Text(
-                            '不计入预算的账单不占用限额。分类与总额相等时仅统计所设分类；总额大于分类和时还包含其他分类。',
-                          ),
-                          const SizedBox(height: 20),
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: Text(
-                                _error!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                            ),
-                          if (!allowed) const Text('当前权限只允许查看预算。'),
-                          FilledButton(
-                            key: const Key('save-budget'),
-                            onPressed: !allowed || _busy ? null : _save,
-                            child: Text(_busy ? '正在保存…' : '保存到本机并待同步'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
+    builder: (context, _) {
+      final title = widget.existing == null ? '设置预算' : '编辑预算';
+      if (!_current) {
+        return const FtPage(
+          title: '预算',
+          children: [FtEmpty(title: '已切换到其他账号', message: '请返回当前账本。')],
+        );
+      }
+      return StreamBuilder<LedgerView>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return FtPage(
+              title: title,
+              children: const [
+                FtEmpty(title: '预算暂时读不出来', message: '请返回后再试一次。'),
+              ],
+            );
+          }
+          final view = snapshot.data;
+          if (view == null) return FtPage(title: title, children: const []);
+          if (view.find('book', widget.book.id) == null) {
+            return FtPage(
+              title: title,
+              children: const [
+                FtEmpty(title: '看不到这个账本', message: '你可能已经不是这个账本的成员。'),
+              ],
+            );
+          }
+          final allowed = widget.existing == null
+              ? view.canCreate('budget', widget.book.id)
+              : view.find('budget', widget.existing!.id)?.canEdit == true;
+          final categories = view.categories
+              .where(
+                (c) =>
+                    c.scopeId == widget.book.id &&
+                    c.payload['kind'] == 'expense' &&
+                    (!c.effectiveArchived || _limits.containsKey(c.id)),
+              )
+              .toList();
+          return AbsorbPointer(
+            absorbing: _busy,
+            child: FtPage(
+              title: title,
+              bottom: FtActionBar(
+                button: FtButton(
+                  '保存预算',
+                  key: const Key('save-budget'),
+                  // FtActionBar lays the button out in a Row on wide screens.
+                  expand: !FlowLayout.isWide(context),
+                  busy: _busy,
+                  onPressed: !allowed ? null : _save,
+                ),
+                caption: allowed ? '保存后会自动同步' : '你只能查看这个账本的预算',
+              ),
+              children: _form(context, categories),
             ),
-    ),
+          );
+        },
+      );
+    },
   );
+
+  List<Widget> _form(BuildContext context, List<LedgerEntity> categories) {
+    final t = context.ft;
+    final last = isoBusinessDate(
+      businessDate(widget.periodEndExclusive).subtract(const Duration(days: 1)),
+    );
+    final start = businessDate(widget.periodStart), end = businessDate(last);
+    TextField amountField(
+      Key key,
+      TextEditingController controller,
+      String label,
+    ) => TextField(
+      key: key,
+      controller: controller,
+      obscureText: _concealAmounts,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(labelText: label),
+    );
+    return [
+      FtHeroBlock(
+        children: [
+          FtLabel('${widget.book.name} · $_currency'),
+          const SizedBox(height: 6),
+          Text(
+            '${start.year}年${start.month}月${start.day}日 – '
+            '${end.year == start.year ? '' : '${end.year}年'}${end.month}月${end.day}日',
+            style: FlowText.leadSmall.copyWith(color: t.ink),
+          ),
+        ],
+      ),
+      Padding(
+        padding: ftPagePadding(context, bottom: FlowSpace.x4),
+        child: Wrap(
+          spacing: FlowSpace.x2,
+          runSpacing: FlowSpace.x2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FtSegmented<String>(
+              key: const Key('budget-mode'),
+              segments: const [
+                ('total', '总预算'),
+                ('categories', '按分类'),
+                ('mixed', '两者都设'),
+              ],
+              selected: _mode,
+              onChanged: (v) => setState(() => _mode = v),
+            ),
+            if (widget.app.preferences.value.hideAmounts)
+              FtButton.text(
+                _revealAmounts ? '隐藏本次金额' : '显示本次金额',
+                key: const Key('budget-reveal-amounts'),
+                icon: _revealAmounts
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+                onPressed: () =>
+                    setState(() => _revealAmounts = !_revealAmounts),
+              ),
+          ],
+        ),
+      ),
+      if (_mode != 'categories')
+        Padding(
+          padding: ftPagePadding(context, bottom: FlowSpace.x2),
+          child: amountField(
+            const Key('budget-total'),
+            _total,
+            '总预算（$_currency）',
+          ),
+        ),
+      if (_mode != 'total') ...[
+        const FtSectionHeader('分类预算', caption: '父分类已包含子分类'),
+        FtGroup(
+          children: [
+            for (final category in categories) ...[
+              FtListItem(
+                key: ValueKey('budget-pick-${category.id}'),
+                leading: FtGlyph.of(
+                  category.name,
+                  glyph: category.payload['glyph'] as String?,
+                  size: FtGlyphSize.small,
+                ),
+                title:
+                    '${category.payload['parent_id'] == null ? '' : '↳ '}${category.name}',
+                trailing: Checkbox(
+                  value: _limits.containsKey(category.id),
+                  onChanged: (selected) => _toggle(category.id, selected),
+                ),
+                onTap: () =>
+                    _toggle(category.id, !_limits.containsKey(category.id)),
+              ),
+              if (_limits.containsKey(category.id))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: FlowSpace.x2),
+                  child: amountField(
+                    ValueKey('budget-category-${category.id}'),
+                    _limits[category.id]!,
+                    '${category.name}限额（$_currency）',
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ],
+      Padding(
+        padding: ftPagePadding(context, top: FlowSpace.x5),
+        child: Text(
+          '标了“不计入预算”的账单不占预算。总预算等于分类预算之和时只统计这些分类；大于时还包括其他分类。',
+          style: FlowText.captionSmall.copyWith(color: t.ink2),
+        ),
+      ),
+      if (_error != null)
+        Padding(
+          padding: ftPagePadding(context, top: FlowSpace.x3),
+          child: Text(
+            _error!,
+            key: const Key('budget-error'),
+            style: FlowText.caption.copyWith(color: t.danger),
+          ),
+        ),
+    ];
+  }
+
+  void _toggle(String id, bool? selected) => setState(() {
+    if (selected == true) {
+      _limits.putIfAbsent(id, TextEditingController.new);
+    } else {
+      final controller = _limits.remove(id);
+      if (controller != null) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => controller.dispose(),
+        );
+      }
+    }
+  });
 }

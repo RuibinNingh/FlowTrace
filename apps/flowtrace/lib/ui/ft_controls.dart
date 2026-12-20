@@ -300,7 +300,15 @@ class FtPillButton extends StatelessWidget {
               Icon(icon, size: 15, color: t.ink2),
               const SizedBox(width: 6),
             ],
-            Text(label, style: FlowText.caption.copyWith(color: t.ink)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: FlowText.caption.copyWith(color: t.ink),
+              ),
+            ),
           ],
         ),
       ),

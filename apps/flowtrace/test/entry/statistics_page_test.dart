@@ -15,9 +15,9 @@ import 'package:flowtrace/data/sync/sync_store.dart';
 import 'package:flowtrace/data/preferences/preferences_controller.dart';
 import 'package:flowtrace/features/budgets/budget_editor.dart';
 import 'package:flowtrace/features/entry/entry_page.dart';
-import 'package:flowtrace/features/statistics/report_widgets.dart';
 import 'package:flowtrace/features/statistics/statistics_page.dart';
 import 'package:flowtrace/platform/windows/windows_runtime.dart';
+import 'package:flowtrace/ui/ui.dart';
 
 import 'entry_page_test.dart' show setupApp, bookId, categoryId;
 
@@ -169,10 +169,15 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await _flush(tester);
 }
 
-String _metric(WidgetTester tester, String label) => tester
-    .widgetList<ReportMetric>(find.byType(ReportMetric))
-    .singleWhere((metric) => metric.label == label)
-    .value;
+/// The single hero number on the statistics view: this period's expense.
+String _heroExpense(WidgetTester tester) =>
+    tester.widget<FtHeroNumber>(find.byKey(const Key('stats-expense'))).value;
+
+/// Plain text of the period label in the top bar.
+String _period(WidgetTester tester) => tester
+    .widget<Text>(find.byKey(const Key('stats-period')))
+    .textSpan!
+    .toPlainText();
 
 void _case(
   String name,
@@ -240,12 +245,18 @@ void main() {
         );
       });
       await _mount(tester, app);
-      expect(find.text('2026-10-31 至 2026-11-29'), findsOneWidget);
-      expect(_metric(tester, '支出'), '0.20');
-      await _tap(tester, find.text('更多统计'));
-      expect(_metric(tester, '可见原始记录'), '2笔');
+      expect(_period(tester), '10月31日 – 11月29日  2026');
+      expect(_heroExpense(tester), '0.20');
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('stats-count')),
+          matching: find.text('2 笔'),
+        ),
+        findsOneWidget,
+      );
       await _tap(tester, find.text('预算'));
-      expect(find.textContaining('已用 0.30  ·  剩余 9.70'), findsOneWidget);
+      expect(find.text('已用 0.30'), findsOneWidget);
+      expect(find.text('剩余 9.70'), findsOneWidget);
       expect(find.textContaining('限额 10.00'), findsOneWidget);
     },
   );
@@ -281,7 +292,7 @@ void main() {
         '9007199254740994',
       );
       await _tap(tester, find.byTooltip('下一期'));
-      expect(find.text('2026-11-30 至 2026-12-30'), findsOneWidget);
+      expect(_period(tester), '11月30日 – 12月30日  2026');
       await _tap(tester, find.byKey(const Key('copy-previous-budget')));
       expect(
         tester
@@ -322,7 +333,8 @@ void main() {
         tester.widget<EntryPage>(find.byType(EntryPage)).initialBusinessDate,
         '2026-11-15',
       );
-      expect(find.text('2026-11-15'), findsOneWidget);
+      // The entry page labels the chosen day in its own short form.
+      expect(find.textContaining('11月15日'), findsOneWidget);
       await _tap(tester, find.text('餐饮'));
       await tester.enterText(find.byKey(const Key('entry-note')), '日历合成补记');
       for (final key in ['1', '.', '2', '5']) {
@@ -350,7 +362,7 @@ void main() {
           ),
         );
         await _mount(tester, app);
-        expect(_metric(tester, '支出'), '123.45');
+        expect(_heroExpense(tester), '123.45');
         await _tap(tester, find.byTooltip('全屏趋势'));
         expect(find.text('收支趋势'), findsOneWidget);
         expect(find.byType(ReportDailyChart), findsOneWidget);
@@ -372,10 +384,7 @@ void main() {
         await _flush(tester);
         expect(find.byType(ReportDailyChart), findsNothing);
         expect(find.text('123.45'), findsNothing);
-        expect(
-          find.text(revoke ? '当前汇总不可用，请核对权限与同步状态。' : '资料空间已切换。'),
-          findsOneWidget,
-        );
+        expect(find.text(revoke ? '暂时算不出汇总' : '已切换到其他账号'), findsOneWidget);
       },
     );
   }
@@ -454,7 +463,7 @@ void main() {
           ),
         );
         await _mount(tester, app);
-        expect(_metric(tester, '支出'), '1234.56');
+        expect(_heroExpense(tester), '1234.56');
         await _tap(tester, find.byTooltip('全屏趋势'));
         final point = find.byWidgetPredicate(
           (widget) =>
@@ -485,7 +494,7 @@ void main() {
         expect(find.textContaining('数值趋势图暂不展示'), findsOneWidget);
         Navigator.of(tester.element(find.byType(ReportDailyChart))).pop();
         await _flush(tester);
-        expect(_metric(tester, '支出'), '••••');
+        expect(_heroExpense(tester), '••••');
         expect(find.text('100.0%'), findsNothing);
         await _tap(tester, find.text('日历'));
         await _tap(tester, find.byTooltip('下一个日历月'));
@@ -503,7 +512,7 @@ void main() {
         );
         await _flush(tester);
         await _tap(tester, find.text('统计'));
-        expect(_metric(tester, '支出'), '1,234.56');
+        expect(_heroExpense(tester), '1,234.56');
         expect(
           (await app.ledger.read(app.space!)).bills.single.payload['money'],
           _money('123456'),

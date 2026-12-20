@@ -168,7 +168,10 @@ class FtActionBar extends StatelessWidget {
                   if (note != null) Expanded(child: note) else const Spacer(),
                   const SizedBox(width: FlowSpace.x4),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(minWidth: 220),
+                    constraints: const BoxConstraints(
+                      minWidth: 220,
+                      maxWidth: 320,
+                    ),
                     child: button,
                   ),
                 ],

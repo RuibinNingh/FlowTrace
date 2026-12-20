@@ -8,6 +8,8 @@ import '../../data/ledger/ledger_reporting.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../data/preferences/preferences_scope.dart';
 import '../../domain/ledger/calendar_rules.dart';
+import '../../ui/ui.dart';
+import '../shared/money_format.dart';
 import 'report_widgets.dart';
 
 /// Every period fits the initial viewport. Only drawing ratios use doubles.
@@ -35,16 +37,22 @@ class _ReportDailyChartState extends State<ReportDailyChart> {
   Widget build(BuildContext context) {
     final preferences = widget.preferences ?? AppPreferencesScope.of(context);
     if (preferences.hideAmounts) {
-      return const Padding(
+      return const ReportNote(
+        '金额已隐藏，数值趋势图暂不展示。',
         padding: EdgeInsets.symmetric(vertical: 24),
-        child: Text('金额已隐藏，数值趋势图暂不展示。'),
       );
     }
-    final points = _chartPoints(widget.report, widget.query);
+    final points = reportChartPoints(widget.report, widget.query);
     if (!widget.report.available || points.isEmpty) {
-      return const Text('趋势资料待核对。');
+      return const ReportNote('趋势还在核对。', padding: EdgeInsets.zero);
     }
-    final colors = Theme.of(context).colorScheme;
+    final t = context.ft;
+    final incomeColor =
+        MoneyFormat.colorOverride(context, preferences, FtTone.income) ??
+        t.income;
+    final expenseColor =
+        MoneyFormat.colorOverride(context, preferences, FtTone.expense) ??
+        t.ink;
     final maximum = points.fold(BigInt.zero, (max, point) {
       final income = _showIncome ? point.income.abs() : BigInt.zero;
       final expense = _showExpense ? point.expense.abs() : BigInt.zero;
@@ -74,46 +82,36 @@ class _ReportDailyChartState extends State<ReportDailyChart> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
-          spacing: 8,
-          runSpacing: 10,
+          spacing: FlowSpace.x2,
+          runSpacing: FlowSpace.x3,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            _seriesFilter(context, '收入', preferences.incomeColor, _showIncome, (
-              selected,
-            ) {
-              if (selected || _showExpense) {
-                setState(() => _showIncome = selected);
-              }
-            }),
-            _seriesFilter(
-              context,
+            FtFilterChip(
               '支出',
-              preferences.expenseColor,
-              _showExpense,
-              (selected) {
-                if (selected || _showIncome) {
-                  setState(() => _showExpense = selected);
+              selected: _showExpense,
+              onTap: () {
+                if (!_showExpense || _showIncome) {
+                  setState(() => _showExpense = !_showExpense);
                 }
               },
             ),
+            FtFilterChip(
+              '收入',
+              selected: _showIncome,
+              onTap: () {
+                if (!_showIncome || _showExpense) {
+                  setState(() => _showIncome = !_showIncome);
+                }
+              },
+            ),
+            FtSegmented<bool>(
+              segments: const [(false, '柱状图'), (true, '折线图')],
+              selected: _line,
+              onChanged: (value) => setState(() => _line = value),
+            ),
             Text(
               widget.query.reportCurrency,
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                padding: WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 8),
-                ),
-              ),
-              segments: const [
-                ButtonSegment(value: false, label: Text('柱状图')),
-                ButtonSegment(value: true, label: Text('折线图')),
-              ],
-              selected: {_line},
-              onSelectionChanged: (values) =>
-                  setState(() => _line = values.single),
+              style: FlowText.label.copyWith(color: t.ink2),
             ),
           ],
         ),
@@ -123,9 +121,10 @@ class _ReportDailyChartState extends State<ReportDailyChart> {
             final height = constraints.maxWidth < 400 ? 144.0 : 168.0;
             final plotWidth = math.max(1.0, constraints.maxWidth - 48);
             final step = plotWidth / points.length;
-            final textStyle = Theme.of(
-              context,
-            ).textTheme.labelSmall?.copyWith(color: colors.onSurfaceVariant);
+            final textStyle = FlowText.micro.copyWith(
+              color: t.ink2,
+              fontFeatures: FlowText.tabular,
+            );
             final labelWidth = math.min(64.0, plotWidth);
             final stride = math.max(1, (labelWidth / step).ceil());
             final ticks = <int>[0];
@@ -208,10 +207,10 @@ class _ReportDailyChartState extends State<ReportDailyChart> {
                                         for (final point in points)
                                           (y(point.income), y(point.expense)),
                                       ],
-                                      incomeColor: preferences.incomeColor,
-                                      expenseColor: preferences.expenseColor,
-                                      gridColor: colors.outlineVariant
-                                          .withValues(alpha: .55),
+                                      incomeColor: incomeColor,
+                                      expenseColor: expenseColor,
+                                      gridColor: t.line,
+                                      selectionColor: t.surface2,
                                       line: _line,
                                       showIncome: _showIncome,
                                       showExpense: _showExpense,
@@ -284,34 +283,42 @@ class _ReportDailyChartState extends State<ReportDailyChart> {
         const SizedBox(height: 12),
         Container(
           key: const Key('report-chart-selection'),
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
+            border: Border(
+              top: BorderSide(color: t.line),
+              bottom: BorderSide(color: t.line),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(active.label, style: Theme.of(context).textTheme.labelLarge),
-              const SizedBox(height: 6),
+              Text(
+                active.label,
+                style: FlowText.caption.copyWith(
+                  color: t.ink,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: FlowSpace.x1),
               Wrap(
-                spacing: 20,
-                runSpacing: 4,
+                spacing: FlowSpace.x5,
+                runSpacing: FlowSpace.x1,
                 children: [
                   Text(
                     '收入 ${amount(active.income)}',
-                    style: TextStyle(color: preferences.incomeColor),
+                    style: FlowText.amount.copyWith(color: incomeColor),
                   ),
                   Text(
                     '支出 ${amount(active.expense)}',
-                    style: TextStyle(color: preferences.expenseColor),
+                    style: FlowText.amount.copyWith(color: expenseColor),
                   ),
                 ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: FlowSpace.x2),
         Text(
           maximum == BigInt.zero
               ? (points.every(
@@ -321,35 +328,13 @@ class _ReportDailyChartState extends State<ReportDailyChart> {
                     )
                     ? '本期暂无可统计的收支。'
                     : '当前选择的收支类型暂无数据。')
-              : '${points.first.unit == '日' ? '点选日期' : '按${points.first.unit}汇总，点选期间'}查看金额 · 已展示完整期间',
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+              : '${points.first.unit == '日' ? '点选日期' : '按${points.first.unit}汇总，点选期间'}查看金额',
+          style: FlowText.captionSmall.copyWith(color: t.ink2),
         ),
       ],
     );
   }
 }
-
-Widget _seriesFilter(
-  BuildContext context,
-  String label,
-  Color color,
-  bool selected,
-  ValueChanged<bool> onSelected,
-) => FilterChip(
-  padding: const EdgeInsets.symmetric(horizontal: 4),
-  labelPadding: const EdgeInsets.symmetric(horizontal: 2),
-  selected: selected,
-  showCheckmark: false,
-  onSelected: onSelected,
-  avatar: Container(
-    width: 8,
-    height: 8,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-  ),
-  label: Text(label, style: Theme.of(context).textTheme.labelMedium),
-);
 
 String _axisAmount(BigInt value, int scale) {
   final base = BigInt.from(10).pow(scale);
@@ -372,8 +357,9 @@ String _axisAmount(BigInt value, int scale) {
   return '${value.isNegative ? '-' : ''}${tenths ~/ BigInt.from(10)}.${tenths % BigInt.from(10)}$suffix';
 }
 
-class _ChartPoint {
-  _ChartPoint(this.start, this.end, this.unit, this.tick);
+/// 一个统计区间（日、月或若干年）的收支合计。只用于展示。
+class ReportChartPoint {
+  ReportChartPoint(this.start, this.end, this.unit, this.tick);
   final String start, end, unit, tick;
   BigInt income = BigInt.zero, expense = BigInt.zero;
   String get label => unit == '日'
@@ -381,7 +367,11 @@ class _ChartPoint {
       : '$start 至 ${isoBusinessDate(businessDate(end).subtract(const Duration(days: 1)))}';
 }
 
-List<_ChartPoint> _chartPoints(ReportResult report, ReportQuery query) {
+/// 把报表的逐日合计按期间长度分桶：≤62 天按日，≤36 个月按月，否则按年。
+List<ReportChartPoint> reportChartPoints(
+  ReportResult report,
+  ReportQuery query,
+) {
   final start = businessDate(query.startDate),
       end = businessDate(query.endDateExclusive);
   final daily = end.difference(start).inDays <= 62;
@@ -392,7 +382,7 @@ List<_ChartPoint> _chartPoints(ReportResult report, ReportQuery query) {
       (end.day > 1 ? 1 : 0);
   final monthly = !daily && monthCount <= 36;
   final yearStep = math.max(1, ((end.year - start.year + 1) / 24).ceil());
-  final points = <_ChartPoint>[];
+  final points = <ReportChartPoint>[];
   for (var date = start; date.isBefore(end);) {
     var next = daily
         ? date.add(const Duration(days: 1))
@@ -408,7 +398,7 @@ List<_ChartPoint> _chartPoints(ReportResult report, ReportQuery query) {
               : '${date.year.toString().substring(2)}/${date.month}')
         : '${date.year}';
     points.add(
-      _ChartPoint(
+      ReportChartPoint(
         isoBusinessDate(date),
         isoBusinessDate(next),
         daily
@@ -441,6 +431,7 @@ class _TrendPainter extends CustomPainter {
     required this.incomeColor,
     required this.expenseColor,
     required this.gridColor,
+    required this.selectionColor,
     required this.line,
     required this.showIncome,
     required this.showExpense,
@@ -448,7 +439,7 @@ class _TrendPainter extends CustomPainter {
     required this.selected,
   });
   final List<(double, double)> values;
-  final Color incomeColor, expenseColor, gridColor;
+  final Color incomeColor, expenseColor, gridColor, selectionColor;
   final bool line, showIncome, showExpense;
   final double zero;
   final int selected;
@@ -468,7 +459,7 @@ class _TrendPainter extends CustomPainter {
         Rect.fromLTWH(selected * step, 0, step, size.height),
         const Radius.circular(4),
       ),
-      Paint()..color = gridColor.withValues(alpha: .15),
+      Paint()..color = selectionColor,
     );
     final width = (step * .3).clamp(1.0, 16.0);
     for (final income in [true, false]) {

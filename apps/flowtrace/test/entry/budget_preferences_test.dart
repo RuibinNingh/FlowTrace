@@ -5,6 +5,7 @@ import 'package:flowtrace/data/ledger/ledger_reporting.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
 import 'package:flowtrace/features/budgets/budget_editor.dart';
 import 'package:flowtrace/features/budgets/budget_view.dart';
+import 'package:flowtrace/ui/ui.dart';
 
 import 'entry_page_test.dart' show setupApp, bookId, categoryId;
 
@@ -187,7 +188,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('预算金额已隐藏'), findsOneWidget);
-        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(find.byType(FtMeter), findsNothing);
         expect(find.textContaining('90,071,992,547,409.93'), findsNothing);
         expect(
           (await app.repository.pending(

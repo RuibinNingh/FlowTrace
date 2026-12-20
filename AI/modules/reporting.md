@@ -34,6 +34,8 @@
 
 ## 客户端接入
 
+2026-12-20统计页按[UI设计规范](../plans/ux-overhaul/design-spec.md) §5.5 改用组件库：顶栏期间导航与“月/年/自定义”、“统计/日历/预算”分段；大数字期间支出、与上期比较、收入/结余/日均；自适应柱状图（日/月/年）与全屏柱/线切换；“花在哪儿”排行（前6+其他）；预算块；宽屏两栏。日历为周起始偏好的月格，格内简写金额，选中日列出账单并可补记或跳转搜索；预算页为百分比大字与分类进度条。旧`ReportMetric`/`ReportSection`卡片组件已移除。报表数值、投影与口径未改；`test/entry/statistics_page_test.dart`、`budget_preferences_test.dart`、`report_chart_test.dart`等通过。以下为此前快照。
+
 `LedgerReportingService(LocalRepository).read/watch(space, query, {budgetId})`通过`AppDatabase.readSnapshot`一致读取entities/shadows/outbox/state/权限缓存，已有事务时复用快照。需要当前verified空间、活动sync状态和账本角色；本机新源单以可证完整性为基线，canonical remaining加尚未反映的本机分配差额。pull早于ACK不重复扣减；raw ACK无新canonical证据、冲突、旧隐藏分配的金融改动或权限不明时返回不可用。21项真实SQLite专项和纯报表/安全不可用工厂18项合计39项通过；账务与领域曾合并180/180，owned目录分析无问题。其后完整客户端500通过/5默认live跳过、完整分析无问题；没有把整测数当作新的39项目标复跑数。
 
 首页hero与StatisticsPage均消费该适配。统计支持账本月份起始日、月/自然年/自定义半开期间、上期比较、明确按期间天数的日均支出、可见原始记录笔数、分类直接占比及原始流水筛选。每日图精确金额保留BigInt，只将有界绘图比例转double，长期间按月或年分组并适应当前视口；全屏图独立实时订阅并受空间/权限限制。分类原始流水入口是搜索，不将名义金额冒充统计净额。

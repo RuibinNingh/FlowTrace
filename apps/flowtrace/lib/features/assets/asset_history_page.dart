@@ -7,6 +7,7 @@ import '../../data/assets/asset_read_repository.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../data/preferences/preferences_scope.dart';
 import '../../domain/ledger/calendar_rules.dart';
+import '../../ui/ui.dart';
 import 'asset_read_view.dart';
 
 class AssetHistoryPage extends StatefulWidget {
@@ -39,14 +40,17 @@ class _AssetHistoryPageState extends State<AssetHistoryPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('资产趋势')),
+      appBar: const FtTopBar(title: '资产趋势'),
       body: !_current
-          ? const Center(child: Text('资料空间已变化，请返回。'))
+          ? const FtEmpty(title: '已切换到其他账号', message: '请返回后重新打开。')
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: ftPagePadding(context, top: 4, bottom: 32),
               children: [
-                const Text('按当前有效账务重构每个业务日的余额；更正或删除旧账会重算曲线。未记录启用日或缺少估值时显示缺口。'),
-                const SizedBox(height: 12),
+                Text(
+                  '按现在的账单重新算出每天的余额；改过或删掉的旧账会一起重算。没有启用日期或缺少汇率的日子会留空。',
+                  style: FlowText.caption.copyWith(color: context.ft.ink2),
+                ),
+                const SizedBox(height: FlowSpace.x3),
                 AssetDateRange(
                   start: _start,
                   endExclusive: _end,
@@ -78,9 +82,12 @@ class _AssetHistoryPageState extends State<AssetHistoryPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
-                          '本位币 ${history.currency} · ${history.valuationPolicy == 'exact_date' ? '仅用当日直接报价' : '允许使用当日或之前最新直接报价'}',
+                          '按 ${history.currency} 计算 · ${history.valuationPolicy == 'exact_date' ? '只用当天的汇率' : '没有当天汇率时用之前最近的一天'}',
+                          style: FlowText.captionSmall.copyWith(
+                            color: context.ft.ink2,
+                          ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: FlowSpace.x3),
                         AssetHistoryChart(
                           preferences: widget.app.preferences.value,
                           points: history.points,
@@ -88,9 +95,9 @@ class _AssetHistoryPageState extends State<AssetHistoryPage> {
                           onSelected: (index) =>
                               setState(() => _selected = index),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: FlowSpace.x2),
                         _point(selected, selected: true),
-                        const Divider(),
+                        const SizedBox(height: FlowSpace.x4),
                         for (final point in history.points) _point(point),
                       ],
                     );
@@ -100,36 +107,51 @@ class _AssetHistoryPageState extends State<AssetHistoryPage> {
             ),
     ),
   );
-  Widget _point(AssetHistoryPoint point, {bool selected = false}) => Card(
-    key: selected
-        ? const Key('asset-history-selected')
-        : Key('asset-history-${point.date}'),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
+  Widget _point(AssetHistoryPoint point, {bool selected = false}) {
+    final t = context.ft;
+    final small = FlowText.captionSmall.copyWith(
+      color: t.ink2,
+      fontFeatures: FlowText.tabular,
+    );
+    return Container(
+      key: selected
+          ? const Key('asset-history-selected')
+          : Key('asset-history-${point.date}'),
+      padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: t.line)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             point.date,
-            style: selected ? Theme.of(context).textTheme.titleMedium : null,
+            style: (selected ? FlowText.section : FlowText.caption).copyWith(
+              color: t.ink,
+              fontFeatures: FlowText.tabular,
+            ),
           ),
           if (point.totals case final totals?) ...[
-            Text('净资产 ${_money(totals.net)}'),
+            Text(
+              '净资产 ${_money(totals.net)}',
+              style: FlowText.amount.copyWith(color: t.ink),
+            ),
             Wrap(
-              spacing: 16,
+              spacing: FlowSpace.x4,
               children: [
-                Text('资产 ${_money(totals.assets)}'),
-                Text('负债 ${_money(totals.liabilities)}'),
-                Text('借入 ${_money(totals.borrowed)}'),
-                Text('借出 ${_money(totals.lent)}'),
+                Text('资产 ${_money(totals.assets)}', style: small),
+                Text('负债 ${_money(totals.liabilities)}', style: small),
+                Text('借入 ${_money(totals.borrowed)}', style: small),
+                Text('借出 ${_money(totals.lent)}', style: small),
               ],
             ),
           ] else
-            for (final issue in point.issues) Text(assetReadIssue(issue)),
+            for (final issue in point.issues)
+              Text(assetReadIssue(issue), style: small),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Only the drawing coordinate uses a bounded ratio. Every label is exact
@@ -149,10 +171,13 @@ class AssetHistoryChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       (preferences ?? AppPreferencesScope.of(context)).hideAmounts
-      ? const Padding(
-          key: Key('asset-history-chart-hidden'),
-          padding: EdgeInsets.all(24),
-          child: Text('金额已隐藏，资产数值曲线暂不展示。'),
+      ? Padding(
+          key: const Key('asset-history-chart-hidden'),
+          padding: const EdgeInsets.symmetric(vertical: FlowSpace.x6),
+          child: Text(
+            '金额已隐藏，资产曲线暂不显示。',
+            style: FlowText.caption.copyWith(color: context.ft.ink2),
+          ),
         )
       : Semantics(
           label: '资产净值走势，点击日期查看精确金额，缺少资料的日期留空',
@@ -175,8 +200,8 @@ class AssetHistoryChart extends StatelessWidget {
                   painter: _HistoryPainter(
                     points,
                     selected,
-                    Theme.of(context).colorScheme.primary,
-                    Theme.of(context).colorScheme.outlineVariant,
+                    context.ft.accent,
+                    context.ft.line,
                   ),
                 ),
               ),

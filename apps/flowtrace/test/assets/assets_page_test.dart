@@ -469,7 +469,7 @@ void main() {
       );
       await settle(tester);
       expect(find.text('不能跨身份显示的分组'), findsNothing);
-      expect(find.text('资料空间已切换，请关闭此窗口。'), findsOneWidget);
+      expect(find.text('已切换到其他账号，请关闭这个窗口。'), findsOneWidget);
       expect(find.text('删除'), findsNothing);
       await close(tester);
     },
@@ -497,7 +497,7 @@ void main() {
       await settle(tester);
       expect(find.text('合成日常'), findsNothing);
       expect(find.text('合成旅行'), findsNothing);
-      expect(find.text('资料空间已切换，请关闭此窗口。'), findsOneWidget);
+      expect(find.text('已切换到其他账号，请关闭这个窗口。'), findsOneWidget);
       await close(tester);
     },
   );

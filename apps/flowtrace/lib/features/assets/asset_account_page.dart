@@ -8,6 +8,7 @@ import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../transactions/bill_detail_page.dart';
 import 'asset_history_page.dart';
+import '../../ui/ui.dart';
 import 'asset_read_view.dart';
 import 'credit_calendar_page.dart';
 
@@ -46,50 +47,63 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('账户明细')),
+      appBar: const FtTopBar(title: '账户明细'),
       body: !_current
-          ? const Center(child: Text('资料空间已变化，请返回。'))
+          ? const FtEmpty(title: '已切换到其他账号', message: '请返回后重新打开。')
           : StreamBuilder<LedgerView>(
               stream: _stream,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(child: Text('账户资料暂不可读。'));
+                  return const FtEmpty(title: '账户暂时读不出来', message: '请返回后再试一次。');
                 }
                 final view = snapshot.data;
-                if (view == null) {
-                  return const Center(child: CircularProgressIndicator());
-                }
+                if (view == null) return const SizedBox.shrink();
                 final account = view.find('account', widget.accountId);
                 if (account == null || account.deleted) {
-                  return const Center(child: Text('当前账户不存在或无权读取。'));
+                  return const FtEmpty(title: '找不到这个账户', message: '它可能已经被删除。');
                 }
                 final opening = Money.fromJson(account.payload['opening']);
+                final t = context.ft;
                 return ListView(
-                  padding: const EdgeInsets.all(16),
+                  padding: ftPagePadding(context, top: 4, bottom: 32),
                   children: [
-                    Text(
-                      account.name,
-                      key: const Key('asset-account-name'),
-                      style: Theme.of(context).textTheme.headlineSmall,
+                    Row(
+                      children: [
+                        FtGlyph.of(account.name, size: FtGlyphSize.large),
+                        const SizedBox(width: FlowSpace.x3),
+                        Expanded(
+                          child: Text(
+                            account.name,
+                            key: const Key('asset-account-name'),
+                            style: FlowText.leadSmall.copyWith(color: t.ink),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: FlowSpace.x4),
                     Text(
                       '本机原币余额 ${_money(view.balances[account.id]?.value)}',
                       key: const Key('asset-account-local-balance'),
+                      style: FlowText.amount.copyWith(color: t.ink),
                     ),
                     Text(
                       '期初 ${_money(opening)} · 启用日期 ${account.payload['opening_date'] ?? '未记录'}',
+                      style: FlowText.captionSmall.copyWith(color: t.ink2),
                     ),
                     if (account.pending)
-                      const Text('此账户有尚未同步的修改，以下服务器分录不包含本机待同步记录。'),
-                    const SizedBox(height: 12),
+                      Text(
+                        '这个账户有还没同步的修改，下面的明细暂时不包含它们。',
+                        style: FlowText.captionSmall.copyWith(color: t.ink2),
+                      ),
+                    const SizedBox(height: FlowSpace.x4),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: FlowSpace.x2,
+                      runSpacing: FlowSpace.x2,
                       children: [
-                        OutlinedButton.icon(
+                        FtButton.quiet(
+                          '资产趋势',
                           key: const Key('asset-account-history'),
-                          icon: const Icon(Icons.show_chart),
-                          label: const Text('此资产范围趋势'),
+                          icon: Icons.show_chart_rounded,
                           onPressed: () => Navigator.push(
                             context,
                             MaterialPageRoute<void>(
@@ -103,10 +117,10 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
                           ),
                         ),
                         if (account.payload['kind'] == 'credit_card')
-                          OutlinedButton.icon(
+                          FtButton.quiet(
+                            '信用卡账期',
                             key: const Key('asset-account-credit'),
-                            icon: const Icon(Icons.credit_card),
-                            label: const Text('信用卡账期'),
+                            icon: Icons.credit_card_rounded,
                             onPressed: () => Navigator.push(
                               context,
                               MaterialPageRoute<void>(
@@ -121,6 +135,7 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
                           ),
                       ],
                     ),
+                    const SizedBox(height: FlowSpace.x2),
                     AssetDateRange(
                       start: _start,
                       endExclusive: _end,
@@ -151,32 +166,52 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              '服务器期间期初 ${_money(entries.openingBalance)}',
-                              key: const Key('asset-entry-opening'),
-                            ),
-                            Text(
-                              '服务器期间期末 ${_money(entries.closingBalance)}',
-                              key: const Key('asset-entry-closing'),
-                            ),
+                            FtKeyValues([
+                              FtKeyValue(
+                                '期初',
+                                _money(entries.openingBalance),
+                                key: const Key('asset-entry-opening'),
+                              ),
+                              FtKeyValue(
+                                '期末',
+                                _money(entries.closingBalance),
+                                key: const Key('asset-entry-closing'),
+                              ),
+                            ]),
                             for (final issue in entries.issues)
-                              Text(assetReadIssue(issue)),
-                            const SizedBox(height: 8),
+                              Text(
+                                assetReadIssue(issue),
+                                style: FlowText.captionSmall.copyWith(
+                                  color: t.ink2,
+                                ),
+                              ),
+                            const SizedBox(height: FlowSpace.x3),
                             Text(
-                              '共 ${entries.totalCount} 条分录 · 当前第 ${entries.offset + 1}–${entries.offset + entries.entries.length} 条',
+                              '共 ${entries.totalCount} 笔 · 第 ${entries.offset + 1}–${entries.offset + entries.entries.length} 笔',
+                              style: FlowText.captionSmall.copyWith(
+                                color: t.ink2,
+                              ),
                             ),
                             if (entries.entries.isEmpty)
-                              const Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Text('此期间没有已同步分录。'),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: FlowSpace.x4,
+                                ),
+                                child: Text(
+                                  '这段时间没有已同步的明细。',
+                                  style: FlowText.caption.copyWith(
+                                    color: t.ink2,
+                                  ),
+                                ),
                               ),
                             for (final entry in entries.entries)
                               _entry(view, entry),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: FlowSpace.x3),
                             Wrap(
-                              spacing: 8,
+                              spacing: FlowSpace.x2,
                               children: [
-                                OutlinedButton(
+                                FtButton.quiet(
+                                  '上一页',
                                   key: const Key('asset-entries-previous'),
                                   onPressed: _offset == 0
                                       ? null
@@ -187,9 +222,9 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
                                                 50000,
                                               ),
                                         ),
-                                  child: const Text('上一页'),
                                 ),
-                                OutlinedButton(
+                                FtButton.quiet(
+                                  '下一页',
                                   key: const Key('asset-entries-next'),
                                   onPressed: !entries.hasNext
                                       ? null
@@ -197,7 +232,6 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
                                           () =>
                                               _offset += entries.entries.length,
                                         ),
-                                  child: const Text('下一页'),
                                 ),
                               ],
                             ),
@@ -225,32 +259,41 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
     final tags = [
       for (final id in entry.tagIds) view.find('tag', id)?.name ?? '标签待同步',
     ];
-    return Card(
-      child: ListTile(
-        key: Key('asset-entry-${entry.id}'),
-        isThreeLine: true,
-        title: Text(
-          '${entry.businessDate} · ${entry.component == 'fee' ? '手续费' : '本金'} · ${_money(entry.money)}',
-        ),
-        subtitle: Text(
-          entry.detailAvailable
-              ? '${entry.note!.isEmpty ? '无备注' : entry.note}\n${category?.name ?? (entry.categoryId == null ? '未分类' : '分类待同步')}${tags.isEmpty ? '' : ' · ${tags.join('、')}'}${canOpen ? '' : ' · 账单正文待同步后可打开'}'
-              : '原账本当前不可访问，仅保留本人分录金额和业务日期。\n不显示原账本、备注、分类、标签或图片。',
-        ),
-        trailing: canOpen ? const Icon(Icons.chevron_right) : null,
-        onTap: !canOpen
-            ? null
-            : () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => BillDetailPage(
-                    app: widget.app,
-                    space: widget.space,
-                    entityId: entry.billId!,
-                  ),
-                ),
+    final open = !canOpen
+        ? null
+        : () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => BillDetailPage(
+                app: widget.app,
+                space: widget.space,
+                entityId: entry.billId!,
               ),
+            ),
+          );
+    final money = entry.money;
+    return FtLedgerRow(
+      key: Key('asset-entry-${entry.id}'),
+      leading: entry.detailAvailable
+          ? FtGlyph.of(
+              category?.name ?? '·',
+              glyph: category?.payload['glyph'] as String?,
+            )
+          : const FtGlyph('', icon: Icons.lock_outline_rounded),
+      title:
+          '${entry.businessDate} · ${entry.component == 'fee' ? '手续费' : category?.name ?? '本金'}',
+      subtitle: entry.detailAvailable
+          ? [
+              if (entry.note!.isNotEmpty) entry.note!,
+              if (tags.isNotEmpty) tags.join('、'),
+              if (!canOpen) '同步后可打开账单',
+            ].join(' · ')
+          : '原账本当前不可访问，仅保留本人分录金额和业务日期。',
+      trailing: FtAmount(
+        _money(money),
+        tone: money.minor.isNegative ? FtTone.expense : FtTone.neutral,
       ),
+      onTap: open,
     );
   }
 }

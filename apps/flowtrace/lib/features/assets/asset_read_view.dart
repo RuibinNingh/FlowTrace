@@ -9,6 +9,7 @@ import '../../core/network/api_failure.dart';
 import '../../data/assets/asset_read_repository.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../data/sync/sync_engine.dart';
+import '../../ui/ui.dart';
 import '../../domain/ledger/calendar_rules.dart';
 
 String assetMoney(
@@ -294,54 +295,70 @@ class _AssetReadViewState extends State<AssetReadView> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
-    builder: (context, _) => !_current
-        ? const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('资料空间已变化，请返回。'),
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('本页读取服务器已同步记录。本机待同步变更不计入；离线仅展示版本与权限均可核对的已确认缓存。'),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FilledButton.tonalIcon(
-                  key: const Key('asset-read-refresh'),
-                  onPressed: _busy || _watchFailed ? null : _refresh,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(_busy ? '正在核对…' : '刷新服务器资料'),
-                ),
-              ),
-              if (_busy || _loading) const LinearProgressIndicator(),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    assetReadIssue(_error!),
-                    key: const Key('asset-read-error'),
-                  ),
-                ),
-              if (!_busy && !_loading && _error == null && _snapshot == null)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    '暂无符合当前版本的已确认资料，请联网刷新。',
-                    key: Key('asset-read-unavailable'),
-                  ),
-                ),
-              if (_snapshot case final value?) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    '${value.fromCache ? '已确认缓存' : '服务器已确认'} · 账务版本 ${value.data.envelope.scopeRevision} · 配置版本 ${value.data.envelope.configRevision}\n确认时间 ${value.confirmedAt.toLocal().toIso8601String().substring(0, 19)}',
-                    key: const Key('asset-read-proof'),
-                  ),
-                ),
-                widget.builder(context, value),
-              ],
-            ],
+    builder: (context, _) {
+      final t = context.ft;
+      if (!_current) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: FlowSpace.x4),
+          child: Text(
+            '已切换到其他账号，请返回。',
+            style: FlowText.body.copyWith(color: t.ink2),
           ),
+        );
+      }
+      final note = FlowText.captionSmall.copyWith(color: t.ink2);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('这里显示服务器上已同步的记录，本机还没同步的修改不算在内；离线时显示上次确认过的结果。', style: note),
+          const SizedBox(height: FlowSpace.x2),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FtButton.quiet(
+              _busy ? '正在核对…' : '从服务器刷新',
+              key: const Key('asset-read-refresh'),
+              icon: Icons.refresh_rounded,
+              busy: _busy,
+              onPressed: _busy || _watchFailed ? null : _refresh,
+            ),
+          ),
+          if (_busy || _loading)
+            const Padding(
+              padding: EdgeInsets.only(top: FlowSpace.x2),
+              child: LinearProgressIndicator(minHeight: 3),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
+              child: Text(
+                assetReadIssue(_error!),
+                key: const Key('asset-read-error'),
+                style: FlowText.caption.copyWith(color: t.danger),
+              ),
+            ),
+          if (!_busy && !_loading && _error == null && _snapshot == null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
+              child: Text(
+                '还没有可以显示的已确认结果，联网后点“从服务器刷新”。',
+                key: const Key('asset-read-unavailable'),
+                style: FlowText.caption.copyWith(color: t.ink2),
+              ),
+            ),
+          if (_snapshot case final value?) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: FlowSpace.x2),
+              child: Text(
+                '${value.fromCache ? '已确认缓存' : '服务器已确认'} · 账务版本 ${value.data.envelope.scopeRevision} · 配置版本 ${value.data.envelope.configRevision}\n确认时间 ${value.confirmedAt.toLocal().toIso8601String().substring(0, 19)}',
+                key: const Key('asset-read-proof'),
+                style: note,
+              ),
+            ),
+            widget.builder(context, value),
+          ],
+        ],
+      );
+    },
   );
 }
 
@@ -355,42 +372,42 @@ class AssetDateRange extends StatelessWidget {
   final String start, endExclusive;
   final void Function(String start, String endExclusive) onChanged;
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
-    key: const Key('asset-read-date-range'),
-    icon: const Icon(Icons.date_range_outlined),
-    label: Text(
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: FtButton.quiet(
       '$start 至 ${isoBusinessDate(businessDate(endExclusive).subtract(const Duration(days: 1)))}',
-    ),
-    onPressed: () async {
-      final picked = await showDateRangePicker(
-        context: context,
-        firstDate: DateTime(1),
-        lastDate: DateTime(9999, 12, 30),
-        initialDateRange: DateTimeRange(
-          start: businessDate(start),
-          end: businessDate(endExclusive).subtract(const Duration(days: 1)),
-        ),
-        helpText: '选择日期范围（最多366天）',
-        saveText: '确认',
-      );
-      if (picked == null || !context.mounted) return;
-      final first = DateTime.utc(
-            picked.start.year,
-            picked.start.month,
-            picked.start.day,
+      key: const Key('asset-read-date-range'),
+      icon: Icons.date_range_outlined,
+      // FtPillButton does not shrink its label; this one ellipsizes.
+      onPressed: () async {
+        final picked = await showDateRangePicker(
+          context: context,
+          firstDate: DateTime(1),
+          lastDate: DateTime(9999, 12, 30),
+          initialDateRange: DateTimeRange(
+            start: businessDate(start),
+            end: businessDate(endExclusive).subtract(const Duration(days: 1)),
           ),
-          stop = DateTime.utc(
-            picked.end.year,
-            picked.end.month,
-            picked.end.day,
-          ).add(const Duration(days: 1));
-      if (stop.difference(first).inDays > 366) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('每次最多读取366天，请缩短范围。')));
-        return;
-      }
-      onChanged(isoBusinessDate(first), isoBusinessDate(stop));
-    },
+          helpText: '选择日期范围（最多 366 天）',
+          saveText: '确认',
+        );
+        if (picked == null || !context.mounted) return;
+        final first = DateTime.utc(
+              picked.start.year,
+              picked.start.month,
+              picked.start.day,
+            ),
+            stop = DateTime.utc(
+              picked.end.year,
+              picked.end.month,
+              picked.end.day,
+            ).add(const Duration(days: 1));
+        if (stop.difference(first).inDays > 366) {
+          showFtToast(context, '一次最多看 366 天，请缩短日期范围。');
+          return;
+        }
+        onChanged(isoBusinessDate(first), isoBusinessDate(stop));
+      },
+    ),
   );
 }

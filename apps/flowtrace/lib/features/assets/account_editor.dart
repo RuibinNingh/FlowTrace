@@ -9,6 +9,7 @@ import '../../data/ledger/ledger_models.dart';
 import '../../domain/assets/asset_catalog.dart';
 import '../../domain/assets/asset_config.dart';
 import '../../domain/ledger/calendar_rules.dart';
+import '../../ui/ui.dart';
 import '../entry/entry_icons.dart';
 
 class AccountEditor extends StatefulWidget {
@@ -214,8 +215,8 @@ class _AccountEditorState extends State<AccountEditor> {
           _saving = false;
           _error =
               error is DomainError && error.code == 'assets.group_unconfirmed'
-              ? '分组尚未确认或正在删除，请联网刷新分组后重试。输入已保留。'
-              : '保存失败，请核对日期、额度、金额和账户状态。输入已保留。';
+              ? '这个分组还没确认或正在删除。联网刷新分组后再试，填好的内容都还在。'
+              : '账户没有保存。请检查日期、额度和金额，填好的内容都还在。';
         });
       }
     }
@@ -230,7 +231,7 @@ class _AccountEditorState extends State<AccountEditor> {
       builder: (context) => AnimatedBuilder(
         animation: widget.app,
         builder: (context, _) => !_current
-            ? const AlertDialog(content: Text('资料空间已切换，请关闭此窗口。'))
+            ? const AlertDialog(content: Text('已切换到其他账号，请关闭这个窗口。'))
             : StatefulBuilder(
                 builder: (context, update) => AlertDialog(
                   title: const Text('选择银行'),
@@ -251,8 +252,8 @@ class _AccountEditorState extends State<AccountEditor> {
                         Expanded(
                           child: ListView(
                             children: [
-                              ListTile(
-                                title: const Text('自定义银行'),
+                              FtPickItem(
+                                title: '自定义银行',
                                 onTap: () => Navigator.pop(context, ''),
                               ),
                               for (final bank in assetBanks.entries.where(
@@ -260,8 +261,9 @@ class _AccountEditorState extends State<AccountEditor> {
                                     .toLowerCase()
                                     .contains(query),
                               ))
-                                ListTile(
-                                  title: Text(bank.value),
+                                FtPickItem(
+                                  title: bank.value,
+                                  selected: bank.key == _bank,
                                   onTap: () => Navigator.pop(context, bank.key),
                                 ),
                             ],
@@ -271,9 +273,9 @@ class _AccountEditorState extends State<AccountEditor> {
                     ),
                   ),
                   actions: [
-                    TextButton(
+                    FtButton.text(
+                      '返回',
                       onPressed: () => Navigator.pop(context),
-                      child: const Text('返回'),
                     ),
                   ],
                 ),
@@ -310,7 +312,7 @@ class _AccountEditorState extends State<AccountEditor> {
       if (!_current) {
         return const Padding(
           padding: EdgeInsets.all(24),
-          child: Text('资料空间已切换，请关闭此页面。'),
+          child: Text('已切换到其他账号，请关闭这个页面。'),
         );
       }
       final providers = assetProviders.entries.where(
@@ -322,11 +324,13 @@ class _AccountEditorState extends State<AccountEditor> {
       if (_group != null && !groupChoices.containsKey(_group)) {
         groupChoices[_group!] = '原分组（请联网核对）';
       }
+      final t = context.ft;
+      final x = FlowSpace.page(context);
       return Padding(
         padding: EdgeInsets.fromLTRB(
-          24,
-          24,
-          24,
+          x,
+          FlowSpace.x2,
+          x,
           MediaQuery.viewInsetsOf(context).bottom + 24,
         ),
         child: SingleChildScrollView(
@@ -340,22 +344,20 @@ class _AccountEditorState extends State<AccountEditor> {
                 children: [
                   Text(
                     widget.entity == null ? '添加账户' : '编辑账户',
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: FlowText.title.copyWith(color: t.ink),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: FlowSpace.x5),
                   if (widget.app.preferences.value.hideAmounts)
                     Align(
                       alignment: Alignment.centerRight,
-                      child: TextButton.icon(
+                      child: FtButton.text(
+                        _revealAmounts ? '隐藏本次金额' : '显示本次金额',
                         key: const Key('account-reveal-amounts'),
+                        icon: _revealAmounts
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
                         onPressed: () =>
                             setState(() => _revealAmounts = !_revealAmounts),
-                        icon: Icon(
-                          _revealAmounts
-                              ? Icons.visibility
-                              : Icons.visibility_off,
-                        ),
-                        label: Text(_revealAmounts ? '隐藏本次编辑金额' : '显示本次编辑金额'),
                       ),
                     ),
                   _gap(
@@ -412,12 +414,10 @@ class _AccountEditorState extends State<AccountEditor> {
                     ),
                   if ({'bank', 'credit_card'}.contains(_kind))
                     _gap(
-                      ListTile(
+                      FtListItem(
                         key: const Key('account-bank'),
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('银行'),
-                        subtitle: Text(assetBanks[_bank] ?? '自定义银行'),
-                        trailing: const Icon(Icons.search),
+                        title: '银行',
+                        value: assetBanks[_bank] ?? '自定义银行',
                         onTap: _chooseBank,
                       ),
                     ),
@@ -500,11 +500,13 @@ class _AccountEditorState extends State<AccountEditor> {
                     ),
                   ),
                   _gap(
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('期初日期'),
-                      subtitle: Text(_openingDate ?? '原账户未记录日期，历史估值不可用'),
-                      trailing: const Icon(Icons.calendar_today_outlined),
+                    FtListItem(
+                      key: const Key('account-opening-date'),
+                      title: '期初日期',
+                      subtitle: _openingDate == null
+                          ? '没有记录日期，看不了这个账户的历史余额'
+                          : null,
+                      value: _openingDate,
                       onTap: widget.entity != null
                           ? null
                           : () async {
@@ -530,9 +532,7 @@ class _AccountEditorState extends State<AccountEditor> {
                     DropdownButtonFormField<String>(
                       initialValue: _group ?? '',
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: '分组（联网确认后可用）',
-                      ),
+                      decoration: const InputDecoration(labelText: '分组（联网后可选）'),
                       items: [
                         const DropdownMenuItem(value: '', child: Text('未分组')),
                         for (final entry in groupChoices.entries)
@@ -589,9 +589,9 @@ class _AccountEditorState extends State<AccountEditor> {
                     ),
                   ),
                   if (_kind == 'credit_card') ...[
-                    const Divider(),
-                    const Text('信用卡设置'),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: FlowSpace.x3),
+                    Text('信用卡', style: FlowText.section.copyWith(color: t.ink)),
+                    const SizedBox(height: FlowSpace.x3),
                     _gap(
                       TextFormField(
                         key: const Key('account-credit-limit'),
@@ -619,13 +619,13 @@ class _AccountEditorState extends State<AccountEditor> {
                       ),
                     ),
                     _gap(_integer(_statement, '每月出账日（选填）', 31)),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('出账日记入本期'),
-                      subtitle: const Text('关闭后，出账日记入下一期。短月日期按月末。'),
+                    FtSwitchItem(
+                      title: '出账日当天算本期',
+                      subtitle: '关闭后算下一期。小月没有这一天时按月末。',
                       value: _inclusive,
                       onChanged: (value) => setState(() => _inclusive = value),
                     ),
+                    const SizedBox(height: FlowSpace.x3),
                     _gap(
                       DropdownButtonFormField<String>(
                         initialValue: _dueMode,
@@ -656,7 +656,11 @@ class _AccountEditorState extends State<AccountEditor> {
                           optional: false,
                         ),
                       ),
-                    const Text('日期未配齐时只展示欠款与额度，不推算本期应还。'),
+                    Text(
+                      '出账日和还款日没填齐时，只显示欠款和额度，不推算本期应还。',
+                      style: FlowText.captionSmall.copyWith(color: t.ink2),
+                    ),
+                    const SizedBox(height: FlowSpace.x4),
                   ],
                   _gap(
                     TextFormField(
@@ -667,37 +671,43 @@ class _AccountEditorState extends State<AccountEditor> {
                       decoration: const InputDecoration(labelText: '备注'),
                     ),
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('计入净资产'),
-                    value: _include,
-                    onChanged: (value) => setState(() => _include = value),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('隐藏账户'),
-                    subtitle: const Text('仍按上面的净资产开关参与统计'),
-                    value: _hidden,
-                    onChanged: (value) => setState(() => _hidden = value),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('归档账户'),
-                    subtitle: const Text('停止新增资金引用，保留历史和余额'),
-                    value: _archived,
-                    onChanged: (value) => setState(() => _archived = value),
+                  FtGroup(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      FtSwitchItem(
+                        title: '计入净资产',
+                        value: _include,
+                        onChanged: (value) => setState(() => _include = value),
+                      ),
+                      FtSwitchItem(
+                        title: '隐藏账户',
+                        subtitle: '隐藏后是否计入净资产，仍看上面的开关',
+                        value: _hidden,
+                        onChanged: (value) => setState(() => _hidden = value),
+                      ),
+                      FtSwitchItem(
+                        title: '归档账户',
+                        subtitle: '记账时不再出现，历史和余额都保留',
+                        value: _archived,
+                        onChanged: (value) => setState(() => _archived = value),
+                      ),
+                    ],
                   ),
                   if (_error != null)
-                    Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                    Padding(
+                      padding: const EdgeInsets.only(top: FlowSpace.x3),
+                      child: Text(
+                        _error!,
+                        style: FlowText.caption.copyWith(color: t.danger),
                       ),
                     ),
-                  FilledButton(
+                  const SizedBox(height: FlowSpace.x4),
+                  FtButton(
+                    '保存账户',
                     key: const Key('save-account'),
-                    onPressed: _saving ? null : _save,
-                    child: Text(_saving ? '正在保存…' : '保存到本机并待同步'),
+                    expand: true,
+                    busy: _saving,
+                    onPressed: _save,
                   ),
                 ],
               ),
