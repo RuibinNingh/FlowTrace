@@ -7,9 +7,14 @@ import '../../ui/ui.dart';
 /// Used in settings and before login. Editing a URL never changes the active
 /// server until the user saves it.
 class ServerPicker extends StatefulWidget {
-  const ServerPicker({super.key, required this.controller});
+  const ServerPicker({
+    super.key,
+    required this.controller,
+    this.inSettings = false,
+  });
 
   final AppController controller;
+  final bool inSettings;
 
   @override
   State<ServerPicker> createState() => _ServerPickerState();
@@ -37,6 +42,21 @@ class _ServerPickerState extends State<ServerPicker> {
     app.addListener(_sync);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Settings has one unsaved input. An uncommitted server address must
+    // veto an update, including one requested from a different browser tab.
+    if (widget.inSettings) {
+      app.registerUpdateParticipant(
+        this,
+        route: ModalRoute.of(context),
+        prepare: () async =>
+            !_saving && (!_custom || _address.text.trim() == active),
+      );
+    }
+  }
+
   void _sync() {
     if (active != _lastActive) {
       _lastActive = active;
@@ -49,6 +69,7 @@ class _ServerPickerState extends State<ServerPicker> {
 
   @override
   void dispose() {
+    if (widget.inSettings) app.unregisterUpdateParticipant(this);
     app.removeListener(_sync);
     _address.dispose();
     super.dispose();

@@ -10,7 +10,10 @@ import '../features/data_tools/app_data_tools_page.dart';
 import '../features/identity/account_page.dart';
 import '../features/diagnostics/client_diagnostics_page.dart';
 import '../features/sync/sync_page.dart';
+import '../features/updates/update_prompt.dart';
+import '../platform/updates/client_updates.dart';
 import '../platform/web/update_bridge.dart';
+import '../ui/ui.dart';
 import '../ui/gallery/ui_gallery_page.dart';
 import '../data/preferences/preferences_scope.dart';
 import '../features/protection/protection_gate.dart';
@@ -18,8 +21,9 @@ import 'app_controller.dart';
 import 'app_theme.dart';
 
 class FlowTraceApp extends StatefulWidget {
-  const FlowTraceApp({required this.controller, super.key});
+  const FlowTraceApp({required this.controller, this.updates, super.key});
   final AppController controller;
+  final ClientUpdates? updates;
 
   @override
   State<FlowTraceApp> createState() => _FlowTraceAppState();
@@ -29,7 +33,17 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
   SemanticsHandle? _webSemantics;
   void Function()? _removeUpdateBridge;
   final _navigation = _UpdateNavigation();
+  UpdatePrompts? _prompts;
   AppController get controller => widget.controller;
+
+  Future<bool> _prepare() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final revision = _navigation.revision;
+    return controller.prepareForUpdate(
+      _navigation.routes,
+      navigationCurrent: () => mounted && _navigation.revision == revision,
+    );
+  }
 
   @override
   void initState() {
@@ -40,21 +54,32 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
     if (kIsWeb) {
       _webSemantics = WidgetsBinding.instance.ensureSemantics();
       _removeUpdateBridge = registerShellUpdateBarrier(
-        prepare: () {
-          FocusManager.instance.primaryFocus?.unfocus();
-          final revision = _navigation.revision;
-          return controller.prepareForUpdate(
-            _navigation.routes,
-            navigationCurrent: () => _navigation.revision == revision,
-          );
-        },
+        prepare: _prepare,
         resume: () => controller.resumeAfterUpdate(),
       );
+    } else if (widget.updates != null) {
+      _prompts = UpdatePrompts(
+        client: widget.updates!,
+        app: controller,
+        prepare: _prepare,
+        context: (manual) {
+          final routes = _navigation.routes;
+          if (routes.isEmpty ||
+              (manual
+                  ? routes.last.settings.name != '/settings'
+                  : routes.length != 1)) {
+            return null;
+          }
+          return _navigation.navigator?.overlay?.context;
+        },
+      );
+      _navigation.onChanged = _prompts!.schedule;
     }
   }
 
   @override
   void dispose() {
+    _prompts?.dispose();
     _removeUpdateBridge?.call();
     controller.resumeAfterUpdate();
     _webSemantics?.dispose();
@@ -88,12 +113,14 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
                 ),
               ),
               if (controller.preparingUpdate) ...[
-                const ModalBarrier(dismissible: false, color: Colors.black54),
-                const Center(
-                  child: Card(
+                ModalBarrier(dismissible: false, color: context.ft.scrim),
+                Center(
+                  child: Material(
+                    color: context.ft.surface,
+                    borderRadius: BorderRadius.circular(FlowRadius.dialog),
                     child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text('正在保存草稿并准备更新…'),
+                      padding: const EdgeInsets.all(FlowSpace.x6),
+                      child: Text('正在保存草稿并准备更新…', style: FlowText.body),
                     ),
                   ),
                 ),
@@ -161,6 +188,7 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
           '/ui-gallery': (_) => const UiGalleryPage(),
           '/settings': (_) => SettingsPage(
             controller: controller,
+            updates: _prompts,
             preferences: controller.preferences,
             protection: controller.protection,
           ),
@@ -179,28 +207,33 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
 
 final class _UpdateNavigation extends NavigatorObserver {
   final routes = <Route<dynamic>>[];
+  VoidCallback? onChanged;
   int revision = 0;
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     ++revision;
     routes.add(route);
+    onChanged?.call();
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     ++revision;
     routes.remove(route);
+    onChanged?.call();
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     ++revision;
     routes.remove(route);
+    onChanged?.call();
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
     ++revision;
+    onChanged?.call();
     final index = oldRoute == null ? -1 : routes.indexOf(oldRoute);
     if (index >= 0) {
       if (newRoute == null) {

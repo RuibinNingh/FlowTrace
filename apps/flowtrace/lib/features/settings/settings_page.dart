@@ -7,6 +7,8 @@ import '../../core/money/money.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../data/preferences/preferences_controller.dart';
 import '../../ui/ui.dart';
+import '../../platform/web/update_bridge.dart';
+import '../updates/update_prompt.dart';
 import '../protection/protection_controller.dart';
 import '../protection/protection_settings_page.dart';
 import '../shared/money_format.dart';
@@ -17,16 +19,41 @@ class SettingsPage extends StatefulWidget {
     required this.controller,
     this.preferences,
     this.protection,
+    this.updates,
     super.key,
   });
   final AppController controller;
   final PreferencesController? preferences;
   final ProtectionController? protection;
+  final UpdatePrompts? updates;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  bool _checking = false;
+  late final Future<String?> _version = kIsWeb
+      ? shellVersion()
+      : widget.updates?.client.current().then((value) => value.toString()) ??
+            Future<String?>.value();
+
+  Future<void> _checkForUpdates() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      if (kIsWeb) {
+        final message = await checkShellUpdate();
+        if (mounted && message != null) showFtToast(context, message);
+      } else {
+        await widget.updates?.check(manual: true);
+      }
+    } catch (_) {
+      if (mounted) showFtToast(context, '暂时无法检查更新，请检查网络后重试。');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([
@@ -106,7 +133,23 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
         const FtSectionHeader('服务器'),
-        ServerPicker(controller: widget.controller),
+        ServerPicker(controller: widget.controller, inSettings: true),
+        if (kIsWeb || widget.updates != null) ...[
+          const FtSectionHeader('关于流迹'),
+          FtGroup(
+            children: [
+              FutureBuilder<String?>(
+                future: _version,
+                builder: (context, version) => FtListItem(
+                  key: const Key('check-updates'),
+                  title: _checking ? '正在检查更新…' : '检查更新',
+                  subtitle: version.hasData ? '当前版本 ${version.data}' : null,
+                  onTap: _checking ? null : _checkForUpdates,
+                ),
+              ),
+            ],
+          ),
+        ],
         Padding(
           padding: const EdgeInsets.only(top: FlowSpace.x12),
           child: Text(

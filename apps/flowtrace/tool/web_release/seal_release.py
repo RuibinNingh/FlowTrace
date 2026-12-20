@@ -55,7 +55,15 @@ def seal(build: Path, source: Path) -> dict:
         raise ValueError("Flutter loader must not register its default service worker")
     seed = json.dumps({name: digest(data) for name, data in resources.items()}, sort_keys=True)
     release_id = digest((str(SCHEMA) + seed + shell + worker).encode())
-    resources["flowtrace_shell.js"] = shell.replace("__FLOWTRACE_RELEASE__", release_id).encode()
+    version = json.loads(resources.get("version.json", b"{}"))
+    display = f"{version.get('version')}+{version.get('build_number')}"
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+", display):
+        display = ""
+    resources["flowtrace_shell.js"] = (
+        shell.replace("__FLOWTRACE_RELEASE__", release_id)
+        .replace("__FLOWTRACE_VERSION__", display)
+        .encode()
+    )
     manifest = {"schema": SCHEMA, "release_id": release_id, "resources": {
         name: {"sha256": digest(data), "bytes": len(data)} for name, data in resources.items()
     }}

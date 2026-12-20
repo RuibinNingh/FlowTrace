@@ -41,6 +41,8 @@ bool FlutterWindow::OnCreate() {
           return;
         }
         result->Success(flutter::EncodableValue(flutter::EncodableMap{
+            {flutter::EncodableValue("version"),
+             flutter::EncodableValue(FLUTTER_VERSION)},
             {flutter::EncodableValue("path"),
              flutter::EncodableValue(Utf8FromUtf16(data_directory_.c_str()))},
             {flutter::EncodableValue("leaseHeld"), flutter::EncodableValue(true)},

@@ -74,6 +74,15 @@ class SealReleaseTests(unittest.TestCase):
         manifest = module.seal(self.build, SOURCE)
         self.assertEqual(manifest["resources"]["extra.bin"]["bytes"], 256)
 
+    def test_shell_version_comes_from_this_sealed_build(self):
+        (self.build / "version.json").write_text(
+            json.dumps({"version": "1.2.3", "build_number": "42"}), encoding="utf-8"
+        )
+        module.seal(self.build, SOURCE)
+        shell = (self.build / "flowtrace_shell.js").read_text(encoding="utf-8")
+        self.assertIn("const version = '1.2.3+42';", shell)
+        self.assertNotIn("__FLOWTRACE_VERSION__", shell)
+
     def test_filename_with_url_fragment_rejected(self):
         (self.build / "ambiguous#name").write_text("fixture")
         with self.assertRaisesRegex(ValueError, "unambiguous"):

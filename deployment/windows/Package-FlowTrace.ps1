@@ -69,6 +69,12 @@ $null = New-Item -ItemType Directory -Path $bundle
 Get-ChildItem -LiteralPath $source | Where-Object { $_.Name -notin @('release-manifest.json', 'BUILD-PROFILE.txt') } | Copy-Item -Destination $bundle -Recurse
 foreach ($name in $runtimeFiles) { Copy-Item -LiteralPath (Join-Path $runtime $name) -Destination (Join-Path $bundle $name) -Force }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Microsoft-VC-Runtime-NOTICE.txt') -Destination $bundle
+if ($BuildProfile -eq 'production' -and -not $Qa) {
+  $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+  $helper = Join-Path $bundle 'FlowTrace.Update.exe'
+  & $compiler /nologo /target:winexe /platform:x64 /optimize+ /warnaserror+ "/out:$helper" /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'FlowTrace.Update.cs')
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw 'Cannot build the Windows update helper.' }
+}
 $profileRequirement = if ($BuildProfile -eq 'local-test') {
   'Compile the executable with --dart-define=FLOWTRACE_LOCAL_TEST=true. This explicit Windows test profile allows local/LAN HTTP test servers. Public server addresses still require HTTPS.'
 } else {

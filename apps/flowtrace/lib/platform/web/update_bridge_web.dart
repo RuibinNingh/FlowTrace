@@ -5,6 +5,25 @@ external JSObject? get _flowTraceShell;
 
 extension type _Shell._(JSObject _) implements JSObject {
   external JSFunction registerUpdateBarrier(_Barrier barrier);
+  external JSString? get clientVersion;
+  external JSPromise<JSString> checkFromSettings();
+}
+
+Future<String?> shellVersion() async {
+  final shell = _flowTraceShell;
+  return shell == null ? null : _Shell._(shell).clientVersion?.toDart;
+}
+
+Future<String?> checkShellUpdate() async {
+  final shell = _flowTraceShell;
+  if (shell == null) return '请联网后重新打开流迹。';
+  final result = await _Shell._(shell).checkFromSettings().toDart;
+  return switch (result.toDart) {
+    'ready' => null,
+    'downloading' => '正在下载新版，准备好后会提醒你。',
+    'current' => '已是最新版本',
+    _ => '暂时无法检查更新，请联网后再试。',
+  };
 }
 
 extension type _Barrier._(JSObject _) implements JSObject {

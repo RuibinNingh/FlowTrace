@@ -1,6 +1,8 @@
 'use strict';
 (() => {
   const releaseId = '__FLOWTRACE_RELEASE__';
+  const version = '__FLOWTRACE_VERSION__';
+  const clientVersion = /^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$/.test(version) ? version : null;
   const sealed = /^[0-9a-f]{64}$/.test(releaseId);
   const base = new URL('.', document.baseURI);
   let registration;
@@ -28,6 +30,7 @@
   panel.append(label, button, dismiss);
   document.body.append(panel);
   function show(text, action, callback) {
+    dismiss.textContent = '收起提示';
     panel.hidden = false;
     label.textContent = text;
     button.hidden = !action;
@@ -52,16 +55,35 @@
   async function activateUpdate() {
     if (!registration?.waiting) return {ok: false, reason: 'no_waiting_release'};
     show('正在保存各个窗口中的更改…');
-    const result = await request(registration.waiting, 'FLOWTRACE_ACTIVATE', 25000);
-    if (!result.ok) show('其他窗口尚未准备好更新。请保存更改后重试，或关闭所有流迹窗口。', '重试', () => { void activateUpdate(); });
+    const result = await request(registration.waiting, 'FLOWTRACE_ACTIVATE', 25000)
+      .catch(() => ({ok: false, reason: 'timeout'}));
+    if (!result.ok) show('请先保存各窗口的改动，等同步完成后再试。', '重试', () => { void activateUpdate(); });
     return result;
   }
   function updateAvailable() {
-    show('新版已完整准备，保存当前工作后即可更新。', '更新', () => { void activateUpdate(); });
+    show('流迹有新版本。更新会保存草稿并刷新所有流迹窗口。', '更新', () => { void activateUpdate(); });
+    dismiss.textContent = '稍后再说';
     window.dispatchEvent(new CustomEvent('flowtrace-update-ready'));
   }
+  let lastCheck = Date.now();
+  async function checkFromSettings() {
+    if (!registration || !offlinePrepared) return 'unavailable';
+    lastCheck = Date.now();
+    if (!registration.waiting) await registration.update();
+    if (registration.waiting) { updateAvailable(); return 'ready'; }
+    return registration.installing ? 'downloading' : 'current';
+  }
+  function checkWhenVisible() {
+    if (!document.hidden && offlinePrepared && registration && !registration.waiting &&
+        !registration.installing && Date.now() - lastCheck >= 3600000) {
+      lastCheck = Date.now();
+      void registration.update().catch(() => { /* Offline use continues. */ });
+    }
+  }
+  document.addEventListener('visibilitychange', checkWhenVisible);
+  window.setInterval(checkWhenVisible, 4 * 3600000);
   window.FlowTraceShell = Object.freeze({
-    releaseId, ready, status, activateUpdate,
+    releaseId, clientVersion, ready, status, activateUpdate, checkFromSettings,
     checkForUpdate: async () => { await registration?.update(); return Boolean(registration?.waiting); },
     registerUpdateBarrier(value) {
       if (!value || typeof value.prepare !== 'function' || typeof value.resume !== 'function') throw new TypeError('An update barrier requires prepare and resume');

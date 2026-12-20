@@ -42,6 +42,14 @@ function worker(stored = new Map()) {
   };
 }
 
+test('native downloads and health navigation stay outside the offline app', () => {
+  const current = worker();
+  for (const name of ['downloads/latest.json', 'downloads/1-2/app.apk', 'health/ready', 'admin/login', 'api/v1']) {
+    assert.equal(current.run(`keyFor({url: 'https://fixture.invalid/${name}', mode: 'navigate'})`), null);
+  }
+  assert.equal(current.run("keyFor({url: 'https://fixture.invalid/', mode: 'navigate'})"), 'index.html');
+});
+
 test('peer cancellation during final client scan cannot activate an abandoned round', async () => {
   const current = worker();
   const finishing = current.run('finishActivation()');

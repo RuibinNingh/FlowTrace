@@ -137,7 +137,7 @@ function keyFor(request) {
   let key;
   try { key = decodeURIComponent(url.pathname.substring(new URL(BASE).pathname.length)); }
   catch (_) { return null; }
-  if (/^(api|admin|auth)(\/|$)/.test(key)) return null;
+  if (/^(api|admin|auth|downloads|health)(\/|$)/.test(key)) return null;
   if (request.mode === 'navigate') return 'index.html';
   return Object.hasOwn(RELEASE.resources, key) ? key : null;
 }
@@ -158,7 +158,7 @@ self.addEventListener('fetch', (event) => {
 
 async function appClients() {
   return (await self.clients.matchAll({type: 'window', includeUncontrolled: true}))
-    .filter((client) => client.url.startsWith(BASE) && !/\/(api|admin|auth)(\/|$)/.test(new URL(client.url).pathname));
+    .filter((client) => client.url.startsWith(BASE) && !/\/(api|admin|auth|downloads|health)(\/|$)/.test(new URL(client.url).pathname));
 }
 function workerRequest(worker, message, timeout = 5000) {
   return new Promise((resolve, reject) => {
