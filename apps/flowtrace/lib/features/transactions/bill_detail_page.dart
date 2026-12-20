@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../core/money/money.dart';
 import '../../data/preferences/app_preferences.dart';
-import '../entry/entry_icons.dart';
 import '../../data/attachments/attachment_transfer.dart';
 import '../../data/ledger/ledger_batch.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../domain/ledger/calendar_rules.dart';
+import '../../ui/ui.dart';
 import '../attachments/attachment_panel.dart';
 import '../entry/entry_page.dart';
+import '../shared/money_format.dart';
 import 'bill_batch_page.dart';
 
 class BillDetailPage extends StatefulWidget {
@@ -37,6 +40,26 @@ class _BillDetailPageState extends State<BillDetailPage> {
       widget.app.space?.id == widget.space.id &&
       !widget.app.switchingSpace;
 
+  static const _typeLabels = {
+    'income': '收入',
+    'expense': '支出',
+    'transfer': '转账',
+    'credit_repayment': '信用卡还款',
+    'loan_borrow': '借入',
+    'loan_lend': '借出',
+    'loan_collect': '收回借款',
+    'loan_repay': '归还借款',
+    'balance_adjustment': '余额调整',
+  };
+  static const _sourceLabels = {
+    'manual': '手动记账',
+    'import': '导入',
+    'recurring': '周期记账',
+    'installment': '分期',
+    'auto': '自动记账',
+  };
+  static const _weekdays = ['一', '二', '三', '四', '五', '六', '日'];
+
   Future<void> _action(BillBatchAction action) async {
     if (_busy || !_current) return;
     setState(() => _busy = true);
@@ -49,293 +72,468 @@ class _BillDetailPageState extends State<BillDetailPage> {
       );
       if (!mounted || !_current) return;
       if (!preview.canConfirm) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('当前权限、引用或账单状态不允许此操作，原记录保留。')),
-        );
+        showFtToast(context, '这笔账单现在不能这样操作，原记录没有变化。');
         return;
       }
       final copied = action == BillBatchAction.copy;
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (c) => AnimatedBuilder(
-          animation: widget.app,
-          builder: (context, _) => AlertDialog(
-            title: Text(copied ? '复制这笔账单？' : '删除这笔账单？'),
-            content: Text(
-              !_current
-                  ? '资料空间已变化，请关闭。'
-                  : copied
-                  ? '在原账本按原金额、时间和可用关联新增一笔，会影响余额。'
-                  : '本机标记删除，联网同步后其他设备同步删除。',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: !_current ? null : () => Navigator.pop(c, true),
-                child: Text(copied ? '确认复制' : '确认删除'),
-              ),
-            ],
-          ),
-        ),
+      final yes = await showFtConfirm(
+        context,
+        title: copied ? '复制这笔账单？' : '删除这笔账单？',
+        message: copied
+            ? '会在同一账本按原金额和日期新增一笔，账户余额会随之变化。'
+            : '删除后，你的其他设备同步时也会删除这笔。',
+        confirm: copied ? '复制账单' : '删除账单',
+        danger: !copied,
       );
-      if (yes != true || !_current) return;
+      if (!yes || !_current) return;
       await service.confirm(widget.space, preview);
       if (mounted && _current) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(copied ? '已在本机复制，待同步。' : '已在本机标记删除，待同步。')),
-        );
+        showFtToast(context, copied ? '已复制一笔账单' : '已删除一笔账单');
         if (!copied) Navigator.pop(context);
       }
     } catch (_) {
       if (mounted && _current) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('记录或权限已变化，请重新核对后操作；未写入半批结果。')),
-        );
+        showFtToast(context, '这笔账单刚刚有变化，请重新打开后再试；没有做任何修改。');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  String _date(Map<String, Object?> payload, String? bookTimezone) {
+    final iso = payload['business_date'] as String?;
+    var text = iso ?? '—';
+    try {
+      final day = businessDate(iso);
+      text =
+          '${day.year}年${day.month}月${day.day}日 周${_weekdays[day.weekday - 1]}';
+    } on DomainError {
+      // 保留原始文字。
+    }
+    final zone = payload['business_timezone'] as String?;
+    final occurred = payload['occurred_at'] as String?;
+    if (occurred != null && zone != null) {
+      try {
+        final wall = tz.TZDateTime.from(
+          DateTime.parse(occurred),
+          tz.getLocation(zone),
+        );
+        text +=
+            ' ${wall.hour.toString().padLeft(2, '0')}:${wall.minute.toString().padLeft(2, '0')}';
+      } catch (_) {
+        // 时区数据不可用时只显示日期。
+      }
+    }
+    if (zone != null && bookTimezone != null && zone != bookTimezone) {
+      text += '（$zone）';
+    }
+    return text;
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('账单详情')),
-      body: !_current
-          ? const Center(child: Text('资料空间已切换。'))
-          : StreamBuilder<LedgerView>(
-              stream: _stream,
+    builder: (context, _) {
+      if (!_current) {
+        return const FtPage(
+          title: '账单详情',
+          children: [FtEmpty(title: '已切换到其他账号的数据', message: '请返回后重新打开这笔账单。')],
+        );
+      }
+      return StreamBuilder<LedgerView>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const FtPage(
+              title: '账单详情',
+              children: [FtEmpty(title: '这笔账单没能打开', message: '请返回后再试一次。')],
+            );
+          }
+          final view = snapshot.data;
+          if (view == null) {
+            return const FtPage(title: '账单详情', children: []);
+          }
+          final bill = view.find('bill', widget.entityId);
+          if (bill == null || bill.deleted) {
+            return const FtPage(
+              title: '账单详情',
+              children: [
+                FtEmpty(title: '这笔账单已删除', message: '也可能是你暂时没有查看它的权限。'),
+              ],
+            );
+          }
+          return _detail(context, view, bill);
+        },
+      );
+    },
+  );
+
+  Widget _detail(BuildContext context, LedgerView view, LedgerEntity bill) {
+    final t = context.ft;
+    final payload = bill.payload;
+    final type = payload['bill_type'] as String?;
+    final money = Money.fromJson(payload['money']);
+    final category = payload['category_id'] == null
+        ? null
+        : view.find('category', payload['category_id'] as String);
+    final preferences = widget.app.preferences.value;
+    final presentation = BillPresentation.create(
+      preferences: preferences,
+      category: category?.name ?? _typeLabels[type] ?? '账单',
+      note: payload['note'] as String? ?? '',
+      parentCategory: category?.payload['parent_id'] is String
+          ? view
+                .find('category', category!.payload['parent_id'] as String)
+                ?.name
+          : null,
+    );
+    final book = view.find('book', bill.scopeId);
+    final ids = (payload['attachment_ids'] as List).cast<String>();
+    final tagIds = (payload['tag_ids'] as List).cast<String>();
+    final flags = payload['flags'] as Map;
+    final basic = _typeLabels.containsKey(type);
+    final tone = MoneyFormat.tone(type);
+    final note = (payload['note'] as String? ?? '').trim();
+    String account(Object? id) =>
+        id is String ? view.find('account', id)?.name ?? '你无法查看的账户' : '未关联账户';
+    final target = payload['target_money'] == null
+        ? null
+        : Money.fromJson(payload['target_money']);
+    final fee = payload['fee'] is Map ? payload['fee'] as Map : null;
+    final fx = payload['transfer_fx'] is Map
+        ? payload['transfer_fx'] as Map
+        : null;
+    final excluded = [
+      if (flags['exclude_from_statistics'] == true) '收支统计',
+      if (flags['exclude_from_budget'] == true) '预算',
+    ];
+    final twoAccounts =
+        payload['from_account_id'] != null || payload['to_account_id'] != null;
+    final rows = <(String, String)>[
+      ('日期', _date(payload, book?.payload['timezone'] as String?)),
+      if (category == null && basic && type != 'expense' && type != 'income')
+        ('类型', _typeLabels[type]!),
+      if (preferences.preferNote && note.isNotEmpty && category != null)
+        ('分类', presentation.subtitle ?? category.name),
+      if (twoAccounts) ...[
+        ('转出账户', account(payload['from_account_id'])),
+        ('转入账户', account(payload['to_account_id'])),
+      ] else
+        ('账户', account(payload['account_id'])),
+      if (target != null)
+        ('到账', '${target.currency} ${preferences.formatMoney(target)}'),
+      if (target != null && fx != null)
+        (
+          '转账汇率',
+          '${preferences.hideAmounts ? '••••' : fx['rate']} · ${fx['rate_date']} · ${fx['rate_source']}',
+        )
+      else if (target != null && target.currency != money.currency)
+        ('转账汇率', '原记录没有保存汇率，两边金额按原样保留'),
+      if (fee != null && fee['money'] != null)
+        (
+          '手续费',
+          '${Money.fromJson(fee['money']).currency} ${preferences.formatMoney(Money.fromJson(fee['money']))}',
+        ),
+      if (payload['discount_minor'] != null)
+        (
+          '优惠',
+          preferences.formatMoney(
+            Money(
+              money.currency,
+              money.currencyScale,
+              parseMinor(payload['discount_minor']),
+            ),
+          ),
+        ),
+      ('备注', note.isEmpty ? '—' : note),
+      ('统计', excluded.isEmpty ? '计入收支和预算' : '不计入${excluded.join('和')}'),
+      ('来源', _sourceLabels[payload['source']] ?? '其他'),
+    ];
+    final editable = bill.canEdit && bill.editablePayload != null;
+    final x = FlowSpace.page(context);
+    return FtPage(
+      title: '账单详情',
+      bottom: editable || bill.editMode == 'metadata'
+          ? SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(x, FlowSpace.x3, x, FlowSpace.x4),
+                child: Row(
+                  children: [
+                    if (editable && basic)
+                      Expanded(
+                        child: FtButton.quiet(
+                          '编辑',
+                          key: const Key('bill-detail-edit'),
+                          icon: Icons.edit_outlined,
+                          expand: true,
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<bool>(
+                                    builder: (_) => EntryPage(
+                                      app: widget.app,
+                                      space: widget.space,
+                                      bookId: bill.scopeId,
+                                      existing: bill,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    if (bill.editMode == 'metadata')
+                      Expanded(
+                        child: FtButton.quiet(
+                          '修改备注和分类',
+                          key: const Key('bill-detail-metadata'),
+                          expand: true,
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<bool>(
+                                    builder: (_) => BillBatchPage(
+                                      app: widget.app,
+                                      space: widget.space,
+                                      ids: {bill.id},
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    if (editable) ...[
+                      const SizedBox(width: FlowSpace.x2),
+                      FtButton.text(
+                        '复制',
+                        key: const Key('bill-detail-copy'),
+                        icon: Icons.copy_outlined,
+                        onPressed: _busy
+                            ? null
+                            : () => _action(BillBatchAction.copy),
+                      ),
+                      FtButton.danger(
+                        '删除',
+                        key: const Key('bill-detail-delete'),
+                        icon: Icons.delete_outline_rounded,
+                        onPressed: _busy
+                            ? null
+                            : () => _action(BillBatchAction.delete),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            )
+          : null,
+      children: [
+        FtHeroBlock(
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (preferences.showCategoryIcons) ...[
+                  category != null
+                      ? FtGlyph.of(
+                          category.name,
+                          glyph: category.payload['glyph'] as String?,
+                          size: FtGlyphSize.large,
+                          tone: type == 'income'
+                              ? FtGlyphTone.income
+                              : FtGlyphTone.neutral,
+                        )
+                      : FtGlyph(
+                          '',
+                          icon: type == 'balance_adjustment'
+                              ? Icons.balance_rounded
+                              : Icons.swap_horiz_rounded,
+                          size: FtGlyphSize.large,
+                        ),
+                  const SizedBox(width: FlowSpace.x4),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        presentation.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: FlowText.caption.copyWith(color: t.ink2),
+                      ),
+                      const SizedBox(height: FlowSpace.x1),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              money.currency,
+                              style: FlowText.section.copyWith(color: t.ink2),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              MoneyFormat.signed(preferences, money, type),
+                              key: const Key('bill-detail-amount'),
+                              maxLines: 1,
+                              style:
+                                  (FlowLayout.isWide(context)
+                                          ? FlowText.heroWide
+                                          : FlowText.hero)
+                                      .copyWith(
+                                        color:
+                                            MoneyFormat.colorOverride(
+                                              context,
+                                              preferences,
+                                              tone,
+                                            ) ??
+                                            tone.color(t),
+                                        fontFeatures: FlowText.tabular,
+                                      ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (bill.conflicted || bill.pending) ...[
+              const SizedBox(height: FlowSpace.x3),
+              Row(
+                children: [
+                  FtTag(
+                    bill.conflicted ? '有冲突' : '等待同步',
+                    tone: bill.conflicted
+                        ? FtTagTone.danger
+                        : FtTagTone.neutral,
+                  ),
+                  if (bill.conflicted) ...[
+                    const SizedBox(width: FlowSpace.x2),
+                    Expanded(
+                      child: Text(
+                        '这笔在另一台设备上也改过，请到“同步与备份”里选一个版本。',
+                        style: FlowText.captionSmall.copyWith(color: t.ink2),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ],
+        ),
+        FtGroup(
+          children: [
+            for (final (label, value) in rows) _DetailRow(label, value),
+            if (tagIds.isNotEmpty)
+              _DetailRow.custom(
+                '标签',
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final id in tagIds)
+                      FtTag(view.find('tag', id)?.name ?? '原有标签'),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        if (bill.editMode == 'metadata')
+          Padding(
+            padding: ftPagePadding(context, top: FlowSpace.x3),
+            child: Text(
+              '这笔账单关联了你无法查看的账户，只能修改备注、分类、标签和统计标记。',
+              style: FlowText.caption.copyWith(color: t.ink2),
+            ),
+          ),
+        if (ids.isNotEmpty && view.epoch != null) ...[
+          const FtSectionHeader('图片'),
+          Padding(
+            padding: ftPagePadding(context),
+            child: FutureBuilder(
+              future: widget.app.attachments(),
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return const Center(child: Text('账单读取失败，请重试。'));
+                  return Text(
+                    '图片暂时无法显示，已添加的图片不会丢失。',
+                    style: FlowText.caption.copyWith(color: t.ink2),
+                  );
                 }
-                final view = snapshot.data;
-                if (view == null) {
-                  return const Center(child: CircularProgressIndicator());
+                final transfer = snapshot.data;
+                if (transfer == null) {
+                  return LinearProgressIndicator(
+                    minHeight: 3,
+                    color: t.accent,
+                    backgroundColor: t.accentWash(),
+                  );
                 }
-                final bill = view.find('bill', widget.entityId);
-                if (bill == null || bill.deleted) {
-                  return const Center(child: Text('此账单已删除或当前无权访问。'));
-                }
-                final payload = bill.payload,
-                    money = Money.fromJson(bill.payload['money']);
-                final category = payload['category_id'] == null
-                    ? null
-                    : view.find('category', payload['category_id'] as String);
-                final preferences = widget.app.preferences.value;
-                final presentation = BillPresentation.create(
-                  preferences: preferences,
-                  category: category?.name ?? '${payload['bill_type']}',
-                  note: payload['note'] as String? ?? '',
-                  parentCategory: category?.payload['parent_id'] is String
-                      ? view
-                            .find(
-                              'category',
-                              category!.payload['parent_id'] as String,
-                            )
-                            ?.name
-                      : null,
-                );
-                final ids = (payload['attachment_ids'] as List).cast<String>();
-                final flags = payload['flags'] as Map;
-                final basic = {
-                  'income',
-                  'expense',
-                  'transfer',
-                  'credit_repayment',
-                  'loan_borrow',
-                  'loan_lend',
-                  'loan_collect',
-                  'loan_repay',
-                  'balance_adjustment',
-                }.contains(payload['bill_type']);
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 760),
-                    child: ListView(
-                      padding: const EdgeInsets.all(24),
-                      children: [
-                        Text(
-                          '${money.currency} ${preferences.formatMoney(money)}',
-                          key: const Key('bill-detail-amount'),
-                          style: Theme.of(context).textTheme.headlineLarge
-                              ?.copyWith(
-                                color: payload['bill_type'] == 'expense'
-                                    ? preferences.expenseColor
-                                    : payload['bill_type'] == 'income'
-                                    ? preferences.incomeColor
-                                    : null,
-                              ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            if (preferences.showCategoryIcons) ...[
-                              Icon(EntryIcons.of(category?.payload['icon'])),
-                              const SizedBox(width: 12),
-                            ],
-                            Expanded(
-                              child: Text(
-                                presentation.title,
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (presentation.subtitle != null)
-                          Text(presentation.subtitle!),
-                        const SizedBox(height: 12),
-                        Text(
-                          '${payload['business_date']} · ${payload['business_timezone']}',
-                        ),
-                        if (payload['occurred_at'] != null)
-                          Text('记录时间 ${payload['occurred_at']}'),
-                        if (payload['target_money'] != null) ...[
-                          Text(
-                            '到账 ${Money.fromJson(payload['target_money']).currency} '
-                            '${preferences.formatMoney(Money.fromJson(payload['target_money']))}',
-                          ),
-                          if (payload['transfer_fx'] is Map)
-                            Text(
-                              '本次转账汇率 ${preferences.hideAmounts ? '••••' : (payload['transfer_fx'] as Map)['rate']} · '
-                              '${(payload['transfer_fx'] as Map)['rate_date']} · '
-                              '${(payload['transfer_fx'] as Map)['rate_source']}',
-                            )
-                          else if (Money.fromJson(
-                                payload['target_money'],
-                              ).currency !=
-                              money.currency)
-                            const Text('原记录未保存转账汇率来源，两笔原币金额保留。'),
-                        ],
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final id
-                                in (payload['tag_ids'] as List).cast<String>())
-                              Chip(
-                                label: Text(
-                                  view.find('tag', id)?.name ?? '标签资料待同步',
-                                ),
-                              ),
-                          ],
-                        ),
-                        Text(
-                          '收支统计：${flags['exclude_from_statistics'] == true ? '不计入' : '计入'} · 预算：${flags['exclude_from_budget'] == true ? '不计入' : '计入'}',
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          bill.conflicted
-                              ? '存在冲突，请到同步页面处理。'
-                              : bill.pending
-                              ? '已存本机，待同步。'
-                              : '已确认修订 ${bill.revision}',
-                        ),
-                        if (ids.isNotEmpty && view.epoch != null)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 20),
-                            child: FutureBuilder(
-                              future: widget.app.attachments(),
-                              builder: (context, snapshot) {
-                                if (snapshot.hasError) {
-                                  return const Text('图片存储未就绪，附件引用保留。');
-                                }
-                                final transfer = snapshot.data;
-                                if (transfer == null) {
-                                  return const LinearProgressIndicator();
-                                }
-                                return AttachmentPanel(
-                                  repository: transfer.repository,
-                                  space: widget.space,
-                                  epoch: view.epoch!,
-                                  scopeId: bill.scopeId,
-                                  attachmentIds: ids,
-                                  onChanged: (_) async {},
-                                  isCurrent: () => _current,
-                                  contextChanges: widget.app,
-                                  readOnly: true,
-                                  transfer: transfer,
-                                  lease: widget.app.identity == null
-                                      ? null
-                                      : () => AttachmentLease.capture(
-                                          widget.app.identity!,
-                                        ),
-                                );
-                              },
-                            ),
-                          ),
-                        const SizedBox(height: 24),
-                        if (bill.canEdit &&
-                            bill.editablePayload != null &&
-                            basic)
-                          FilledButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute<bool>(
-                                      builder: (_) => EntryPage(
-                                        app: widget.app,
-                                        space: widget.space,
-                                        bookId: bill.scopeId,
-                                        existing: bill,
-                                      ),
-                                    ),
-                                  ),
-                            icon: const Icon(Icons.edit_outlined),
-                            label: const Text('编辑账单'),
-                          ),
-                        if (bill.canEdit && bill.editablePayload != null) ...[
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => _action(BillBatchAction.copy),
-                            icon: const Icon(Icons.copy_outlined),
-                            label: const Text('复制账单'),
-                          ),
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => _action(BillBatchAction.delete),
-                            icon: const Icon(Icons.delete_outline),
-                            label: const Text('删除账单'),
-                          ),
-                        ],
-                        if (bill.editMode == 'metadata')
-                          OutlinedButton(
-                            onPressed: _busy
-                                ? null
-                                : () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute<bool>(
-                                      builder: (_) => BillBatchPage(
-                                        app: widget.app,
-                                        space: widget.space,
-                                        ids: {bill.id},
-                                      ),
-                                    ),
-                                  ),
-                            child: const Text('修改可见信息'),
-                          ),
-                        if (bill.editMode == 'metadata')
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 12),
-                            child: Text('资金关联受限，只能通过可见信息批量维护修改备注、分类、标签和标记。'),
-                          ),
-                      ],
-                    ),
-                  ),
+                return AttachmentPanel(
+                  repository: transfer.repository,
+                  space: widget.space,
+                  epoch: view.epoch!,
+                  scopeId: bill.scopeId,
+                  attachmentIds: ids,
+                  onChanged: (_) async {},
+                  isCurrent: () => _current,
+                  contextChanges: widget.app,
+                  readOnly: true,
+                  transfer: transfer,
+                  lease: widget.app.identity == null
+                      ? null
+                      : () => AttachmentLease.capture(widget.app.identity!),
                 );
               },
             ),
-    ),
-  );
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// 详情里的一行“名称 ……… 值”，下方 1px 细线。
+class _DetailRow extends StatelessWidget {
+  const _DetailRow(this.label, String this.value) : child = null;
+  const _DetailRow.custom(this.label, Widget this.child) : value = null;
+  final String label;
+  final String? value;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: t.line)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 76,
+            child: Text(label, style: FlowText.body.copyWith(color: t.ink2)),
+          ),
+          const SizedBox(width: FlowSpace.x3),
+          Expanded(
+            child:
+                child ??
+                Text(
+                  value!,
+                  textAlign: TextAlign.right,
+                  style: FlowText.body.copyWith(color: t.ink),
+                ),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -41,7 +41,7 @@ void main() {
       expect(find.textContaining('my conflict note'), findsOneWidget);
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, '保留我的修改'))
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '保留我的修改'))
             .onPressed,
         isNull,
       );

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+
+import '../../ui/ui.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
@@ -190,25 +192,13 @@ class _SyncPageState extends State<SyncPage> {
     }
   }
 
-  Future<bool> _confirm(String title, String body) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: Text(body),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('确认'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+  Future<bool> _confirm(String title, String body) => showFtConfirm(
+    context,
+    title: title,
+    message: body,
+    confirm: '确认',
+    danger: false,
+  );
 
   Future<void> _synchronize() => _perform(() async {
     final report = await widget.engine.synchronize(
@@ -355,172 +345,179 @@ class _SyncPageState extends State<SyncPage> {
     );
   });
 
-  Widget _section(String title, List<Widget> children) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 12),
-          ...children,
-        ],
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final identity = widget.app.identity;
-    final online = widget.app.canSync && !_busy;
-    final recovery = _state?.status == 'recovery_required';
-    final newClient = _state != null && _state!.clientId != identity?.clientId;
-    return Scaffold(
-      appBar: AppBar(title: const Text('同步与恢复')),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
+  Widget _conflict(StoredConflict conflict, bool online, bool recovery) {
+    final t = context.ft;
+    return Padding(
+      padding: ftPagePadding(context, top: 14),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: t.line)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (_busy) const LinearProgressIndicator(),
-              if (_message != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16, top: 8),
-                  child: Text(_message!, key: const Key('sync-message')),
+              Text(
+                conflict.code == 'scope_revoked'
+                    ? '这个账本你已经没有权限，内容保留在本机'
+                    : conflict.code == 'revision_conflict'
+                    ? '这笔在另一台设备上也改过，选一个版本'
+                    : '这项修改服务器没有接受',
+                style: FlowText.bodyStrong.copyWith(color: t.ink),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '本机：${_recordLabel(syncObject(jsonDecode(conflict.localJson)))}',
+                style: FlowText.caption.copyWith(color: t.ink2),
+              ),
+              if (conflict.serverJson != null)
+                Text(
+                  '服务器：${_recordLabel(syncObject(jsonDecode(conflict.serverJson!)))}',
+                  style: FlowText.caption.copyWith(color: t.ink2),
                 ),
-              if (_space == null)
-                const Text('登录账号后，可以同步资料并查看这个账号的恢复备份。')
-              else ...[
-                _section(
-                  recovery
-                      ? '需要恢复资料'
-                      : _pending > 0
-                      ? '有 $_pending 项待同步'
-                      : '同步资料',
-                  [
-                    Text(
-                      recovery
-                          ? '本机备份已保存。恢复完成前，正式记录暂停修改；你仍可保存草稿。'
-                          : '联网后核对服务器与本机修改。冲突会保留，等待你选择。',
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  FtButton.text(
+                    '查看与复制',
+                    onPressed: () => _showCopy(
+                      context,
+                      '本机内容',
+                      conflict.localJson,
+                      app: widget.app,
+                      spaceId: _space!.id,
                     ),
-                    const SizedBox(height: 16),
-                    if (!recovery)
-                      FilledButton.icon(
-                        onPressed: online ? _synchronize : null,
-                        icon: const Icon(Icons.sync),
-                        label: const Text('立即同步'),
-                      ),
-                    if (recovery && !newClient)
-                      FilledButton(
-                        onPressed: !_busy ? _startRecovery : null,
-                        child: const Text('保留备份并重新登录'),
-                      ),
-                    if (recovery && newClient)
-                      FilledButton(
-                        onPressed: online ? _finishRecovery : null,
-                        child: const Text('从服务器恢复'),
-                      ),
-                    if (!widget.app.canSync)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text('当前无法联网同步，请到账号页登录或检查连接。'),
+                  ),
+                  if ({
+                    'revision_conflict',
+                    'entity_moved',
+                    'entity_deleted',
+                  }.contains(conflict.code)) ...[
+                    FtButton.quiet(
+                      '使用服务器版本',
+                      onPressed: online && !recovery
+                          ? () => _resolve(conflict, false)
+                          : null,
+                    ),
+                    if (conflict.code == 'revision_conflict' &&
+                        !_moveConflicts.contains(conflict.operationId))
+                      FtButton.quiet(
+                        '保留我的修改',
+                        onPressed: online && !recovery
+                            ? () => _resolve(conflict, true)
+                            : null,
                       ),
                   ],
-                ),
-                const SizedBox(height: 16),
-                if (_conflicts.isNotEmpty)
-                  _section('需要处理 · ${_conflicts.length}', [
-                    for (final conflict in _conflicts)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              conflict.code == 'scope_revoked'
-                                  ? '账本访问已撤销，本机输入已保留'
-                                  : conflict.code == 'revision_conflict'
-                                  ? '这项记录在其他设备上发生了变化'
-                                  : '这项修改尚未被服务器接受',
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              '本机内容：${_recordLabel(syncObject(jsonDecode(conflict.localJson)))}',
-                            ),
-                            if (conflict.serverJson != null)
-                              Text(
-                                '服务器内容：${_recordLabel(syncObject(jsonDecode(conflict.serverJson!)))}',
-                              ),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              children: [
-                                TextButton(
-                                  onPressed: () => _showCopy(
-                                    context,
-                                    '本机内容',
-                                    conflict.localJson,
-                                    app: widget.app,
-                                    spaceId: _space!.id,
-                                  ),
-                                  child: const Text('查看与复制'),
-                                ),
-                                if ({
-                                  'revision_conflict',
-                                  'entity_moved',
-                                  'entity_deleted',
-                                }.contains(conflict.code)) ...[
-                                  TextButton(
-                                    onPressed: online && !recovery
-                                        ? () => _resolve(conflict, false)
-                                        : null,
-                                    child: const Text('使用服务器版本'),
-                                  ),
-                                  if (conflict.code == 'revision_conflict' &&
-                                      !_moveConflicts.contains(
-                                        conflict.operationId,
-                                      ))
-                                    TextButton(
-                                      onPressed: online && !recovery
-                                          ? () => _resolve(conflict, true)
-                                          : null,
-                                      child: const Text('保留我的修改'),
-                                    ),
-                                  if (_moveConflicts.contains(
-                                        conflict.operationId,
-                                      ) ||
-                                      conflict.code == 'entity_moved')
-                                    const Text(
-                                      '请核对当前服务器版本，再重新预览移动或编辑；本机输入仍可复制。',
-                                    ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                  ]),
-                if (_backups.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _section('恢复备份', [
-                    const Text('备份包含恢复前的本机记录。可核对差异、查看并复制原始内容，旧账不会自动重新入账。'),
-                    for (final backup in _backups)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(_localDate(backup.createdAt)),
-                        subtitle: const Text('核对缺失和变化的记录'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: !_busy ? () => _reviewBackup(backup) : null,
-                      ),
-                  ]),
                 ],
-              ],
+              ),
+              if (_moveConflicts.contains(conflict.operationId) ||
+                  conflict.code == 'entity_moved')
+                Text(
+                  '请先看看服务器上的版本，再重新移动或编辑；本机内容可以复制保留。',
+                  style: FlowText.captionSmall.copyWith(color: t.ink2),
+                ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    final identity = widget.app.identity;
+    final online = widget.app.canSync && !_busy;
+    final recovery = _state?.status == 'recovery_required';
+    final newClient = _state != null && _state!.clientId != identity?.clientId;
+    final auto = widget.app.autoSync;
+    return FtPage(
+      title: '同步与备份',
+      children: [
+        if (_busy) const LinearProgressIndicator(),
+        if (_message != null)
+          FtBanner(message: _message!, key: const Key('sync-message')),
+        if (_space == null)
+          const FtEmpty(title: '登录后自动同步', message: '登录账号后，记的账会自动同步到服务器和你的其他设备。')
+        else ...[
+          FtHeroBlock(
+            children: [
+              FtLabel(recovery ? '需要恢复' : '待同步'),
+              const SizedBox(height: 6),
+              FtHeroNumber(
+                value: recovery ? '—' : '$_pending',
+                suffix: recovery ? null : ' 笔',
+              ),
+              const SizedBox(height: FlowSpace.x3),
+              ListenableBuilder(
+                listenable: auto,
+                builder: (context, _) => Text(
+                  recovery
+                      ? '本机内容已经备份。恢复完成前，账单暂时不能修改，没记完的内容仍会保存。'
+                      : !widget.app.canSync
+                      ? '现在离线。联网后会自动同步，不需要你操作。'
+                      : auto.lastSynced == null
+                      ? '记的账会在几秒内自动同步；回到应用和每分钟也会自动检查一次。'
+                      : '自动同步已开启，上次同步 ${_localDate(auto.lastSynced!)}。',
+                  style: FlowText.caption.copyWith(color: t.ink2),
+                ),
+              ),
+              const SizedBox(height: FlowSpace.x4),
+              Wrap(
+                spacing: FlowSpace.x2,
+                runSpacing: FlowSpace.x2,
+                children: [
+                  if (!recovery)
+                    FtButton.quiet(
+                      '立即同步',
+                      icon: Icons.sync_rounded,
+                      busy: _busy,
+                      onPressed: online ? _synchronize : null,
+                    ),
+                  if (recovery && !newClient)
+                    FtButton(
+                      '保留备份并重新登录',
+                      onPressed: !_busy ? _startRecovery : null,
+                    ),
+                  if (recovery && newClient)
+                    FtButton(
+                      '从服务器恢复',
+                      onPressed: online ? _finishRecovery : null,
+                    ),
+                ],
+              ),
+            ],
+          ),
+          if (_conflicts.isNotEmpty) ...[
+            FtSectionHeader('需要处理 · ${_conflicts.length}'),
+            for (final conflict in _conflicts)
+              _conflict(conflict, online, recovery),
+          ],
+          if (_backups.isNotEmpty) ...[
+            const FtSectionHeader('恢复备份'),
+            Padding(
+              padding: ftPagePadding(context, bottom: FlowSpace.x2),
+              child: Text(
+                '恢复前本机的记录都在这里。可以对比差异、复制原文，旧账不会被自动重新记入。',
+                style: FlowText.caption.copyWith(color: t.ink2),
+              ),
+            ),
+            FtGroup(
+              children: [
+                for (final backup in _backups)
+                  FtListItem(
+                    title: _localDate(backup.createdAt),
+                    subtitle: '对比缺少和不同的记录',
+                    onTap: !_busy ? () => _reviewBackup(backup) : null,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ],
     );
   }
 }
@@ -548,40 +545,35 @@ class RecoveryReviewPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: app,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('核对恢复备份')),
-      body: app.space?.id != spaceId
-          ? const Center(child: Text('账号已切换，请返回当前账号。'))
-          : differences.isEmpty
-          ? const Center(child: Text('备份中的记录与当前资料一致。'))
-          : ListView.separated(
-              padding: const EdgeInsets.all(20),
-              itemCount: differences.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final row = differences[index];
-                final local = syncObject(row['local']);
-                return Card(
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(16),
-                    title: Text(_recordLabel(local)),
-                    subtitle: Text(switch (row['difference']) {
-                      'missing' => '服务器中缺少此记录',
-                      'deleted' => '服务器已删除此记录',
-                      _ => '内容与服务器不同',
-                    }),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _showCopy(
-                      context,
-                      '恢复前的记录',
-                      const JsonEncoder.withIndent('  ').convert(row),
-                      app: app,
-                      spaceId: spaceId,
-                    ),
+    builder: (context, _) => FtPage(
+      title: '核对恢复备份',
+      children: [
+        if (app.space?.id != spaceId)
+          const FtEmpty(title: '账号已切换，请返回当前账号。')
+        else if (differences.isEmpty)
+          const FtEmpty(title: '备份中的记录与当前资料一致。')
+        else
+          FtGroup(
+            children: [
+              for (final row in differences)
+                FtListItem(
+                  title: _recordLabel(syncObject(row['local'])),
+                  subtitle: switch (row['difference']) {
+                    'missing' => '服务器中缺少此记录',
+                    'deleted' => '服务器已删除此记录',
+                    _ => '内容与服务器不同',
+                  },
+                  onTap: () => _showCopy(
+                    context,
+                    '恢复前的记录',
+                    const JsonEncoder.withIndent('  ').convert(row),
+                    app: app,
+                    spaceId: spaceId,
                   ),
-                );
-              },
-            ),
+                ),
+            ],
+          ),
+      ],
     ),
   );
 }

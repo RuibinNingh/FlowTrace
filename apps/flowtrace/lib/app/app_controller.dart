@@ -24,6 +24,7 @@ import '../data/sync/sync_store.dart';
 import '../features/identity/identity_controller.dart';
 import '../features/protection/protection_controller.dart';
 import '../features/protection/protection_store.dart';
+import 'auto_sync.dart';
 
 final class AppController extends ChangeNotifier {
   AppController(this.database, {this.identity})
@@ -165,6 +166,17 @@ final class AppController extends ChangeNotifier {
       );
       lease.check();
     },
+  );
+
+  /// 自动同步。由 `main.dart` 调用 `autoSync.start()`；测试默认不启动。
+  late final autoSync = AutoSyncController(
+    canRun: () =>
+        !_disposed &&
+        canSync &&
+        identity != null &&
+        !preparingUpdate &&
+        !(protection.supported && protection.locked),
+    run: () => syncEngine.synchronize(SyncLease.capture(identity!)),
   );
 
   Future<void> refreshAttachmentPermissions(
@@ -396,6 +408,7 @@ final class AppController extends ChangeNotifier {
 
   void _identityChanged() {
     if (!_disposed) _receiptAuthority.add(null);
+    if (!_disposed) autoSync.refresh();
     final current = space;
     final identityServer = identity?.server;
     if (_disposed ||
@@ -501,7 +514,9 @@ final class AppController extends ChangeNotifier {
   }
 
   void _changed() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    notifyListeners();
+    autoSync.refresh();
   }
 
   List<StoredDraft> _legacyDrafts(List<StoredDraft> values) =>
@@ -533,6 +548,7 @@ final class AppController extends ChangeNotifier {
     preferences.removeListener(_preferencesChanged);
     preferences.dispose();
     protection.dispose();
+    autoSync.dispose();
     final attachmentTransfer = _attachmentTransfer;
     if (attachmentTransfer != null) {
       unawaited(

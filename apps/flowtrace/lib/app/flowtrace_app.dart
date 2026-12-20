@@ -11,6 +11,7 @@ import '../features/identity/account_page.dart';
 import '../features/diagnostics/client_diagnostics_page.dart';
 import '../features/sync/sync_page.dart';
 import '../platform/web/update_bridge.dart';
+import '../ui/gallery/ui_gallery_page.dart';
 import '../data/preferences/preferences_scope.dart';
 import '../features/protection/protection_gate.dart';
 import 'app_controller.dart';
@@ -157,6 +158,7 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
               },
             );
           },
+          '/ui-gallery': (_) => const UiGalleryPage(),
           '/settings': (_) => SettingsPage(
             controller: controller,
             preferences: controller.preferences,

@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowtrace/app/app_controller.dart';
 import 'package:flowtrace/data/local/app_database.dart';
@@ -145,6 +146,68 @@ void main() {
     },
   );
 
+  testWidgets('完成 with a zero amount only shakes and writes nothing', (
+    tester,
+  ) async {
+    final app = (await tester.runAsync(setupApp))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EntryPage(app: app, space: app.space!, bookId: bookId),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮'));
+    for (final keys in [<String>[], ['0']]) {
+      for (final key in keys) {
+        await tester.tap(find.byKey(Key('entry-key-$key')));
+      }
+      await tester.tap(find.byKey(const Key('entry-key-保存')));
+      await tester.pumpAndSettle();
+      expect(find.text('金额必须大于零。'), findsNothing);
+      expect(find.text('算式还没写完，请补全金额。'), findsNothing);
+      expect(find.byKey(const Key('entry-key-保存')), findsOneWidget);
+    }
+    expect((await app.ledger.read(app.space!)).bills, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    app.dispose();
+    await tester.runAsync(app.database.close);
+  });
+
+  testWidgets('desktop keys type the amount and Enter saves', (tester) async {
+    final app = (await tester.runAsync(setupApp))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EntryPage(app: app, space: app.space!, bookId: bookId),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('餐饮'));
+    for (final key in [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit2,
+      LogicalKeyboardKey.numpadAdd,
+      LogicalKeyboardKey.digit3,
+    ]) {
+      await tester.sendKeyEvent(key);
+    }
+    await tester.pump();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('entry-expression'))).data,
+      '12+3',
+    );
+    expect(find.text('15.00'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final bills = (await app.ledger.read(app.space!)).bills;
+    expect(bills, hasLength(1));
+    expect((bills.single.payload['money'] as Map)['amount_minor'], '1500');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    app.dispose();
+    await tester.runAsync(app.database.close);
+  });
+
   testWidgets(
     'switching server hides old note and stops its pending autosave',
     (tester) async {
@@ -161,7 +224,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('旧空间尚未保存的备注'), findsNothing);
-      expect(find.text('资料空间已切换，请关闭此编辑器。'), findsOneWidget);
+      expect(find.text('已切换到其他账号的数据，请关闭这个页面。'), findsOneWidget);
       expect(
         (await tester.runAsync(
           () => app.ledger.watchDrafts(app.space!).first,

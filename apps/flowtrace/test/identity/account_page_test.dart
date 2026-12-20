@@ -234,12 +234,12 @@ void main() {
         await tester.tap(find.byKey(const Key('save-server')));
         await _until(
           tester,
-          () => find.text('地址已保存；已切换到对应资料空间。').evaluate().isNotEmpty,
+          () => find.text('地址已保存，已切换到这个服务器。').evaluate().isNotEmpty,
           reason: 'The normal settings save did not reach its actual snackbar.',
         );
         unawaited(navigator.pushNamed('/account'));
         await tester.pumpAndSettle();
-        expect(find.text('地址已保存；已切换到对应资料空间。'), findsOneWidget);
+        expect(find.text('地址已保存，已切换到这个服务器。'), findsOneWidget);
         await _checkNewLoginForm(tester, rig, expectedLoginRequests: 0);
         expect(tester.takeException(), isNull);
       } finally {

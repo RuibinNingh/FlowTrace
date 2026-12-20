@@ -160,7 +160,10 @@ void main() {
           expect(find.byKey(Key(key)), findsNothing, reason: key);
         }
         expect(find.byType(AttachmentPanel), findsNothing);
-        expect(find.text('资金账户'), findsNothing);
+        // Nothing low-frequency is enabled or populated, so “更多” is absent
+        // and no account picker is offered.
+        expect(find.byKey(const Key('entry-more')), findsNothing);
+        expect(find.byKey(const Key('entry-account')), findsNothing);
         await tester.tap(find.text('餐饮'));
         for (final key in ['0', '.', '1', '+', '0', '.', '2']) {
           await tester.tap(find.byKey(Key('entry-key-$key')));
@@ -222,6 +225,14 @@ void main() {
         );
         final original = (await app.ledger.readDraft(app.space!, id))!;
         await _mount(tester, app, draft: original);
+        // Populated low-frequency fields stay collapsed but are announced as
+        // set-value chips; expanding “更多” reveals every retained field.
+        expect(find.byKey(const Key('entry-more')), findsOneWidget);
+        expect(find.text('不计入收支'), findsOneWidget);
+        expect(find.byKey(const Key('entry-discount')), findsNothing);
+        await tester.tap(find.byKey(const Key('entry-more')));
+        await _flush(tester);
+        await _flush(tester);
         for (final key in [
           'entry-currency',
           'entry-time',

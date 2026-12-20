@@ -72,16 +72,29 @@ Future<void> open(WidgetTester tester, Widget page) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the account row labelled [label] and picks [name] from its sheet.
 Future<void> choose(WidgetTester tester, String label, String name) async {
-  final field = find.byWidgetPredicate(
-    (widget) =>
-        widget is DropdownButtonFormField<String> &&
-        widget.decoration.labelText == label,
-  );
+  final field = find.text(label);
   await tester.ensureVisible(field);
   await tester.tap(field);
   await tester.pumpAndSettle();
   await tester.tap(find.text(name).last);
+  await tester.pumpAndSettle();
+}
+
+/// Low-frequency fields live in the collapsed “更多” section.
+Future<void> openMore(WidgetTester tester) async {
+  final more = find.byKey(const Key('entry-more'));
+  await tester.ensureVisible(more);
+  await tester.tap(more);
+  // The image section starts its native SQLite-backed attachment store only
+  // once expanded; drain it outside the fake clock like [open] does.
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
   await tester.pumpAndSettle();
 }
 
@@ -135,6 +148,8 @@ void main() {
         tester,
         EntryPage(app: app, space: app.space!, bookId: bookId),
       );
+      expect(find.byKey(const Key('entry-currency')), findsNothing);
+      await openMore(tester);
       final selector = tester.widget<DropdownButton<String>>(
         find.byWidgetPredicate(
           (widget) =>

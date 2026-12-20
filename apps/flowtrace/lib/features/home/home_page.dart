@@ -3,25 +3,26 @@ import 'package:flutter/services.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
-import '../../core/money/currency_catalog.dart';
-import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
-import '../../data/ledger/ledger_reporting.dart';
 import '../../data/preferences/app_preferences.dart';
-import '../../data/sync/sync_engine.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/timezone_rules.dart';
+import '../../ui/ui.dart';
 import '../assets/assets_page.dart';
 import '../drafts/drafts_page.dart';
-import '../entry/entry_icons.dart';
 import '../entry/entry_page.dart';
-import '../transactions/bill_detail_page.dart';
-import '../search/search_page.dart';
 import '../management/management_page.dart';
+import '../search/search_page.dart';
 import '../statistics/statistics_page.dart';
-import 'home_report_summary.dart';
+import '../transactions/bill_detail_page.dart';
+import 'home_ledger_tab.dart';
+import 'me_page.dart';
 
+enum HomeTab { ledger, stats, assets, me }
+
+/// 应用外壳：手机底部五项导航（流水 / 统计 / ＋ / 资产 / 我的），
+/// 宽屏（≥880）左侧 232px 侧栏。账本数据只在这里订阅一次。
 class HomePage extends StatefulWidget {
   const HomePage({
     required this.app,
@@ -42,14 +43,16 @@ class _HomePageState extends State<HomePage> {
   DateTime _month = DateTime.now();
   String? _periodBook;
   bool _explicitDateSelection = false;
-  bool _syncing = false;
-  bool _desktopLayout = false;
   late final bool _quickEntryRequested;
   bool _quickEntryConsumed = false, _quickEntryQueued = false;
   bool _selectionReady = false, _selectionChanged = false;
   LedgerView? _quickEntryView;
-  final _transactionsScroll = ScrollController();
-  final _summaryScroll = ScrollController();
+  HomeTab _tab = HomeTab.ledger;
+  int _statsTab = 0;
+  Set<String>? _knownBills;
+  Set<String> _freshBills = const {};
+  (int, bool)? _observed;
+
   AppPreferences get _preferences => widget.app.preferences.value;
   bool get _current =>
       widget.app.space?.id == widget.space.id && !widget.app.switchingSpace;
@@ -66,36 +69,10 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.app.protection.removeListener(_protectionChanged);
-    _transactionsScroll.dispose();
-    _summaryScroll.dispose();
     super.dispose();
   }
 
-  void _dismissNavigation() {
-    if (!_desktopLayout) Navigator.pop(context);
-  }
-
-  Future<void> _search({String? day}) => Navigator.push<void>(
-    context,
-    MaterialPageRoute<void>(
-      builder: (_) => SearchPage(
-        app: widget.app,
-        space: widget.space,
-        initialBookId: _bookId,
-        initialFilter: day == null
-            ? null
-            : BillFilter(
-                bookIds: {_bookId!},
-                fromDate: day,
-                endDateExclusive: day == '9999-12-31'
-                    ? null
-                    : isoBusinessDate(
-                        businessDate(day).add(const Duration(days: 1)),
-                      ),
-              ),
-      ),
-    ),
-  );
+  // ------------------------------------------------------------ 账本选择
 
   Future<void> _loadSelection() async {
     try {
@@ -113,6 +90,50 @@ class _HomePageState extends State<HomePage> {
       _quickEntryConsumed = true;
     }
   }
+
+  Future<void> _select(String id) async {
+    if (!_current) return;
+    setState(() {
+      _selectionChanged = true;
+      _selectionReady = true;
+      _bookId = id;
+      _explicitDateSelection = false;
+    });
+    await widget.app.repository.writeSetting(
+      'ledger.selected-book.${widget.space.id}',
+      id,
+    );
+  }
+
+  Future<void> _pickBook(LedgerView view) => showFtSheet<void>(
+    context,
+    title: '切换账本',
+    builder: (sheet) => Column(
+      children: [
+        for (final book in view.books)
+          FtPickItem(
+            key: ValueKey('pick-book-${book.id}'),
+            leading: FtGlyph.of(book.name, size: FtGlyphSize.small),
+            title: book.name,
+            subtitle: book.effectiveArchived ? '已归档' : null,
+            selected: book.id == _bookId,
+            onTap: () {
+              Navigator.pop(sheet);
+              _select(book.id);
+            },
+          ),
+        FtPickItem(
+          title: '管理账本、分类与标签',
+          onTap: () {
+            Navigator.pop(sheet);
+            _manage();
+          },
+        ),
+      ],
+    ),
+  );
+
+  // ------------------------------------------------------------ 快速记账
 
   void _protectionChanged() {
     final view = _quickEntryView;
@@ -162,19 +183,29 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  Future<void> _select(String id) async {
-    if (!_current) return;
-    setState(() {
-      _selectionChanged = true;
-      _selectionReady = true;
-      _bookId = id;
-      _explicitDateSelection = false;
-    });
-    await widget.app.repository.writeSetting(
-      'ledger.selected-book.${widget.space.id}',
-      id,
-    );
-  }
+  // ------------------------------------------------------------ 导航
+
+  Future<void> _search({String? day}) => Navigator.push<void>(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => SearchPage(
+        app: widget.app,
+        space: widget.space,
+        initialBookId: _bookId,
+        initialFilter: day == null
+            ? null
+            : BillFilter(
+                bookIds: {_bookId!},
+                fromDate: day,
+                endDateExclusive: day == '9999-12-31'
+                    ? null
+                    : isoBusinessDate(
+                        businessDate(day).add(const Duration(days: 1)),
+                      ),
+              ),
+      ),
+    ),
+  );
 
   Future<void> _manage() async {
     await Navigator.push(
@@ -192,54 +223,20 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _report({int tab = 0}) async {
+  void _openStats([int tab = 0]) {
     if (_bookId == null || !_current) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => StatisticsPage(
-          app: widget.app,
-          space: widget.space,
-          bookId: _bookId!,
-          initialDate: isoBusinessDate(_month),
-          initialTab: tab,
-        ),
-      ),
-    );
-  }
-
-  Future<void> _sync() async {
-    if (_syncing || !widget.app.canSync) return;
-    setState(() => _syncing = true);
-    try {
-      final report = await widget.app.syncEngine.synchronize(
-        SyncLease.capture(widget.app.identity!),
-      );
-      if (mounted && _current) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '已同步${report.applied}项，剩余${report.pending}项，冲突${report.conflicts}项。',
-            ),
-          ),
-        );
-      }
-    } catch (_) {
-      if (mounted && _current) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('同步未完成，本机记录已保留。可在同步页面查看原因。')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
+    setState(() {
+      _statsTab = tab;
+      _tab = HomeTab.stats;
+    });
   }
 
   Future<void> _entry({LedgerEntity? existing, LedgerDraft? draft}) async {
-    final id = draft?.bookId ?? _bookId;
+    final id =
+        draft?.bookId ?? _bookId ?? _quickEntryView?.books.firstOrNull?.id;
     if (id == null || !_current) return;
     _quickEntryConsumed = true;
-    await Navigator.push(
+    final saved = await Navigator.push<bool>(
       context,
       MaterialPageRoute<bool>(
         builder: (_) => EntryPage(
@@ -251,97 +248,85 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+    if (saved == true && mounted && _current) {
+      showFtToast(
+        context,
+        existing == null ? '已记一笔，联网时会自动同步' : '修改已保存',
+      );
+    }
   }
 
-  Future<void> _drafts() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => AnimatedBuilder(
-        animation: widget.app,
-        builder: (context, _) {
-          if (!_current) {
-            return const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('资料空间已切换。'),
-            );
-          }
-          return SizedBox(
-            height: MediaQuery.sizeOf(context).height * .7,
-            child: StreamBuilder<List<LedgerDraft>>(
-              stream: widget.app.ledger.watchDrafts(widget.space),
-              builder: (context, snapshot) => Column(
+  Future<void> _import() async {
+    if (widget.app.identity == null) return;
+    await Navigator.pushNamed(context, '/data-tools');
+  }
+
+  Future<void> _notes() => Navigator.push(
+    context,
+    MaterialPageRoute<void>(builder: (_) => DraftsPage(controller: widget.app)),
+  );
+
+  Future<void> _drafts() => showFtSheet<void>(
+    context,
+    title: '没记完的账单',
+    scrollable: false,
+    builder: (sheetContext) => AnimatedBuilder(
+      animation: widget.app,
+      builder: (context, _) {
+        if (!_current) {
+          return const FtEmpty(title: '账号已切换');
+        }
+        return SizedBox(
+          height: MediaQuery.sizeOf(context).height * .6,
+          child: StreamBuilder<List<LedgerDraft>>(
+            stream: widget.app.ledger.watchDrafts(widget.space),
+            builder: (context, snapshot) {
+              final drafts = snapshot.data ?? <LedgerDraft>[];
+              if (snapshot.data?.isEmpty == true) {
+                return const FtEmpty(
+                  title: '没有没记完的账单',
+                  message: '记一笔时中途离开，内容会自动保存在这里。',
+                );
+              }
+              return ListView(
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text(
-                      '记账草稿',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
+                  for (final draft in drafts)
+                    FtLedgerRow(
+                      key: ValueKey('draft-${draft.id}'),
+                      title: draft.payload['note'] as String? ?? '没记完的账单',
+                      subtitle:
+                          '${draft.payload['business_date'] ?? ''} · ${_preferences.hideAmounts ? '金额已隐藏' : draft.ui['expression'] ?? ''}',
+                      onTap: () async {
+                        Navigator.pop(sheetContext);
+                        await _entry(draft: draft);
+                      },
+                      trailing: IconButton(
+                        tooltip: '删除草稿',
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        onPressed: () async {
+                          final yes = await showFtConfirm(
+                            context,
+                            title: '删除这条草稿？',
+                            message: '已选择的图片仍保存在本机。',
+                            confirm: '删除',
+                          );
+                          if (yes && _current) {
+                            await widget.app.ledger.deleteDraft(
+                              widget.space,
+                              draft.id,
+                            );
+                          }
+                        },
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        if (snapshot.data?.isEmpty == true)
-                          const ListTile(title: Text('暂无记账草稿')),
-                        for (final draft in snapshot.data ?? <LedgerDraft>[])
-                          ListTile(
-                            title: Text(
-                              draft.payload['note'] as String? ?? '未完成的记账',
-                            ),
-                            subtitle: Text(
-                              '${draft.payload['business_date'] ?? ''} · ${_preferences.hideAmounts ? '金额已隐藏' : draft.ui['expression'] ?? ''}',
-                            ),
-                            onTap: () async {
-                              Navigator.pop(sheetContext);
-                              await _entry(draft: draft);
-                            },
-                            trailing: IconButton(
-                              tooltip: '删除草稿',
-                              icon: const Icon(Icons.delete_outline),
-                              onPressed: () async {
-                                final yes = await showDialog<bool>(
-                                  context: context,
-                                  builder: (c) => AlertDialog(
-                                    title: const Text('删除完整记账草稿？'),
-                                    content: const Text('已选择的图片原件仍保存在本机。'),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(c, false),
-                                        child: const Text('取消'),
-                                      ),
-                                      TextButton(
-                                        onPressed: () => Navigator.pop(c, true),
-                                        child: const Text('删除'),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                                if (yes == true && _current) {
-                                  await widget.app.ledger.deleteDraft(
-                                    widget.space,
-                                    draft.id,
-                                  );
-                                }
-                              },
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
                 ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+              );
+            },
+          ),
+        );
+      },
+    ),
+  );
 
   Future<void> _detail(LedgerEntity entity) => Navigator.push<void>(
     context,
@@ -370,506 +355,6 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _navigationLabel(String label) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-    child: Text(
-      label,
-      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-    ),
-  );
-
-  Widget _drawer(LedgerView view) => Drawer(
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(),
-    child: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.asset(
-                    'assets/branding/flowtrace-icon.png',
-                    width: 38,
-                    height: 38,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '流迹',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      'FLOWTRACE',
-                      style: TextStyle(fontSize: 10, letterSpacing: 2),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.receipt_long_outlined),
-            title: const Text('流水'),
-            selected: true,
-            onTap: _dismissNavigation,
-          ),
-          if (_bookId != null)
-            for (final item in [
-              (0, Icons.bar_chart_rounded, '统计'),
-              (1, Icons.calendar_month_outlined, '收支日历'),
-              (2, Icons.savings_outlined, '预算'),
-            ])
-              ListTile(
-                leading: Icon(item.$2),
-                title: Text(item.$3),
-                onTap: () {
-                  _dismissNavigation();
-                  _report(tab: item.$1);
-                },
-              ),
-          if (_preferences.assetsEnabled &&
-              view.find('book', _bookId ?? '')?.payload['show_assets'] == true)
-            ListTile(
-              leading: const Icon(Icons.account_balance_wallet_outlined),
-              title: const Text('资金账户'),
-              onTap: () {
-                _dismissNavigation();
-                Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        AssetsPage(app: widget.app, space: widget.space),
-                  ),
-                );
-              },
-            ),
-          _navigationLabel('我的账本'),
-          for (final book in view.books)
-            ListTile(
-              leading: Icon(EntryIcons.of(book.payload['icon']), size: 20),
-              selected: book.id == _bookId,
-              title: Text(book.name),
-              onTap: () {
-                _dismissNavigation();
-                _select(book.id);
-              },
-            ),
-          ListTile(
-            leading: const Icon(Icons.library_books_outlined, size: 20),
-            title: const Text('管理账本、分类与标签'),
-            onTap: () {
-              _dismissNavigation();
-              _manage();
-            },
-          ),
-          _navigationLabel('工具与账号'),
-          ListTile(
-            leading: const Icon(Icons.edit_note_outlined),
-            title: const Text('记账草稿'),
-            onTap: () {
-              _dismissNavigation();
-              _drafts();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.notes_outlined),
-            title: const Text('随手备注草稿'),
-            onTap: () {
-              _dismissNavigation();
-              Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => DraftsPage(controller: widget.app),
-                ),
-              );
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.sync_outlined),
-            title: const Text('同步与恢复'),
-            subtitle: view.pendingCount > 0
-                ? Text('${view.pendingCount}项待处理')
-                : null,
-            onTap: () {
-              _dismissNavigation();
-              Navigator.pushNamed(context, '/sync');
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.settings_outlined),
-            title: const Text('设置'),
-            onTap: () {
-              _dismissNavigation();
-              Navigator.pushNamed(context, '/settings');
-            },
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(),
-          ),
-          ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: Text(widget.app.identity?.account?.username ?? '账号'),
-            subtitle: Text(
-              widget.app.identity?.online == true
-                  ? '在线 · 独立资料空间'
-                  : '离线 · 会话待验证',
-            ),
-            onTap: () {
-              _dismissNavigation();
-              Navigator.pushNamed(context, '/account');
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-
-  Widget _body(LedgerView view) {
-    final book = _bookId == null
-        ? view.books.firstOrNull
-        : view.find('book', _bookId!);
-    if (book == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.auto_stories_outlined,
-                size: 72,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 24),
-              Text(
-                view.books.isEmpty ? '从一本账本开始' : '请选择可访问的账本',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 12),
-              const Text('先创建账本和分类，再记录第一笔收支。', textAlign: TextAlign.center),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                key: const Key('home-create-book'),
-                onPressed: _manage,
-                icon: const Icon(Icons.add),
-                label: const Text('创建或选择账本'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    _bookId = book.id;
-    _scheduleQuickEntry(view);
-    final payload = book.payload;
-    final mode = payload['display_mode'] as String? ?? 'month';
-    final monthStart = payload['month_start_day'] as int? ?? 1;
-    final (start, end) = periodBounds(isoBusinessDate(_month), monthStart);
-    final bills =
-        view.bills.where((b) {
-          final p = b.payload;
-          final day = p['business_date'] as String;
-          return p['book_id'] == book.id &&
-              (mode == 'all' ||
-                  mode == 'year' && day.startsWith('${_month.year}-') ||
-                  mode == 'month' &&
-                      day.compareTo(start) >= 0 &&
-                      day.compareTo(end) < 0);
-        }).toList()..sort((a, b) {
-          final d = (b.payload['business_date'] as String).compareTo(
-            a.payload['business_date'] as String,
-          );
-          return d != 0 ? d : b.id.compareTo(a.id);
-        });
-    final currency = payload['currency'] as String;
-    final allDays =
-        bills.map((b) => b.payload['business_date'] as String).toList()..sort();
-    final reportStart = mode == 'all'
-        ? (allDays.firstOrNull ?? start)
-        : mode == 'year'
-        ? '${_month.year}-01-01'
-        : start;
-    final reportEnd = mode == 'all' && allDays.isNotEmpty
-        ? (allDays.last == '9999-12-31'
-              ? null
-              : isoBusinessDate(
-                  businessDate(allDays.last).add(const Duration(days: 1)),
-                ))
-        : mode == 'year'
-        ? '${_month.year + 1}-01-01'
-        : end;
-    final reportQuery = reportEnd == null
-        ? null
-        : ReportQuery(
-            bookId: book.id,
-            reportCurrency: currency,
-            reportScale: currencyScales[currency]!,
-            startDate: reportStart,
-            endDateExclusive: reportEnd,
-          );
-    final groups = <String, List<LedgerEntity>>{};
-    for (final bill in bills) {
-      groups
-          .putIfAbsent(bill.payload['business_date'] as String, () => [])
-          .add(bill);
-    }
-    final colorText = payload['cover_color'] as String? ?? '#2279D7';
-    final cover = Color(int.parse('FF${colorText.substring(1)}', radix: 16));
-    final summary = HomeReportSummary(
-      key: ValueKey('${book.id}:$currency:$reportStart:$reportEnd'),
-      app: widget.app,
-      space: widget.space,
-      query: reportQuery,
-      compact: !_desktopLayout,
-      bookName: book.name,
-      mode: mode,
-      cover: cover,
-      onOpen: _report,
-      onOpenTab: (tab) => _report(tab: tab),
-    );
-    final transactions = ListView(
-      key: const Key('home-transactions-list'),
-      controller: _transactionsScroll,
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 104),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text('流水', style: Theme.of(context).textTheme.titleLarge),
-            ),
-            TextButton.icon(
-              onPressed: _pickPeriod,
-              icon: const Icon(Icons.calendar_today_outlined, size: 16),
-              label: Text(
-                '${_month.year}-${_month.month.toString().padLeft(2, '0')}',
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (!_desktopLayout) ...[summary, const SizedBox(height: 12)],
-        Card(
-          child: ListTile(
-            leading: Icon(
-              _syncing ? Icons.hourglass_empty : Icons.cloud_outlined,
-            ),
-            title: Text(
-              view.syncStatus == 'active'
-                  ? '${view.pendingCount}项待同步 · ${bills.length}笔记录'
-                  : '资料需要同步或恢复',
-            ),
-            subtitle: Text(
-              widget.app.identity?.online == true
-                  ? '下拉同步，记录优先保存在本机'
-                  : '离线可继续记账，联网后同步',
-            ),
-            trailing: TextButton(
-              onPressed: () => Navigator.pushNamed(context, '/sync'),
-              child: const Text('查看'),
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        if (bills.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 50),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.receipt_long_outlined,
-                  size: 54,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(height: 16),
-                const Text('这个时间范围还没有账单'),
-                const SizedBox(height: 8),
-                const Text(
-                  '点击下方 +，记下第一笔。',
-                  style: TextStyle(color: Colors.grey),
-                ),
-              ],
-            ),
-          ),
-        for (final group in groups.entries) ...[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      children: [
-                        Text(
-                          group.key,
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const Spacer(),
-                        Text(
-                          '${group.value.length}笔',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  for (final bill in group.value) _billRow(view, bill),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-      ],
-    );
-    if (_desktopLayout &&
-        (_preferences.showHomeSummary ||
-            _preferences.showHomeBudget ||
-            _preferences.showHomeTrend)) {
-      final width = ((MediaQuery.sizeOf(context).width - 256) * .43).clamp(
-        350.0,
-        480.0,
-      );
-      return Row(
-        key: const Key('home-desktop-panes'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: RefreshIndicator(onRefresh: _sync, child: transactions),
-          ),
-          SizedBox(
-            width: width,
-            child: Scrollbar(
-              controller: _summaryScroll,
-              child: SingleChildScrollView(
-                controller: _summaryScroll,
-                padding: const EdgeInsets.fromLTRB(0, 16, 24, 100),
-                child: summary,
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    return RefreshIndicator(onRefresh: _sync, child: transactions);
-  }
-
-  Widget _billRow(LedgerView view, LedgerEntity bill) {
-    final p = bill.payload;
-    final money = Money.fromJson(p['money']);
-    final type = p['bill_type'];
-    final category = p['category_id'] == null
-        ? null
-        : view.find('category', p['category_id'] as String);
-    final title =
-        category?.name ??
-        switch (type) {
-          'income' => '收入',
-          'expense' => '未分类支出',
-          'transfer' => '转账',
-          'refund' => '退款',
-          'reimbursement' => '报销',
-          _ => '账务记录',
-        };
-    final note = p['note'] as String? ?? '';
-    final parentId = category?.payload['parent_id'];
-    final presentation = BillPresentation.create(
-      preferences: _preferences,
-      category: title,
-      note: note,
-      parentCategory: parentId is String
-          ? view.find('category', parentId)?.name
-          : null,
-    );
-    final stackedAmount =
-        (MediaQuery.sizeOf(context).width < 600 &&
-            _preferences.formatMoney(money).length > 14) ||
-        MediaQuery.textScalerOf(context).scale(14) > 20;
-    final amount = Text(
-      '${_preferences.hideAmounts
-          ? ''
-          : type == 'expense'
-          ? '-'
-          : type == 'income'
-          ? '+'
-          : ''}${_preferences.formatMoney(money)} ${money.currency}',
-      style: TextStyle(
-        color: type == 'expense'
-            ? _preferences.expenseColor
-            : type == 'income'
-            ? _preferences.incomeColor
-            : null,
-        fontWeight: FontWeight.w500,
-      ),
-    );
-    final status = bill.conflicted || bill.pending
-        ? Text(
-            bill.conflicted ? '有冲突' : '待同步',
-            style: Theme.of(context).textTheme.labelSmall,
-          )
-        : null;
-    return GestureDetector(
-      onSecondaryTapDown: (details) => _billMenu(bill, details.globalPosition),
-      child: ListTile(
-        key: ValueKey('bill-${bill.id}'),
-        contentPadding: EdgeInsets.zero,
-        leading: !_preferences.showCategoryIcons
-            ? null
-            : Icon(
-                type == 'transfer'
-                    ? Icons.swap_horiz_rounded
-                    : EntryIcons.of(category?.payload['icon']),
-              ),
-        title: Text(
-          presentation.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: stackedAmount
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (presentation.subtitle != null)
-                    Text(presentation.subtitle!),
-                  amount,
-                  ?status,
-                ],
-              )
-            : presentation.subtitle == null
-            ? null
-            : Text(
-                presentation.subtitle!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-        trailing: stackedAmount
-            ? null
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [amount, ?status],
-              ),
-        onTap: () => _detail(bill),
-      ),
-    );
-  }
-
   Future<void> _billMenu(LedgerEntity bill, Offset position) async {
     final box = Overlay.of(context).context.findRenderObject()! as RenderBox;
     final action = await showMenu<String>(
@@ -890,34 +375,59 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // ------------------------------------------------------------ 数据观察
+
+  void _observe(LedgerView view) {
+    final key = (view.pendingCount, view.syncStatus == 'active');
+    if (_observed != key) {
+      _observed = key;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_current) return;
+        widget.app.autoSync.observe(
+          pendingCount: view.pendingCount,
+          active: view.syncStatus == 'active',
+        );
+      });
+    }
+    final ids = {for (final bill in view.bills) bill.id};
+    final known = _knownBills;
+    _freshBills = known == null ? const {} : ids.difference(known);
+    _knownBills = ids;
+  }
+
+  String _today(LedgerEntity book) => instantBusinessDate(
+    (widget.clock?.call() ?? DateTime.now()).toUtc().toIso8601String(),
+    book.payload['timezone'] as String,
+  );
+
+  // ------------------------------------------------------------ 构建
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
     builder: (context, _) {
       if (!_current) {
-        return const Scaffold(body: Center(child: Text('正在切换资料空间…')));
+        return const Scaffold(body: Center(child: Text('正在切换账号…')));
       }
       return StreamBuilder<LedgerView>(
         stream: _stream,
         builder: (context, snapshot) {
           final view = snapshot.data;
           _quickEntryView = view;
+          if (view != null) _observe(view);
           final selectedBook = _bookId == null
               ? view?.books.firstOrNull
               : view?.find('book', _bookId!);
           if (selectedBook != null &&
               (!_explicitDateSelection || _periodBook != selectedBook.id)) {
-            _month = businessDate(
-              instantBusinessDate(
-                (widget.clock?.call() ?? DateTime.now())
-                    .toUtc()
-                    .toIso8601String(),
-                selectedBook.payload['timezone'] as String,
-              ),
-            );
+            _month = businessDate(_today(selectedBook));
             _periodBook = selectedBook.id;
           }
-          _desktopLayout = MediaQuery.sizeOf(context).width >= 1100;
+          final wide = FlowLayout.isWide(context);
+          final canEntry =
+              view != null &&
+              selectedBook != null &&
+              view.canCreate('bill', selectedBook.id);
           return CallbackShortcuts(
             bindings: {
               const SingleActivator(
@@ -925,11 +435,7 @@ class _HomePageState extends State<HomePage> {
                 control: true,
                 alt: true,
               ): () {
-                if (_current &&
-                    _bookId != null &&
-                    view?.canCreate('bill', _bookId!) == true) {
-                  _entry();
-                }
+                if (_current && canEntry) _entry();
               },
               const SingleActivator(
                 LogicalKeyboardKey.keyF,
@@ -949,93 +455,47 @@ class _HomePageState extends State<HomePage> {
               child: Focus(
                 autofocus: true,
                 child: Scaffold(
-                  appBar: AppBar(
-                    title: Text(selectedBook?.name ?? '流迹'),
-                    actions: [
-                      if (_desktopLayout)
-                        IconButton(
-                          tooltip: '统计、日历与预算',
-                          key: const Key('open-statistics'),
-                          onPressed: _bookId == null ? null : _report,
-                          icon: const Icon(Icons.bar_chart),
-                        ),
-                      IconButton(
-                        tooltip: '搜索账单（Ctrl+Alt+F）',
-                        key: const Key('open-bill-search'),
-                        onPressed: _search,
-                        icon: const Icon(Icons.search),
-                      ),
-                      if (_desktopLayout)
-                        IconButton(
-                          tooltip: '记账草稿',
-                          onPressed: _drafts,
-                          icon: const Icon(Icons.edit_note_outlined),
-                        ),
-                      IconButton(
-                        tooltip: '设置',
-                        key: const Key('open-settings'),
-                        onPressed: () =>
-                            Navigator.pushNamed(context, '/settings'),
-                        icon: const Icon(Icons.tune_rounded),
-                      ),
-                    ],
-                  ),
-                  drawer: view == null || _desktopLayout ? null : _drawer(view),
                   body: snapshot.hasError
-                      ? const Center(child: Text('本地账本读取失败，请重试。'))
+                      ? const FtEmpty(
+                          title: '本机账本读取失败',
+                          message: '请重新打开应用；本机记录没有被改动。',
+                        )
                       : view == null
                       ? const Center(child: CircularProgressIndicator())
-                      : _desktopLayout
+                      : wide
                       ? Row(
                           key: const Key('home-desktop-shell'),
                           children: [
-                            SizedBox(width: 240, child: _drawer(view)),
-                            const VerticalDivider(width: 1),
-                            Expanded(child: _body(view)),
+                            _Sidebar(
+                              tab: _tab,
+                              book: selectedBook,
+                              canEntry: canEntry,
+                              importEnabled: widget.app.identity != null,
+                              onTab: (tab) => setState(() => _tab = tab),
+                              onEntry: () => _entry(),
+                              onImport: _import,
+                              onPickBook: () => _pickBook(view),
+                              badge: ListenableBuilder(
+                                listenable: widget.app.autoSync,
+                                builder: (context, _) =>
+                                    syncBadge(context, widget.app),
+                              ),
+                            ),
+                            VerticalDivider(width: 1, color: context.ft.line),
+                            Expanded(child: _content(view, selectedBook)),
                           ],
                         )
-                      : _body(view),
-                  floatingActionButtonLocation:
-                      FloatingActionButtonLocation.endFloat,
-                  bottomNavigationBar: _desktopLayout
-                      ? null
-                      : NavigationBar(
-                          selectedIndex: 0,
-                          onDestinationSelected: (index) {
-                            if (index > 0 && _bookId != null) {
-                              _report(tab: index - 1);
-                            }
-                          },
-                          destinations: const [
-                            NavigationDestination(
-                              icon: Icon(Icons.receipt_long_outlined),
-                              label: '流水',
-                            ),
-                            NavigationDestination(
-                              key: Key('open-statistics'),
-                              icon: Icon(Icons.bar_chart_rounded),
-                              label: '统计',
-                            ),
-                            NavigationDestination(
-                              icon: Icon(Icons.calendar_month_outlined),
-                              label: '日历',
-                            ),
-                            NavigationDestination(
-                              icon: Icon(Icons.savings_outlined),
-                              label: '预算',
-                            ),
-                          ],
+                      : SafeArea(
+                          bottom: false,
+                          child: _content(view, selectedBook),
                         ),
-                  floatingActionButton: view == null || _bookId == null
+                  bottomNavigationBar: wide || view == null
                       ? null
-                      : FloatingActionButton.extended(
-                          key: const Key('new-entry'),
-                          onPressed: view.canCreate('bill', _bookId!)
-                              ? () => _entry()
-                              : null,
-                          tooltip: '记一笔（Ctrl+Alt+N）',
-                          icon: const Icon(Icons.add),
-                          label: const Text('记一笔'),
+                      : _BottomNav(
+                          tab: _tab,
+                          canEntry: canEntry,
+                          onTab: (tab) => setState(() => _tab = tab),
+                          onEntry: () => _entry(),
                         ),
                 ),
               ),
@@ -1045,4 +505,379 @@ class _HomePageState extends State<HomePage> {
       );
     },
   );
+
+  Widget _content(LedgerView view, LedgerEntity? book) {
+    if (_tab == HomeTab.me) {
+      return MePage(
+        app: widget.app,
+        space: widget.space,
+        view: view,
+        book: book,
+        onPickBook: () => _pickBook(view),
+        onManage: _manage,
+        onDrafts: _drafts,
+        onNotes: _notes,
+        onBudget: () => _openStats(2),
+      );
+    }
+    if (book == null) {
+      return Column(
+        children: [
+          const FtTopBar(title: '流迹', back: false),
+          Expanded(
+            child: ListView(
+              children: [
+                FtEmpty(
+                  actionKey: const Key('home-create-book'),
+                  title: view.books.isEmpty ? '从一本账本开始' : '请选择可访问的账本',
+                  message: '先创建账本和分类，再记下第一笔收支。',
+                  action: '创建或选择账本',
+                  onAction: _manage,
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    _bookId = book.id;
+    _scheduleQuickEntry(view);
+    final badge = ListenableBuilder(
+      listenable: widget.app.autoSync,
+      builder: (context, _) => syncBadge(context, widget.app),
+    );
+    return switch (_tab) {
+      HomeTab.ledger => HomeLedgerTab(
+        key: ValueKey('ledger-${book.id}'),
+        app: widget.app,
+        space: widget.space,
+        view: view,
+        book: book,
+        today: _today(book),
+        month: _month,
+        onMonthChanged: (month) => setState(() {
+          _month = month;
+          _explicitDateSelection = true;
+        }),
+        onPickPeriod: _pickPeriod,
+        onEntry: view.canCreate('bill', book.id) ? () => _entry() : null,
+        onDetail: _detail,
+        onSearch: _search,
+        onOpenStats: _openStats,
+        onBillMenu: _billMenu,
+        onImport: widget.app.identity == null ? null : _import,
+        syncBadge: badge,
+        freshIds: _freshBills,
+      ),
+      HomeTab.stats => StatisticsPage(
+        key: ValueKey('stats-${book.id}-$_statsTab'),
+        app: widget.app,
+        space: widget.space,
+        bookId: book.id,
+        initialDate: isoBusinessDate(_month),
+        initialTab: _statsTab,
+      ),
+      HomeTab.assets =>
+        _preferences.assetsEnabled
+            ? AssetsPage(app: widget.app, space: widget.space)
+            : Column(
+                children: [
+                  const FtTopBar(title: '资产', back: false),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        FtEmpty(
+                          title: '资产功能还没打开',
+                          message: '在“设置 → 功能”里打开资金账户后，这里会显示净资产和各账户余额。',
+                          action: '去设置',
+                          onAction: () =>
+                              Navigator.pushNamed(context, '/settings'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+      HomeTab.me => const SizedBox.shrink(),
+    };
+  }
+}
+
+/// 手机底部导航：文字 + 当前项下方强调色圆点，中间是记一笔。
+class _BottomNav extends StatelessWidget {
+  const _BottomNav({
+    required this.tab,
+    required this.canEntry,
+    required this.onTab,
+    required this.onEntry,
+  });
+  final HomeTab tab;
+  final bool canEntry;
+  final ValueChanged<HomeTab> onTab;
+  final VoidCallback onEntry;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    Widget item(HomeTab value, String label, {Key? key}) {
+      final active = value == tab;
+      return Expanded(
+        child: Semantics(
+          selected: active,
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: InkWell(
+            key: key,
+            onTap: () => onTab(value),
+            child: SizedBox(
+              height: 60,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Text(
+                    label,
+                    style: FlowText.caption.copyWith(
+                      color: active ? t.ink : t.ink2,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                  if (active)
+                    Positioned(
+                      bottom: 10,
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 1),
+                        duration: FlowMotion.of(context, FlowMotion.base),
+                        curve: FlowMotion.ease,
+                        builder: (context, v, child) =>
+                            Transform.scale(scale: v, child: child),
+                        child: Container(
+                          width: 4,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: t.accent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.ground,
+        border: Border(top: BorderSide(color: t.line)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 60,
+          child: Row(
+            children: [
+              item(HomeTab.ledger, '流水'),
+              item(HomeTab.stats, '统计', key: const Key('open-statistics')),
+              Expanded(
+                child: Center(
+                  child: Tooltip(
+                    message: '记一笔（Ctrl+Alt+N）',
+                    child: Material(
+                      color: canEntry ? t.accent : t.surface2,
+                      borderRadius: BorderRadius.circular(FlowRadius.fab),
+                      child: InkWell(
+                        key: const Key('new-entry'),
+                        borderRadius: BorderRadius.circular(FlowRadius.fab),
+                        onTap: canEntry ? onEntry : null,
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Icon(
+                            Icons.add_rounded,
+                            semanticLabel: '记一笔',
+                            color: canEntry ? t.onAccent : t.ink3,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              item(HomeTab.assets, '资产'),
+              item(HomeTab.me, '我的'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 宽屏侧栏：Logo、记一笔、主导航、工具，底部同步状态和当前账本。
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.tab,
+    required this.book,
+    required this.canEntry,
+    required this.importEnabled,
+    required this.onTab,
+    required this.onEntry,
+    required this.onImport,
+    required this.onPickBook,
+    required this.badge,
+  });
+  final HomeTab tab;
+  final LedgerEntity? book;
+  final bool canEntry, importEnabled;
+  final ValueChanged<HomeTab> onTab;
+  final VoidCallback onEntry, onImport, onPickBook;
+  final Widget badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    Widget item(String label, bool active, VoidCallback onTap, {Key? key}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Semantics(
+            selected: active,
+            button: true,
+            child: InkWell(
+              key: key,
+              borderRadius: BorderRadius.circular(FlowRadius.segment + 1),
+              onTap: onTap,
+              child: Container(
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: active ? t.surface2 : null,
+                  borderRadius: BorderRadius.circular(FlowRadius.segment + 1),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: FlowText.bodySmall.copyWith(
+                          color: active ? t.ink : t.ink2,
+                          fontWeight: active
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                    if (active)
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: t.accent,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    return SizedBox(
+      width: FlowLayout.sidebar,
+      child: SafeArea(
+        right: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 22),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(FlowRadius.segment),
+                      child: Image.asset(
+                        'assets/branding/flowtrace-icon.png',
+                        width: 28,
+                        height: 28,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '流迹',
+                      style: FlowText.title.copyWith(
+                        color: t.ink,
+                        letterSpacing: .7,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.icon(
+                key: const Key('new-entry'),
+                onPressed: canEntry ? onEntry : null,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 42),
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                ),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('记一笔'),
+              ),
+              const SizedBox(height: 18),
+              item('流水', tab == HomeTab.ledger, () => onTab(HomeTab.ledger)),
+              item(
+                '统计',
+                tab == HomeTab.stats,
+                () => onTab(HomeTab.stats),
+                key: const Key('open-statistics'),
+              ),
+              item('资产', tab == HomeTab.assets, () => onTab(HomeTab.assets)),
+              item('我的', tab == HomeTab.me, () => onTab(HomeTab.me)),
+              if (importEnabled) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
+                  child: Text(
+                    '工具',
+                    style: FlowText.label.copyWith(color: t.ink2),
+                  ),
+                ),
+                item('从钱迹导入', false, onImport),
+              ],
+              const Spacer(),
+              Align(alignment: Alignment.centerLeft, child: badge),
+              InkWell(
+                key: const Key('sidebar-book'),
+                borderRadius: BorderRadius.circular(FlowRadius.segment),
+                onTap: onPickBook,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          book?.name ?? '选择账本',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: FlowText.captionSmall.copyWith(color: t.ink2),
+                        ),
+                      ),
+                      Icon(Icons.unfold_more_rounded, size: 16, color: t.ink3),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

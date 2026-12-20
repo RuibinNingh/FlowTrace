@@ -6,8 +6,10 @@ import '../../core/config/build_profile.dart';
 import '../../core/money/money.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../data/preferences/preferences_controller.dart';
+import '../../ui/ui.dart';
 import '../protection/protection_controller.dart';
 import '../protection/protection_settings_page.dart';
+import '../shared/money_format.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -51,224 +53,161 @@ class _SettingsPageState extends State<SettingsPage> {
     builder: (context, _) => _scaffold(context),
   );
 
-  Widget _scaffold(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('设置')),
-    body: Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+  Widget _scaffold(BuildContext context) {
+    final t = context.ft;
+    final identity = widget.controller.identity;
+    return FtPage(
+      title: '设置',
+      children: [
+        if (localTestBuild)
+          const FtBanner(
+            message: '本机测试构建：可连接本机或局域网的 HTTP 测试服务；公网服务仍须使用 HTTPS。',
+          ),
+        if (widget.preferences != null) ..._preferenceCards(context),
+        if (widget.preferences == null) ...[
+          const FtSectionHeader('外观'),
+          FtGroup(
+            children: [
+              FtChoiceItem<ThemeMode>(
+                key: ValueKey(widget.controller.themeMode),
+                title: '外观',
+                value: widget.controller.themeMode,
+                options: const [
+                  (ThemeMode.system, '跟随系统'),
+                  (ThemeMode.light, '浅色'),
+                  (ThemeMode.dark, '深色'),
+                ],
+                onChanged: (mode) async {
+                  try {
+                    await widget.controller.setTheme(mode);
+                  } catch (_) {
+                    if (context.mounted) showFtToast(context, '外观设置未能保存。');
+                  }
+                },
+              ),
+            ],
+          ),
+        ],
+        const FtSectionHeader('安全与账号'),
+        FtGroup(
           children: [
-            if (localTestBuild) ...[
-              const Card(
-                child: ListTile(
-                  leading: Icon(Icons.science_outlined),
-                  title: Text('本机测试构建'),
-                  subtitle: Text('可连接本机或局域网的 HTTP 测试服务；公网服务仍须使用 HTTPS。'),
+            if (widget.protection?.supported == true)
+              FtListItem(
+                title: '应用保护',
+                subtitle: '启动和切到后台时遮住界面，没记完的内容保留',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ProtectionSettingsPage(controller: widget.protection!),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
+            if (identity != null) ...[
+              FtListItem(
+                title: identity.account?.username ?? '登录账号',
+                subtitle: identity.online ? '账号、可访问的账本与登录设备' : '注册、登录和登录设备',
+                onTap: () => Navigator.pushNamed(context, '/account'),
+              ),
+              FtListItem(
+                title: '导入与导出',
+                subtitle: '从钱迹导入、导出账单、查看导入记录',
+                onTap: () => Navigator.pushNamed(context, '/data-tools'),
+              ),
             ],
-            if (widget.preferences != null) ..._preferenceCards(context),
-            if (widget.protection?.supported == true) ...[
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.lock_outline),
-                  title: const Text('本机应用保护'),
-                  subtitle: const Text('启动和后台遮盖界面，保留完整草稿'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => ProtectionSettingsPage(
-                        controller: widget.protection!,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.monitor_heart_outlined),
-                title: const Text('本机诊断'),
-                subtitle: const Text('查看连接与同步记录，复制脱敏诊断'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.pushNamed(context, '/diagnostics'),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (widget.controller.identity != null) ...[
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.import_export_rounded),
-                  title: const Text('数据迁移与导出'),
-                  subtitle: const Text('预览导入、下载账目、查看与撤销本人迁移批次'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.pushNamed(context, '/data-tools'),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.person_outline_rounded),
-                  title: Text(
-                    widget.controller.identity!.account?.username ?? '登录账号',
-                  ),
-                  subtitle: Text(
-                    widget.controller.identity!.online
-                        ? '账号、可访问账本与登录设备'
-                        : '邀请码注册、登录和会话管理',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.pushNamed(context, '/account'),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '自建服务器',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 12),
-                    const Text('切换地址会打开独立资料空间，原地址的草稿仍保留在本机。'),
-                    const SizedBox(height: 20),
-                    TextField(
-                      key: const Key('server-address'),
-                      controller: _address,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      decoration: InputDecoration(
-                        labelText: '服务器地址',
-                        hintText: 'https://your-server.example',
-                        errorText: _addressError,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      key: const Key('save-server'),
-                      onPressed: _saving
-                          ? null
-                          : () async {
-                              setState(() {
-                                _saving = true;
-                                _addressError = null;
-                              });
-                              try {
-                                await widget.controller.setServerAddress(
-                                  _address.text,
-                                );
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('地址已保存；已切换到对应资料空间。'),
-                                    ),
-                                  );
-                                }
-                              } on FormatException catch (error) {
-                                if (mounted) {
-                                  setState(() => _addressError = error.message);
-                                }
-                              } catch (_) {
-                                if (mounted) {
-                                  setState(
-                                    () => _addressError = '保存失败，原资料空间保持不变。',
-                                  );
-                                }
-                              } finally {
-                                if (mounted) setState(() => _saving = false);
-                              }
-                            },
-                      child: const Text('保存地址'),
-                    ),
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: widget.controller.checkingConnection
-                          ? null
-                          : widget.controller.checkConnection,
-                      child: Text(
-                        widget.controller.checkingConnection ? '正在检查…' : '检查连接',
-                      ),
-                    ),
-                    if (widget.controller.connectionMessage != null) ...[
-                      const SizedBox(height: 12),
-                      Text(widget.controller.connectionMessage!),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (widget.preferences == null)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  child: DropdownButtonFormField<ThemeMode>(
-                    key: ValueKey(widget.controller.themeMode),
-                    initialValue: widget.controller.themeMode,
-                    decoration: const InputDecoration(labelText: '外观'),
-                    items: const [
-                      DropdownMenuItem(
-                        value: ThemeMode.dark,
-                        child: Text('深色'),
-                      ),
-                      DropdownMenuItem(
-                        value: ThemeMode.light,
-                        child: Text('浅色'),
-                      ),
-                      DropdownMenuItem(
-                        value: ThemeMode.system,
-                        child: Text('跟随系统'),
-                      ),
-                    ],
-                    onChanged: (mode) async {
-                      if (mode == null) return;
-                      try {
-                        await widget.controller.setTheme(mode);
-                      } catch (_) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('外观设置未能保存。')),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                ),
-              ),
-            const SizedBox(height: 24),
-            const Text(
-              '流迹 FlowTrace · 0.1.0\n离线记账 · 多端同步 · 自建服务器',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey),
+            FtListItem(
+              title: '本机诊断',
+              subtitle: '查看连接与同步记录，复制给开发者',
+              onTap: () => Navigator.pushNamed(context, '/diagnostics'),
             ),
           ],
         ),
-      ),
-    ),
-  );
+        const FtSectionHeader('服务器'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '换成自己的服务器时填写。切换地址后，原地址下没记完的内容仍保留在这台设备上。',
+                style: FlowText.caption.copyWith(color: t.ink2),
+              ),
+              const SizedBox(height: FlowSpace.x4),
+              TextField(
+                key: const Key('server-address'),
+                controller: _address,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: '服务器地址',
+                  hintText: 'https://your-server.example',
+                  errorText: _addressError,
+                ),
+              ),
+              const SizedBox(height: FlowSpace.x3),
+              Wrap(
+                spacing: FlowSpace.x2,
+                runSpacing: FlowSpace.x2,
+                children: [
+                  FtButton(
+                    '保存地址',
+                    key: const Key('save-server'),
+                    busy: _saving,
+                    onPressed: _saveAddress,
+                  ),
+                  FtButton.quiet(
+                    widget.controller.checkingConnection ? '正在检查…' : '检查连接',
+                    onPressed: widget.controller.checkingConnection
+                        ? null
+                        : widget.controller.checkConnection,
+                  ),
+                ],
+              ),
+              if (widget.controller.connectionMessage != null) ...[
+                const SizedBox(height: FlowSpace.x3),
+                Text(
+                  widget.controller.connectionMessage!,
+                  style: FlowText.caption.copyWith(color: t.ink2),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: FlowSpace.x12),
+          child: Text(
+            '流迹 FlowTrace\n离线记账 · 自动同步 · 自建服务器',
+            textAlign: TextAlign.center,
+            style: FlowText.captionSmall.copyWith(color: t.ink2),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _saveAddress() async {
+    setState(() {
+      _saving = true;
+      _addressError = null;
+    });
+    try {
+      await widget.controller.setServerAddress(_address.text);
+      if (mounted) showFtToast(context, '地址已保存，已切换到这个服务器。');
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _addressError = error.message);
+    } catch (_) {
+      if (mounted) setState(() => _addressError = '保存失败，原来的设置没有改动。');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   Future<void> _savePreferences(AppPreferences next) async {
     try {
       await widget.preferences!.update(next);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(widget.preferences?.error ?? '本机设置未能保存，仍使用上次已保存的设置。'),
-          ),
-        );
+        showFtToast(context, widget.preferences?.error ?? '设置未能保存，仍使用上次的设置。');
       }
     }
   }
@@ -279,10 +218,10 @@ class _SettingsPageState extends State<SettingsPage> {
     String subtitle,
     bool value,
     AppPreferences Function(bool) change,
-  ) => SwitchListTile.adaptive(
+  ) => FtSwitchItem(
     key: Key(key),
-    title: Text(title),
-    subtitle: Text(subtitle),
+    title: title,
+    subtitle: subtitle,
     value: value,
     onChanged:
         !widget.preferences!.ready ||
@@ -305,352 +244,248 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     final sample = Money('CNY', 2, BigInt.from(123456));
     return [
-      const Padding(
-        padding: EdgeInsets.only(bottom: 16),
-        child: Text(
-          '以下外观、显示与功能入口设置仅保存在此设备或浏览器，不随账号同步。账本币种、月起始日、分类等业务设置在对应账本管理并同步。',
-        ),
-      ),
       if (controller.error != null) ...[
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(controller.error!),
-                if (controller.needsRecovery) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    key: const Key('preferences-restore-defaults'),
-                    onPressed: !controller.ready || controller.saving
-                        ? null
-                        : () async {
-                            try {
-                              await controller.restoreDefaults();
-                            } catch (_) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('设置恢复未能完成，原始值仍保留。'),
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                    child: const Text('保存默认设置，并保留原值备份'),
-                  ),
-                ],
-                if (!controller.ready) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    key: const Key('preferences-reload'),
-                    onPressed: controller.saving
-                        ? null
-                        : () async {
-                            try {
-                              await controller.initialize();
-                            } catch (_) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('本机设置仍不能读取，原值未改动。'),
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                    child: const Text('重新读取本机设置'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-      ],
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        FtBanner(danger: true, message: controller.error!),
+        Padding(
+          padding: ftPagePadding(context, bottom: FlowSpace.x2),
+          child: Wrap(
+            spacing: FlowSpace.x2,
             children: [
-              Text('主题与显示', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<ThemeMode>(
-                key: ValueKey('preferences-theme-${value.themeMode.name}'),
-                initialValue: value.themeMode,
-                decoration: const InputDecoration(labelText: '外观'),
-                items: const [
-                  DropdownMenuItem(value: ThemeMode.dark, child: Text('深色')),
-                  DropdownMenuItem(value: ThemeMode.light, child: Text('浅色')),
-                  DropdownMenuItem(
-                    value: ThemeMode.system,
-                    child: Text('跟随系统'),
-                  ),
-                ],
-                onChanged: !enabled
-                    ? null
-                    : (mode) {
-                        if (mode != null) {
-                          _savePreferences(value.copyWith(themeMode: mode));
-                        }
-                      },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<IncomeExpenseColors>(
-                key: ValueKey(
-                  'preferences-colors-${value.incomeExpenseColors.name}',
+              if (controller.needsRecovery)
+                FtButton.quiet(
+                  '恢复默认设置（保留原值备份）',
+                  key: const Key('preferences-restore-defaults'),
+                  onPressed: !controller.ready || controller.saving
+                      ? null
+                      : () async {
+                          try {
+                            await controller.restoreDefaults();
+                          } catch (_) {
+                            if (context.mounted) {
+                              showFtToast(context, '没能恢复，原来的设置仍保留。');
+                            }
+                          }
+                        },
                 ),
-                initialValue: value.incomeExpenseColors,
-                decoration: const InputDecoration(labelText: '收支颜色'),
-                items: const [
-                  DropdownMenuItem(
-                    value: IncomeExpenseColors.expenseRed,
-                    child: Text('支出红色 · 收入绿色'),
-                  ),
-                  DropdownMenuItem(
-                    value: IncomeExpenseColors.incomeRed,
-                    child: Text('收入红色 · 支出绿色'),
-                  ),
-                ],
-                onChanged: !enabled
-                    ? null
-                    : (colors) {
-                        if (colors != null) {
-                          _savePreferences(
-                            value.copyWith(incomeExpenseColors: colors),
-                          );
-                        }
-                      },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<bool>(
-                key: ValueKey('preferences-week-${value.weekStartsMonday}'),
-                initialValue: value.weekStartsMonday,
-                decoration: const InputDecoration(labelText: '每周第一天'),
-                items: const [
-                  DropdownMenuItem(value: true, child: Text('星期一')),
-                  DropdownMenuItem(value: false, child: Text('星期日')),
-                ],
-                onChanged: !enabled
-                    ? null
-                    : (monday) {
-                        if (monday != null) {
-                          _savePreferences(
-                            value.copyWith(weekStartsMonday: monday),
-                          );
-                        }
-                      },
-              ),
-              _switch(
-                'preferences-thousands',
-                '金额千分位',
-                '显示分组，不改变账务金额或输入格式',
-                value.groupThousands,
-                (next) => value.copyWith(groupThousands: next),
-              ),
-              _switch(
-                'preferences-hide-amounts',
-                '隐藏金额',
-                '在汇总与账单列表中遮盖金额',
-                value.hideAmounts,
-                (next) => value.copyWith(hideAmounts: next),
-              ),
-              const ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('语言'),
-                subtitle: Text('简体中文（当前支持）'),
-              ),
+              if (!controller.ready)
+                FtButton.quiet(
+                  '重新读取设置',
+                  key: const Key('preferences-reload'),
+                  onPressed: controller.saving
+                      ? null
+                      : () async {
+                          try {
+                            await controller.initialize();
+                          } catch (_) {
+                            if (context.mounted) {
+                              showFtToast(context, '设置仍读取不了，原来的设置没有改动。');
+                            }
+                          }
+                        },
+                ),
             ],
           ),
         ),
-      ),
-      const SizedBox(height: 16),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                child: Text(
-                  '账单显示效果',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-              ListTile(
-                key: const Key('preferences-bill-preview'),
-                leading: value.showCategoryIcons
-                    ? const Icon(Icons.restaurant_outlined)
-                    : null,
-                title: Text(preview.title),
-                subtitle: preview.subtitle == null
-                    ? null
-                    : Text(preview.subtitle!),
-                trailing: Text(
-                  '${value.hideAmounts ? '' : '-'}${value.formatMoney(sample)}',
-                  style: TextStyle(color: value.expenseColor),
-                ),
-              ),
-              _switch(
-                'preferences-icons',
-                '分类图标',
-                '账单列表显示分类图标',
-                value.showCategoryIcons,
-                (next) => value.copyWith(showCategoryIcons: next),
-              ),
-              _switch(
-                'preferences-full-category',
-                '完整分类',
-                '同时显示一级和二级分类',
-                value.showFullCategory,
-                (next) => value.copyWith(showFullCategory: next),
-              ),
-              _switch(
-                'preferences-note-first',
-                '备注优先',
-                '有备注时在标题位置展示备注',
-                value.preferNote,
-                (next) => value.copyWith(preferNote: next),
-              ),
-            ],
-          ),
-        ),
-      ),
-      const SizedBox(height: 16),
-      Card(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-              child: Text(
-                '首页卡片',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            _switch(
-              'preferences-home-summary',
-              '收支汇总',
-              '首页显示本期收入、支出和结余',
-              value.showHomeSummary,
-              (next) => value.copyWith(showHomeSummary: next),
-            ),
-            _switch(
-              'preferences-home-budget',
-              '预算卡片',
-              '首页显示预算使用情况',
-              value.showHomeBudget,
-              (next) => value.copyWith(showHomeBudget: next),
-            ),
-            _switch(
-              'preferences-home-trend',
-              '趋势卡片',
-              '首页显示本期每日收支趋势',
-              value.showHomeTrend,
-              (next) => value.copyWith(showHomeTrend: next),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 16),
-      Card(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-              child: Text(
-                '功能入口',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Text('关闭只简化新建时的入口，已有账单字段和历史记录保留。'),
-            ),
-            _switch(
-              'preferences-assets',
-              '资产管理',
-              '显示私人资产及账户相关入口',
-              value.assetsEnabled,
-              (next) => value.copyWith(assetsEnabled: next),
-            ),
-            _switch(
-              'preferences-currencies',
-              '多币种',
-              '新建账单可选择其他币种',
-              value.multiCurrencyEnabled,
-              (next) => value.copyWith(multiCurrencyEnabled: next),
-            ),
-            _switch(
-              'preferences-reimbursements',
-              '报销',
-              '显示报销相关入口',
-              value.reimbursementsEnabled,
-              (next) => value.copyWith(reimbursementsEnabled: next),
-            ),
-            _switch(
-              'preferences-discount',
-              '优惠',
-              '新建支出可填写优惠金额',
-              value.discountEnabled,
-              (next) => value.copyWith(discountEnabled: next),
-            ),
-            _switch(
-              'preferences-bill-time',
-              '账单时间',
-              '新建账单可精确到具体时刻',
-              value.billTimeEnabled,
-              (next) => value.copyWith(billTimeEnabled: next),
-            ),
-            _switch(
-              'preferences-images',
-              '账单图片',
-              '新建账单可添加图片',
-              value.billImagesEnabled,
-              (next) => value.copyWith(billImagesEnabled: next),
-            ),
-            _switch(
-              'preferences-flags',
-              '账单标记',
-              '新建账单可独立设置收支与预算标记',
-              value.billFlagsEnabled,
-              (next) => value.copyWith(billFlagsEnabled: next),
-            ),
-            _switch(
-              'preferences-tags',
-              '标签',
-              '新建账单可添加标签',
-              value.tagsEnabled,
-              (next) => value.copyWith(tagsEnabled: next),
-            ),
-            _switch(
-              'preferences-quick-entry',
-              '秒开记账',
-              '启动并解锁后进入当前账本的记账页',
-              value.quickEntry,
-              (next) => value.copyWith(quickEntry: next),
-            ),
-          ],
-        ),
-      ),
-      if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) ...[
-        const SizedBox(height: 16),
-        const Card(
-          child: ListTile(
-            leading: Icon(Icons.devices_outlined),
-            title: Text('平台能力'),
-            subtitle: Text('此平台使用文件选择与本机保护密码，不提供 Android 桌面小部件、震动反馈或系统生物解锁。'),
-          ),
-        ),
       ],
-      const SizedBox(height: 16),
+      const FtSectionHeader('外观与显示', caption: '只对这台设备生效'),
+      FtGroup(
+        children: [
+          FtChoiceItem<ThemeMode>(
+            key: ValueKey('preferences-theme-${value.themeMode.name}'),
+            title: '外观',
+            value: value.themeMode,
+            options: const [
+              (ThemeMode.system, '跟随系统'),
+              (ThemeMode.light, '浅色'),
+              (ThemeMode.dark, '深色'),
+            ],
+            onChanged: !enabled
+                ? null
+                : (mode) => _savePreferences(value.copyWith(themeMode: mode)),
+          ),
+          FtChoiceItem<IncomeExpenseColors>(
+            key: ValueKey(
+              'preferences-colors-${value.incomeExpenseColors.name}',
+            ),
+            title: '收支颜色',
+            value: value.incomeExpenseColors,
+            options: const [
+              (IncomeExpenseColors.expenseRed, '支出黑色 · 收入绿色'),
+              (IncomeExpenseColors.incomeRed, '收入红色 · 支出绿色'),
+            ],
+            onChanged: !enabled
+                ? null
+                : (colors) => _savePreferences(
+                    value.copyWith(incomeExpenseColors: colors),
+                  ),
+          ),
+          FtChoiceItem<bool>(
+            key: ValueKey('preferences-week-${value.weekStartsMonday}'),
+            title: '每周第一天',
+            value: value.weekStartsMonday,
+            options: const [(true, '星期一'), (false, '星期日')],
+            onChanged: !enabled
+                ? null
+                : (monday) => _savePreferences(
+                    value.copyWith(weekStartsMonday: monday),
+                  ),
+          ),
+          _switch(
+            'preferences-thousands',
+            '金额千分位',
+            '只改变显示，不改变金额',
+            value.groupThousands,
+            (next) => value.copyWith(groupThousands: next),
+          ),
+          _switch(
+            'preferences-hide-amounts',
+            '隐藏金额',
+            '在汇总和账单列表里遮住金额',
+            value.hideAmounts,
+            (next) => value.copyWith(hideAmounts: next),
+          ),
+        ],
+      ),
+      const FtSectionHeader('账单显示'),
+      FtLedgerRow(
+        key: const Key('preferences-bill-preview'),
+        leading: value.showCategoryIcons ? FtGlyph.of('晚餐') : null,
+        title: preview.title,
+        subtitle: preview.subtitle,
+        divider: false,
+        trailing: FtAmount(
+          MoneyFormat.signed(value, sample, 'expense'),
+          tone: FtTone.expense,
+          color: MoneyFormat.colorOverride(context, value, FtTone.expense),
+        ),
+      ),
+      FtGroup(
+        children: [
+          _switch(
+            'preferences-icons',
+            '分类字标',
+            '账单前显示分类的第一个字',
+            value.showCategoryIcons,
+            (next) => value.copyWith(showCategoryIcons: next),
+          ),
+          _switch(
+            'preferences-full-category',
+            '完整分类',
+            '同时显示一级和二级分类',
+            value.showFullCategory,
+            (next) => value.copyWith(showFullCategory: next),
+          ),
+          _switch(
+            'preferences-note-first',
+            '备注优先',
+            '有备注时把备注放在标题位置',
+            value.preferNote,
+            (next) => value.copyWith(preferNote: next),
+          ),
+        ],
+      ),
+      const FtSectionHeader('首页'),
+      FtGroup(
+        children: [
+          _switch(
+            'preferences-home-summary',
+            '本期收支',
+            '首页顶部显示支出、收入和结余',
+            value.showHomeSummary,
+            (next) => value.copyWith(showHomeSummary: next),
+          ),
+          _switch(
+            'preferences-home-budget',
+            '预算进度',
+            '首页显示本月预算还剩多少',
+            value.showHomeBudget,
+            (next) => value.copyWith(showHomeBudget: next),
+          ),
+          _switch(
+            'preferences-home-trend',
+            '每日支出与分类',
+            '宽屏首页右侧显示每日支出和花在哪儿',
+            value.showHomeTrend,
+            (next) => value.copyWith(showHomeTrend: next),
+          ),
+        ],
+      ),
+      const FtSectionHeader('功能', caption: '关闭只隐藏入口，已有记录保留'),
+      FtGroup(
+        children: [
+          _switch(
+            'preferences-assets',
+            '资金账户',
+            '显示净资产和各账户余额',
+            value.assetsEnabled,
+            (next) => value.copyWith(assetsEnabled: next),
+          ),
+          _switch(
+            'preferences-currencies',
+            '多币种',
+            '记账时可以选择其他币种',
+            value.multiCurrencyEnabled,
+            (next) => value.copyWith(multiCurrencyEnabled: next),
+          ),
+          _switch(
+            'preferences-reimbursements',
+            '报销',
+            '显示报销相关入口',
+            value.reimbursementsEnabled,
+            (next) => value.copyWith(reimbursementsEnabled: next),
+          ),
+          _switch(
+            'preferences-discount',
+            '优惠',
+            '记支出时可以填写优惠金额',
+            value.discountEnabled,
+            (next) => value.copyWith(discountEnabled: next),
+          ),
+          _switch(
+            'preferences-bill-time',
+            '账单时间',
+            '记账时可以精确到几点几分',
+            value.billTimeEnabled,
+            (next) => value.copyWith(billTimeEnabled: next),
+          ),
+          _switch(
+            'preferences-images',
+            '账单图片',
+            '记账时可以添加图片',
+            value.billImagesEnabled,
+            (next) => value.copyWith(billImagesEnabled: next),
+          ),
+          _switch(
+            'preferences-flags',
+            '不计入统计 / 预算',
+            '记账时可以把某笔排除在统计或预算之外',
+            value.billFlagsEnabled,
+            (next) => value.copyWith(billFlagsEnabled: next),
+          ),
+          _switch(
+            'preferences-tags',
+            '标签',
+            '记账时可以添加标签',
+            value.tagsEnabled,
+            (next) => value.copyWith(tagsEnabled: next),
+          ),
+          _switch(
+            'preferences-quick-entry',
+            '打开就记账',
+            '启动或解锁后直接进入记一笔',
+            value.quickEntry,
+            (next) => value.copyWith(quickEntry: next),
+          ),
+        ],
+      ),
+      if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows)
+        Padding(
+          padding: ftPagePadding(context, top: FlowSpace.x4),
+          child: Text(
+            '这个平台用文件选择和本机密码保护，不提供 Android 桌面小部件、震动反馈或生物识别解锁。',
+            style: FlowText.captionSmall.copyWith(color: context.ft.ink2),
+          ),
+        ),
     ];
   }
 }

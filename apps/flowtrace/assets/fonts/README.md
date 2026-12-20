@@ -57,3 +57,17 @@
 | [LICENSE/Roboto.txt](LICENSE/Roboto.txt) | 两字体共同nameID0版权声明＋两个换行＋完整官方LICENSE | 11406 | `6e22432ba5eda75defb312cb88be7aebd4647c86d93d036ea2b75229e58afcd1` |
 
 官方LICENSE Git blob SHA1为`261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`，本地原文与公开API一致。应用应打包并向标准许可页注册含Google版权及完整Apache 2.0条文的`Roboto.txt`；同时保留上述原始LICENSE来源记录。本次字体文件验证不能证明新FontManifest、离线网络请求或CanvasKit页面已经验收，这些由集成构建后另验。
+
+## Manrope（数字与拉丁字母）
+
+2026-12-20（Asia/Shanghai）为“纸面账页”设计系统加入。来源为 Google Fonts CSS2 接口 `family=Manrope:wght@{400,500,600,700}` 返回的官方静态 TTF（gstatic `manrope/v23`），许可为 SIL OFL 1.1，许可原文取自 [google/fonts `ofl/manrope/OFL.txt`](https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/OFL.txt)。未修改字形，未子集化。中文仍由上文 Noto Sans CJK SC 作为 fallback。
+
+| 本地文件 | 字重 | 字节数 | SHA256 |
+|---|---:|---:|---|
+| Manrope-Regular.ttf | 400 | 96200 | `ed335894f8d954263675f7e457bf657374d8b7be629be4dc43aef97c309ad3ae` |
+| Manrope-Medium.ttf | 500 | 96300 | `437dc9f921739a6893128fa4dfc299424951148475815a9a213a46457878c42b` |
+| Manrope-SemiBold.ttf | 600 | 96348 | `68ed4be49ec7d32f07b42f9232dc01ca1df7a77be1d9b0731aac74db58235f34` |
+| Manrope-Bold.ttf | 700 | 96188 | `ea1f264039fed13fd36e6d6f49fcae4fe7007def02cf2972b5c7f6d6f1349d06` |
+| LICENSE/Manrope-OFL.txt | — | — | `58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b` |
+
+许可文本在 `lib/core/config/bundled_licenses.dart` 注册到标准许可页。

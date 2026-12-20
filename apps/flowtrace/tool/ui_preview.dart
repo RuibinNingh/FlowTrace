@@ -64,16 +64,25 @@ Future<void> main() async {
       entityId: _id(10),
       scopeId: space.userId,
       payload: {
-        'name': '日常生活 · 合成演示',
+        'name': '日常生活',
         'currency': 'CNY',
         'timezone': 'Asia/Shanghai',
         'month_start_day': 1,
       },
     );
     for (final item in [
-      (11, '餐饮', 'food'),
-      (12, '交通', 'transport'),
-      (13, '购物', 'shopping'),
+      (11, '餐饮', 'food', 'expense'),
+      (12, '交通', 'transport', 'expense'),
+      (13, '购物', 'shopping', 'expense'),
+      (14, '日用', 'home', 'expense'),
+      (15, '居住', 'home', 'expense'),
+      (16, '娱乐', 'book', 'expense'),
+      (17, '通讯', 'book', 'expense'),
+      (18, '医疗', 'health', 'expense'),
+      (19, '人情', 'book', 'expense'),
+      (20, '学习', 'book', 'expense'),
+      (21, '工资', 'book', 'income'),
+      (22, '红包', 'book', 'income'),
     ]) {
       await app.ledger.save(
         space,
@@ -82,53 +91,88 @@ Future<void> main() async {
         scopeId: _id(10),
         payload: {
           'name': item.$2,
-          'kind': 'expense',
+          'kind': item.$4,
           'parent_id': null,
           'icon': item.$3,
           'sort_order': item.$1,
         },
       );
     }
+    // Synthetic month mirroring the paper-ledger prototype (only past days).
+    var serial = 100;
     for (final item in [
-      (101, 2, 11, '3600', '早餐与咖啡'),
-      (102, 5, 12, '2800', '周末出行'),
-      (103, 8, 13, '26900', '生活用品'),
-      (104, 13, 11, '6800', '朋友聚餐'),
-      (105, 18, 12, '4500', '通勤交通'),
-      (106, 22, 11, '3200', '午餐'),
-      (107, 25, 13, '18900', '日用补给'),
-      (108, 27, 11, '4800', '晚餐'),
+      (1, 11, '850', '早餐'),
+      (1, 12, '400', '地铁'),
+      (1, 15, '280000', '本月房租'),
+      (2, 11, '2600', '午饭'),
+      (2, 14, '6430', '超市'),
+      (3, 11, '3800', '晚饭'),
+      (3, 17, '5000', '话费充值'),
+      (4, 12, '2360', '打车'),
+      (4, 11, '1800', '咖啡'),
+      (5, 13, '45900', '冬季外套'),
+      (6, 16, '7600', '电影 · 两张'),
+      (6, 11, '16800', '朋友聚餐'),
+      (7, 11, '900', '早餐'),
+      (8, 12, '400', '地铁'),
+      (8, 11, '2400', '午饭'),
+      (9, 20, '8900', '技术书'),
+      (10, 11, '2700', '午饭'),
+      (11, 18, '3680', '感冒药'),
+      (12, 13, '29900', '耳机'),
+      (12, 11, '3200', '外卖'),
+      (13, 16, '6800', '游戏'),
+      (14, 11, '18600', '火锅'),
+      (14, 12, '3100', '打车'),
+      (15, 14, '4590', '洗衣液、纸巾'),
+      (16, 11, '2500', '午饭'),
+      (16, 12, '400', '地铁'),
+      (17, 19, '12000', '同事生日礼物'),
+      (17, 11, '4200', '晚饭'),
+      (18, 11, '2200', '咖啡'),
+      (18, 12, '400', '地铁'),
+      (19, 13, '15900', '书架'),
+      (19, 11, '2800', '午饭'),
+      (20, 11, '4800', '早午餐'),
     ]) {
+      if (item.$1 > now.day) continue;
       await app.ledger.save(
         space,
         entityType: 'bill',
-        entityId: _id(item.$1),
+        entityId: _id(serial++),
         scopeId: _id(10),
         payload: {
           'book_id': _id(10),
           'bill_type': 'expense',
-          'category_id': _id(item.$3),
-          'money': money(item.$4),
-          'business_date': day(item.$2),
+          'category_id': _id(item.$2),
+          'money': money(item.$3),
+          'business_date': day(item.$1),
           'business_timezone': 'Asia/Shanghai',
-          'note': item.$5,
+          'note': item.$4,
         },
       );
     }
-    await app.ledger.save(
-      space,
-      entityType: 'bill',
-      entityId: _id(110),
-      scopeId: _id(10),
-      payload: {
-        'book_id': _id(10),
-        'bill_type': 'income',
-        'money': money('1200000'),
-        'business_date': day(10),
-        'business_timezone': 'Asia/Shanghai',
-        'note': '合成收入',
-      },
-    );
+    for (final item in [
+      (10, 21, '1200000', '本月工资'),
+      (20, 22, '20000', '收到红包'),
+    ]) {
+      if (item.$1 > now.day) continue;
+      await app.ledger.save(
+        space,
+        entityType: 'bill',
+        entityId: _id(serial++),
+        scopeId: _id(10),
+        payload: {
+          'book_id': _id(10),
+          'bill_type': 'income',
+          'category_id': _id(item.$2),
+          'money': money(item.$3),
+          'business_date': day(item.$1),
+          'business_timezone': 'Asia/Shanghai',
+          'note': item.$4,
+        },
+      );
+    }
     await app.ledger.save(
       space,
       entityType: 'budget',
@@ -138,7 +182,7 @@ Future<void> main() async {
         'period_start': day(1),
         'period_end_exclusive':
             '${DateTime(now.year, now.month + 1).year}-${DateTime(now.year, now.month + 1).month.toString().padLeft(2, '0')}-01',
-        'total': money('300000'),
+        'total': money('600000'),
         'categories': [],
         'carry_forward': false,
       },

@@ -1,0 +1,395 @@
+import 'package:flutter/material.dart';
+
+import '../ui.dart';
+
+/// 组件陈列页（路由 `/ui-gallery`，入口“我的 → 帮助与反馈 → 界面组件”）。
+///
+/// 新增组件时在这里加一个示例；做页面时先在这里找现成的控件。
+class UiGalleryPage extends StatefulWidget {
+  const UiGalleryPage({super.key});
+  @override
+  State<UiGalleryPage> createState() => _UiGalleryPageState();
+}
+
+class _UiGalleryPageState extends State<UiGalleryPage> {
+  String _kind = 'expense';
+  String _filter = 'all';
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    Widget swatch(String name, Color color) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(FlowRadius.glyph),
+            border: Border.all(color: t.line),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(name, style: FlowText.tag.copyWith(color: t.ink2)),
+      ],
+    );
+    return FtPage(
+      title: '界面组件',
+      children: [
+        const FtSectionHeader('颜色令牌', caption: 'context.ft'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              swatch('ground', t.ground),
+              swatch('surface', t.surface),
+              swatch('surface2', t.surface2),
+              swatch('line', t.line),
+              swatch('ink', t.ink),
+              swatch('ink2', t.ink2),
+              swatch('ink3', t.ink3),
+              swatch('accent', t.accent),
+              swatch('income', t.income),
+              swatch('danger', t.danger),
+            ],
+          ),
+        ),
+        const FtSectionHeader('大数字', caption: 'FtHeroBlock'),
+        FtHeroBlock(
+          children: [
+            const FtHeroNumber(label: '12月支出', prefix: '¥', value: '5,039.10'),
+            const SizedBox(height: FlowSpace.x4),
+            const FtKeyValues([
+              FtKeyValue('收入', '12,200.00', tone: FtTone.income),
+              FtKeyValue('结余', '7,160.90'),
+            ]),
+            const SizedBox(height: FlowSpace.x5),
+            const FtMeter(value: .84, left: '预算 6,000.00', right: '还剩 960.90'),
+            const SizedBox(height: FlowSpace.x4),
+            const FtMeter(
+              value: 1.2,
+              over: true,
+              left: '预算 6,000.00',
+              right: '超出 1,200.00',
+            ),
+          ],
+        ),
+        const FtSectionHeader('账单行', caption: 'FtDayHeader / FtLedgerRow'),
+        const FtDayHeader(
+          title: '今天',
+          caption: '12月20日 周日',
+          trailing: '支出 48.00　收入 200.00',
+        ),
+        FtLedgerRow(
+          leading: FtGlyph.of('餐饮'),
+          title: '餐饮',
+          subtitle: '早午餐 · 微信零钱',
+          trailing: const FtAmount('−48.00'),
+          onTap: () {},
+        ),
+        FtLedgerRow(
+          leading: FtGlyph.of('工资', glyph: '薪', tone: FtGlyphTone.income),
+          title: '工资',
+          subtitle: '12月工资 · 招行储蓄卡',
+          trailing: const FtAmount('+12,000.00', tone: FtTone.income),
+          onTap: () {},
+        ),
+        FtLedgerRow(
+          leading: FtGlyph.of('购物'),
+          title: '购物',
+          tag: '退款',
+          subtitle: '原支出 11月11日 衣服',
+          trailing: const FtAmount('+408.20', tone: FtTone.refund),
+          highlight: true,
+          divider: false,
+          onTap: () {},
+        ),
+        const FtSectionHeader('字标', caption: 'FtGlyph'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: const Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FtGlyph('餐', size: FtGlyphSize.small),
+              FtGlyph('交'),
+              FtGlyph('薪', tone: FtGlyphTone.income),
+              FtGlyph('购', tone: FtGlyphTone.accent),
+              FtGlyph('宵', tone: FtGlyphTone.pending),
+              FtGlyph('钱', size: FtGlyphSize.large),
+              FtGlyph('', icon: Icons.swap_horiz_rounded),
+            ],
+          ),
+        ),
+        const FtSectionHeader('按钮', caption: 'FtButton'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FtButton('导入 105 笔', onPressed: () {}),
+              FtButton.quiet('撤销这次导入', onPressed: () {}),
+              FtButton.text(
+                '复制诊断信息',
+                icon: Icons.copy_rounded,
+                onPressed: () {},
+              ),
+              FtButton.danger(
+                '删除',
+                icon: Icons.delete_outline_rounded,
+                onPressed: () {},
+              ),
+              FtButton('正在导入…', busy: true, onPressed: () {}),
+              const FtButton('请先完成上方选择', onPressed: null),
+            ],
+          ),
+        ),
+        const FtSectionHeader(
+          '选择',
+          caption: 'FtSegmented / FtFilterChip / FtPillButton / FtTag',
+        ),
+        Padding(
+          padding: ftPagePadding(context, bottom: 12),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FtSegmented<String>(
+              segments: const [
+                ('expense', '支出'),
+                ('income', '收入'),
+                ('transfer', '转账'),
+              ],
+              selected: _kind,
+              onChanged: (v) => setState(() => _kind = v),
+            ),
+          ),
+        ),
+        FtChipRow(
+          children: [
+            for (final (key, label, count) in const [
+              ('all', '全部', 105),
+              ('expense', '支出', 97),
+              ('income', '收入', 5),
+              ('refund', '退款', 3),
+            ])
+              FtFilterChip(
+                label,
+                count: count,
+                selected: _filter == key,
+                onTap: () => setState(() => _filter = key),
+              ),
+          ],
+        ),
+        Padding(
+          padding: ftPagePadding(context, top: 12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FtPillButton('今天', onTap: () {}),
+              FtPillButton('微信零钱', onTap: () {}),
+              FtPillButton('更多', icon: Icons.tune_rounded, onTap: () {}),
+              const FtTag('同名'),
+              const FtTag('将新建', tone: FtTagTone.accent),
+              const FtTag('有冲突', tone: FtTagTone.danger),
+              const FtTag('已关联', tone: FtTagTone.income),
+            ],
+          ),
+        ),
+        const FtSectionHeader('柱状图', caption: 'FtBarChart'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: FtBarChart(
+            bars: [
+              for (var i = 0; i < 31; i++)
+                FtBar(
+                  value: i > 19
+                      ? 0
+                      : const [
+                              8,
+                              0,
+                              38,
+                              64,
+                              23,
+                              459,
+                              168,
+                              9,
+                              28,
+                              89,
+                              27,
+                              37,
+                              331,
+                              68,
+                              217,
+                              46,
+                              29,
+                              162,
+                              2800,
+                              187,
+                            ][i] *
+                            100.0,
+                  label: '12月${i + 1}日',
+                  valueText:
+                      '¥${const [8, 0, 38, 64, 23, 459, 168, 9, 28, 89, 27, 37, 331, 68, 217, 46, 29, 162, 2800, 187][i > 19 ? 0 : i]}.00',
+                  axisLabel: i % 7 == 0 ? '${i + 1}日' : null,
+                  highlight: i == 19,
+                  future: i > 19,
+                ),
+            ],
+            tickFormat: (v) => (v / 100).round().toString(),
+          ),
+        ),
+        const FtSectionHeader('排行', caption: 'FtRankItem'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: const Column(
+            children: [
+              FtRankItem(
+                glyph: '住',
+                name: '居住',
+                amount: '2,800.00',
+                share: '56%',
+                ratio: 1,
+                first: true,
+              ),
+              FtRankItem(
+                glyph: '购',
+                name: '购物',
+                amount: '917.00',
+                share: '18%',
+                ratio: .33,
+              ),
+            ],
+          ),
+        ),
+        const FtSectionHeader('列表组', caption: 'FtGroup / FtListItem'),
+        FtGroup(
+          children: [
+            FtListItem(
+              feature: true,
+              leading: const FtGlyph('钱', size: FtGlyphSize.large),
+              title: '从钱迹导入',
+              subtitle: '把以前的账单搬进流迹，大约一分钟',
+              onTap: () {},
+            ),
+            FtListItem(title: '当前账本', value: '日常生活', onTap: () {}),
+            FtListItem(title: '退出登录', danger: true, onTap: () {}),
+          ],
+        ),
+        const FtSectionHeader(
+          '流程与反馈',
+          caption: 'FtStepBar / FtProgressList / FtBanner / FtSyncBadge',
+        ),
+        Padding(
+          padding: ftPagePadding(context, bottom: 16),
+          child: const FtStepBar(steps: ['选择文件', '核对分类', '确认导入'], current: 1),
+        ),
+        Padding(
+          padding: ftPagePadding(context, bottom: 8),
+          child: const FtProgressList(
+            progress: .72,
+            items: [
+              ('上传文件', FtProgressState.done),
+              ('读取账单　105 笔', FtProgressState.done),
+              ('对照你的分类', FtProgressState.running),
+            ],
+          ),
+        ),
+        FtBanner(
+          message: '刚从钱迹导入 105 笔账单',
+          action: '撤销',
+          onAction: () {},
+          onClose: () {},
+        ),
+        Padding(
+          padding: ftPagePadding(context),
+          child: const Wrap(
+            spacing: 12,
+            children: [
+              FtSyncBadge(state: FtSyncState.synced, text: '已同步'),
+              FtSyncBadge(state: FtSyncState.pending, text: '1 笔待同步'),
+              FtSyncBadge(state: FtSyncState.offline, text: '离线 · 3 笔待同步'),
+              FtSyncBadge(state: FtSyncState.attention, text: '2 笔需要核对'),
+            ],
+          ),
+        ),
+        const FtSectionHeader(
+          '弹层与提示',
+          caption: 'showFtSheet / showFtConfirm / showFtToast',
+        ),
+        Padding(
+          padding: ftPagePadding(context),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FtButton.quiet(
+                '打开选择器',
+                onPressed: () => showFtSheet<void>(
+                  context,
+                  title: '「宵夜」对应到',
+                  builder: (sheet) => Column(
+                    children: [
+                      FtPickItem(
+                        leading: const FtGlyph(
+                          '宵',
+                          size: FtGlyphSize.small,
+                          tone: FtGlyphTone.pending,
+                        ),
+                        title: '新建分类「宵夜」',
+                        subtitle: '支出分类，导入时一起创建',
+                        selected: true,
+                        onTap: () => Navigator.pop(sheet),
+                      ),
+                      const FtPickGroup('相近'),
+                      FtPickItem(
+                        leading: const FtGlyph('餐', size: FtGlyphSize.small),
+                        title: '餐饮',
+                        onTap: () => Navigator.pop(sheet),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              FtButton.quiet(
+                '确认对话框',
+                onPressed: () => showFtConfirm(
+                  context,
+                  title: '撤销这次导入？',
+                  message: '会删除这次导入的 105 笔账单和新建的分类。',
+                  confirm: '撤销导入',
+                ),
+              ),
+              FtButton.quiet(
+                '轻提示',
+                busy: _busy,
+                onPressed: () => showFtToast(
+                  context,
+                  '已记一笔 · 餐饮 −32.50',
+                  action: '撤销',
+                  onAction: () => setState(() => _busy = false),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const FtSectionHeader('空状态', caption: 'FtEmpty'),
+        FtEmpty(
+          label: '11月',
+          title: '这个月还没有账单',
+          message: '以前在钱迹记过账？把导出的文件导入进来，历史账单就都在这里了。',
+          action: '从钱迹导入',
+          onAction: () {},
+          secondary: '记一笔',
+          onSecondary: () {},
+        ),
+      ],
+    );
+  }
+}

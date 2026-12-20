@@ -6,6 +6,12 @@
 
 > **当前生产包授权（2026-10-24，Asia/Shanghai）**：用户已明确授权连接 `root@192.168.0.145` 读取服务器 wiki，并将 Alpha 部署至 `home.ruibin-ningh.top`。这覆盖此前本包“不部署生产”的限制；本轮安卓测试已取消，复用已冻结 APK 交付。当前按 Alpha 最终部署收尾，不代表完整钱迹功能或长期 P0–P8 已全部完成。恢复时先读 [当前进度](AI/plans/flowtrace/progress.md)，再读 [生产部署模块](AI/modules/production-deployment.md) 与 [Linux 运行手册](deployment/linux/README.md)。已授权本地恢复提交，未授权 Git 推送。
 
+## 界面工作（2026-12-20 起）
+
+- 任何客户端界面改动先读 [`apps/flowtrace/lib/ui/README.md`](apps/flowtrace/lib/ui/README.md) 和 [组件库模块](AI/modules/ui-kit.md)，只用 `lib/ui/` 的令牌与组件拼页面；视觉依据为 [UI 设计规范](AI/plans/ux-overhaul/design-spec.md)。
+- 页面里不写硬编码颜色、字号、阴影、渐变；`test/ui/ui_guardrails_test.dart` 会拦截。缺组件就按 README §七 扩展组件库，而不是在页面里临时造样式。
+- 用户要的是简洁、有设计感、少技术词的界面；较大的视觉改动先在 `AI/plans/ux-overhaul/prototype/` 出可点击示例再动 Flutter。
+
 ## 开始任务前
 
 - 从 [AI/README.md](AI/README.md) 按任务定位文档，先读相关模块的速查头。
@@ -65,6 +71,9 @@
 | `server/src/flowtrace_server/attachments/`、`apps/flowtrace/lib/data/attachments/`、`apps/flowtrace/lib/features/attachments/` | `AI/modules/attachments.md` | 上传票据/清理策略核对附件契约与迁移 |
 | `server/src/flowtrace_server/diagnostics/`、`apps/flowtrace/lib/data/diagnostics/`、`apps/flowtrace/lib/features/diagnostics/`、`apps/flowtrace/test/diagnostics/` | `AI/modules/diagnostics.md` | 导出路径需授权/脱敏验证，私有运行数据不入版本 |
 | `apps/flowtrace/`、`tests/e2e/client-web/` | `AI/modules/client.md` | 平台/持久化改变核对平台验证与共享契约 |
+| `apps/flowtrace/lib/ui/`、`apps/flowtrace/lib/app/app_theme.dart`、`apps/flowtrace/assets/fonts/`、`apps/flowtrace/test/ui/` | `AI/modules/ui-kit.md` | 组件增删同步 `lib/ui/README.md` 与陈列页；视觉规则变化同步设计规范 |
+| `apps/flowtrace/lib/app/auto_sync.dart`、`apps/flowtrace/test/app/` | `AI/modules/client-sync.md` | 只决定何时调用同步；协议、冲突、权限变化另核对同步模块与契约 |
+| `apps/flowtrace/lib/features/home/`、`apps/flowtrace/lib/features/shared/` | `AI/modules/entry.md` | 外壳导航/信息架构变化核对设计规范 §4 |
 | `apps/flowtrace/lib/data/preferences/`、`apps/flowtrace/lib/features/settings/`、`apps/flowtrace/lib/features/protection/`、`apps/flowtrace/test/preferences/`、`apps/flowtrace/test/protection/` | `AI/modules/preferences.md` | 本机/同步区分、失败草稿和跨标签保护核对；功能显示开关需实际业务页消费 |
 | `apps/flowtrace/web/`、`apps/flowtrace/tool/web_release/`、`apps/flowtrace/lib/platform/web/`、`deployment/web/`、`tests/e2e/web/` | `AI/modules/web.md` | 实际Flutter离线/更新与多标签验证，不以合成壳替代业务 |
 | `apps/flowtrace/windows/`、`apps/flowtrace/lib/platform/windows/`、`apps/flowtrace/test/windows/`、`deployment/windows/`、`tests/e2e/windows/` | `AI/modules/windows.md` | 正式数据目录/租约、原生包清单与升级保持核对；签名/发布状态明示 |

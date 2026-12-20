@@ -136,13 +136,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           tester.widget<Text>(find.byKey(const Key('bill-detail-amount'))).data,
-          'CNY ••••',
+          '••••',
         );
         expect(
           tester.getSemantics(find.byType(Scaffold).last).toStringDeep(),
           isNot(contains('90,071,992,547,409.93')),
         );
-        await tester.pageBack();
+        // The detail page uses the ledger-style top bar (tooltip “返回”).
+        await tester.tap(find.byTooltip('返回').last);
         await tester.pumpAndSettle();
         expect(find.textContaining('90,071,992,547,409.93'), findsNothing);
         await tester.longPress(

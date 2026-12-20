@@ -10,6 +10,7 @@ import 'package:flowtrace/features/search/search_page.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
 import 'package:flowtrace/data/preferences/app_preferences.dart';
 import 'package:flowtrace/platform/windows/windows_runtime.dart';
+import 'package:flowtrace/ui/ui.dart';
 
 import 'entry_page_test.dart' show setupApp, bookId, categoryId;
 
@@ -207,8 +208,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('2026-01-31 – 2026-02-27'), findsOneWidget);
-      expect(find.text('CNY 1.23'), findsOneWidget);
+      // Period starting on the 31st still contains the Honolulu business day.
+      expect(find.text('2月支出'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('home-expense')),
+          matching: find.textContaining('1.23'),
+        ),
+        findsOneWidget,
+      );
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('bill-$id')),
         300,
@@ -250,21 +258,22 @@ void main() {
         await _homeMount(tester, app);
         expect(find.byKey(const Key('home-desktop-shell')), findsOneWidget);
         expect(find.byKey(const Key('home-desktop-panes')), findsOneWidget);
-        final row = tester.widget<ListTile>(
+        final row = tester.widget<FtLedgerRow>(
           find.byKey(const ValueKey('bill-$_bill')),
         );
-        expect((row.title as Text).data, '朋友聚餐备注');
-        expect((row.subtitle as Text).data, '餐饮 / 晚餐');
+        expect(row.title, '朋友聚餐备注');
+        expect(row.subtitle, '餐饮 / 晚餐');
         expect(row.leading, isNull);
+        // Same book currency: no currency code; incomeRed shows expense green.
         final amount = tester.widget<Text>(
-          find.text('-90,071,992,547,409.93 CNY'),
+          find.descendant(
+            of: find.byKey(const ValueKey('bill-$_bill')),
+            matching: find.text('−90,071,992,547,409.93'),
+          ),
         );
-        expect(amount.style!.color, app.preferences.value.expenseColor);
-        expect(find.text('限额 90,071,992,547,419.93 CNY'), findsOneWidget);
-        expect(
-          find.text('已用 90,071,992,547,409.93 · 剩余 10.00'),
-          findsOneWidget,
-        );
+        expect(amount.style!.color, FlowTokens.light.income);
+        expect(find.text('预算 90,071,992,547,419.93'), findsOneWidget);
+        expect(find.text('还剩 10.00'), findsOneWidget);
         expect(
           (await app.ledger.read(app.space!)).find('bill', _bill)!.payload,
           before,
@@ -292,8 +301,14 @@ void main() {
           app.preferences.value.copyWith(hideAmounts: true),
         );
         await tester.pumpAndSettle();
-        expect(find.text('CNY ••••'), findsOneWidget);
-        expect(find.text('•••• CNY'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('home-expense')),
+            matching: find.textContaining('••••'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('••••'), findsWidgets);
         final semanticsText = tester
             .getSemantics(find.byKey(const Key('home-desktop-shell')))
             .toStringDeep();
@@ -364,7 +379,7 @@ void main() {
   );
 
   testWidgets(
-    'narrow large-text home keeps drawer layout and exact amount input independent',
+    'narrow large-text home keeps bottom navigation and exact amount input independent',
     (tester) async {
       final app = (await tester.runAsync(_homeFixture))!;
       try {
@@ -373,7 +388,8 @@ void main() {
         );
         await _homeMount(tester, app, width: 390, textScale: 1.8);
         expect(find.byKey(const Key('home-desktop-shell')), findsNothing);
-        expect(find.byTooltip('Open navigation menu'), findsOneWidget);
+        expect(find.byKey(const Key('new-entry')), findsOneWidget);
+        expect(find.text('我的'), findsOneWidget);
         expect(tester.takeException(), isNull);
         expect(
           (await app.ledger.read(

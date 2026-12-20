@@ -24,4 +24,5 @@ void main() {
   );
   runApp(FlowTraceApp(controller: controller));
   controller.initialize();
+  controller.autoSync.start();
 }
