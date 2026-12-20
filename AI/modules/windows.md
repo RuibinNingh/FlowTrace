@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-12-20，0.1.4+5 官方 x64 ZIP 带 `FlowTrace.Update.exe`。前版先手动完整解压。之后用户确认，由客户端从主服务器下载并校验。助手在相邻目录准备，核对新旧清单，遇到额外文件则拒绝替换。父进程完成握手且正常退出后换包，重启时保持隔离资料参数。保留 `previous`，启动后 8 秒内非零退出则尝试恢复并重启旧版。程序没有 Authenticode 签名。见[更新模块](client-updates.md)和[本次验收](../logs/2026-12-20_client-updates.md)。
+
 2026-12-20 生产发布 0.1.3+4 x64 普通入口、production 配置、未签名，正式下载与本地冻结 ZIP 的 SHA-256 一致。旧安装可按需手动升级，见[生产记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-10-27普通main/production的Windows x64包已更新0.1.2+3并发布正式HTTPS下载，来源abb4688。新ZIP全新目录解压和文件hash通过，独立数据根真实启动/schema5/默认正式地址/0待传写入已验，签名仍为NotSigned；没有覆盖用户旧安装或读取真实资料，完整原生UI/旧库升级未验。包含新版UI/图表和钱迹自动完整导入，版本与摘要见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。
@@ -18,7 +20,7 @@
 
 正式SQLite和附件适配器在Windows通过`com.flowtrace/windows-runtime`读取已持租约根，没有channel/lease不回退打开无锁数据库。其他平台原路径保持。系统安全存储使用原锁定Windows实现，独立QA已验证合成UUID key重启/跨版读取后仅清本轮key；不把它描述成整个数据库加密。
 
-打包生成完整逐文件清单/hash和签名状态，解压到全新目录再逐文件核对；不删旧版、不自动联网升级。离线快照脚本先取得同一OS租约，拒绝运行中写者，复制SQLite/WAL/SHM和附件至新目录并校验；恢复同样只进新目录，拒绝穿越/损坏/junction，不复制实例锁、QA文件或系统凭据。
+手动打包和解压脚本生成并核对逐文件清单、摘要与签名状态，只写全新目录。离线快照脚本先取得同一 OS 租约，拒绝运行中写者，复制 SQLite/WAL/SHM 和附件至新目录并校验。恢复同样只进新目录，拒绝越界、损坏或 junction，不复制实例锁、QA 文件或系统凭据。
 
 打包参数`-BuildProfile production/local-test`默认`production`，写入清单及受hash覆盖的`BUILD-PROFILE.txt`；它声明已有二进制的编译profile，不会检测或更改编译常量。普通Windows Release只有显式以`FLOWTRACE_LOCAL_TEST=true`编译时才可连接本机/局域网HTTP测试服务，公网HTTP仍拒绝；QA入口标记与profile独立。输入旧清单和旧profile说明均重新生成，最终普通应用不标QA。
 

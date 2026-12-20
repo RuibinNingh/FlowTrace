@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'app/app_controller.dart';
@@ -10,9 +11,14 @@ import 'core/security/platform_vault.dart';
 import 'features/identity/identity_controller.dart';
 import 'core/config/bundled_licenses.dart';
 import 'platform/updates/client_updates.dart';
+import 'platform/web/web_binding.dart';
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) {
+    FlowTraceWebBinding();
+  } else {
+    WidgetsFlutterBinding.ensureInitialized();
+  }
   registerBundledLicenses();
   final database = AppDatabase();
   final controller = AppController(

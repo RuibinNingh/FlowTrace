@@ -1,5 +1,7 @@
 # Web完整资源发布
 
+正式客户端使用[统一发布入口](../updates/README.md)，下方独立封装命令用于隔离验证。自 0.1.4+5 起，封装工具将 `version.json` 里的版本号写入更新壳。「设置 → 关于流迹」主动检查，网页也会在进入前台和定时检查时发现更新。`/downloads/` 和 `/health/` 直接访问网络，包含签名清单的顶层导航也不会命中离线首页。
+
 职责：封装完整离线资源与静态站配置；入口：`apps/flowtrace/tool/web_release/seal_release.py`；不变量：资源完整后才激活、API/后台/账号数据不缓存；必跑测试：封装单测和真实Chrome壳专项；相关材料：[Web专项](../../tests/e2e/web/README.md)、[客户端模块](../../AI/modules/client.md)。
 
 使用独立的新构建目录，保留旧固定验收产物。SDK调用必须与团队其他Flutter命令串行。

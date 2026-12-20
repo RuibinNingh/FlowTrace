@@ -8,6 +8,8 @@
 
 ## 当前部署
 
+2026-12-20 18:55:50（北京时间），[三端 0.1.4+5](../logs/2026-12-20_client-updates.md) 已发布至 18473，Web 发行 `clients-0.1.4-5-aeab94f5-8e2aca81`，46 项资源。下载目录 `/downloads/0.1.4-5/`，原生获取 `/downloads/latest.json`。服务端指针仍是下方管理后台版本，实际数据库保持 `0018_import_file_name`。当前客户端提交读 `client_source_commit`，后台读 `backend_source_commit`。操作见[客户端发布手册](../../deployment/updates/README.md)。
+
 2026-12-20 17:59:38（北京时间），[管理后台](admin.md)基于 `ec02d67` 的正式安装包叠加 `07f3b1e`，独立后端发行名为 `20261220-admin-paper-07f3b1e`。保留 185 份非后台文件、依赖、实例、同步世代和数据库 `0018_import_file_name`。此次未切换 Web 和下载。后续客户端发布从生产最新清单继承 `backend_current`、`backend_source_commit`、`backend_wheel_sha256` 和后台回执。见[验证记录](../logs/2026-12-20_admin-ui-overhaul.md)、[单独更新和回退](../../deployment/linux/README.md#管理后台单独更新)。
 
 2026-12-20 已将已验的 0.1.3+4 Web、Windows、Android 和配套后端发布到正式 18473 入口。来源 `ec02d67`，数据库迁移至 `0018_import_file_name`。正式交付按同一版本登记 Web、原生下载和所需后端，并用生产主机的 `/run/lock/flowtrace-release.lock` 串行切换。下方保留早期发行证据。见[本次部署记录](../logs/2026-12-20_production-release-sync.md)。

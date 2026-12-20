@@ -1,5 +1,16 @@
 # Web壳专项验收
 
+2026-12-20，`shell_acceptance.cjs` 和 `flutter_shell_acceptance.cjs` 可加 `--headless`。将两个已封装的 Web ZIP 各自解压到 `apps/flowtrace/build/` 下的独立目录。指定 `--upgrade-build` 时从仍在运行的旧版直接升级，离线重开检查放在新版，核对两次已保存和两次未手动保存的备注。未指定时继续生成只改变 manifest 描述的资源更新。两种模式都在激活后同时刷新两个标签三轮，对照存储类型、四条唯一备注和进程离线冷启。
+
+```powershell
+node tests/e2e/web/shell_acceptance.cjs --headless
+node tests/e2e/web/flutter_shell_acceptance.cjs --headless --build apps/flowtrace/build/updates-0.1.3+4 --upgrade-build apps/flowtrace/build/updates-rc4
+node tests/e2e/web/flutter_shell_acceptance.cjs --headless --build apps/flowtrace/build/updates-rc4
+node tests/e2e/web/check_published_update.cjs 'outputs/releases/FlowTrace-0.1.4+5'
+```
+
+最后一条单独访问正式 HTTPS，仅使用临时浏览器上下文和匿名 GET，验证已安装资源标识、宽窄两种布局中的「检查更新」和「已是最新版本」、直接访问签名清单时绕开离线壳。此前三条只使用隔离服务。测试依赖和历史边界如下。
+
 职责：真实Chrome验证独立版本壳与失败边界；入口：`shell_acceptance.cjs`；不变量：新UUID测试profile、无账号/ADB/个人浏览器、测试数据隔离；必跑测试：Python封装单测与Node浏览器脚本；相关材料：[发布说明](../../../deployment/web/README.md)、[P6任务](../../../AI/plans/flowtrace/tasks.md#p6web3-个工作包)。
 
 从仓库根目录执行，Node需可解析Playwright，Chrome需安装。工具自己在loopback随机独立端口启动静态fixture，结束关闭所属浏览器和服务器；所有产物位于忽略的`outputs/validation/P6/<UUID>`，profile位于忽略的`work/flowtrace-dev/browser-profiles/chrome-p6-shell-<UUID>`，不覆盖以前回执。

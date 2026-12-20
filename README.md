@@ -10,7 +10,9 @@ GitHub历史Release `v0.1.1-alpha.2`仍提供 Windows x64 ZIP、Android ARM64 De
 
 2026-10-24 Alpha 已按用户授权原生部署至 Linux：[访问流迹](https://home.ruibin-ningh.top:18473/)、[后台](https://home.ruibin-ningh.top:18473/admin/login)。钱迹实际导出兼容修复已上线：原文件105条/3退款已隔离验证，页面显示具体错误及请求ID，生产脱敏日志已开启；真实账本仍由用户预览后确认导入。首次服务器设置、账号、完整导入、启停及备份见[Linux运行手册](deployment/linux/README.md)。
 
-Web/Windows/Android现已更新生产版本`0.1.2+3`，包含首页/导航/统计重设计、完整期间图表与钱迹文件自动转完整导入。默认服务器仍为`https://home.ruibin-ningh.top:18473`，已有手动地址和资料保留。[Windows下载](https://home.ruibin-ningh.top:18473/downloads/0.1.2-3/FlowTrace-0.1.2-3-windows-x64.zip)、[Android ARM64 APK下载](https://home.ruibin-ningh.top:18473/downloads/0.1.2-3/FlowTrace-0.1.2-3-android-arm64-debug.apk)、[SHA256清单](https://home.ruibin-ningh.top:18473/downloads/0.1.2-3/SHA256SUMS.txt)均已HTTPS核验；Windows未签名，APK沿用原.dev包名/Debug证书、versionCode3，未做设备测试。来源、备份和验证见[本包记录](AI/logs/2026-10-27_qianji-auto-import-production.md)。后端1447709和数据库不改；本次未推送Git或更新GitHub Release。
+当前生产版本为 **0.1.4+5**，可[打开网页版](https://home.ruibin-ningh.top:18473/)、下载 [Windows x64 ZIP](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/FlowTrace-0.1.4-5-windows-x64.zip) 或 [Android APK](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/FlowTrace-0.1.4-5-android.apk)。[文件摘要](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/SHA256SUMS.txt)与[签名清单](https://home.ruibin-ningh.top:18473/downloads/latest.json)已核验。
+
+旧版原生客户端先手动安装一次。Windows 正常退出后完整解压到独立可写目录，Android 保留原应用并覆盖安装。以后发现新版本会弹窗，也能在「设置 → 关于流迹」检查更新。Windows 自动替换并重启，Android 需要系统确认。网页版按提示保存并刷新。Windows 程序未做系统签名，Android 沿用原 Alpha 调试证书。详见[安装与发布手册](deployment/updates/README.md)及[验收记录](AI/logs/2026-12-20_client-updates.md)。
 
 - [完整开发计划](AI/plans/flowtrace/plan.md)：需求、范围、阶段、验收与委派要求。
 - [当前进度](AI/plans/flowtrace/progress.md)：实施状态与下一项任务。

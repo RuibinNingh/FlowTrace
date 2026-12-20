@@ -6,6 +6,8 @@
 > - 必跑测试：`test/preferences/`、`test/protection/`、根widget与`test/data/update_preparation_test.dart`；真实Web/Windows前后台/多标签和完整输入需另验。
 > - 相关：[客户端](client.md)、[记账](entry.md)、[Web](web.md)、[Windows](windows.md)、[实施计划](../plans/flowtrace/p5-p7-implementation.md)。
 
+设置底部「关于流迹」显示运行版本并提供[检查更新](client-updates.md)。编辑自建地址时，尚未保存的地址会阻止 Web 跨窗口或原生手动更新直接重启。保存完成或放弃编辑后再试。版本和下载状态不进入账号同步偏好。
+
 **2026-12-20 续作** 保护设置页和锁定界面使用共享组件，保留密码验证、失败冷却和草稿恢复。隐藏金额同时覆盖导入行、月小计、整批合计及完成页。
 
 ## 当前接线

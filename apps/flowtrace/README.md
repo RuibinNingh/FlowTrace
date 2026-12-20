@@ -1,6 +1,6 @@
 # 流迹 Flutter 客户端
 
-本地交付版本为 `0.1.3+4`，包含自动同步、导入预览和账单撤销。首次使用默认官方 home，可在登录前或设置里切换自建服务器。已保存的服务器和本机资料按原有边界保留。Windows x64、Web 和通用 Android APK 使用普通入口，详见[本地交付记录](../../AI/logs/2026-12-20_ux-delivery.md)。
+正式版本为 `0.1.4+5`。普通 Windows 和 Android Release 从官方主服务器检查签名更新，Web 使用离线资源更新提示。「设置 → 关于流迹」可查看版本并手动检查。自建账本地址及资料空间独立保留。旧版原生需手动安装首版。统一发布、下载和回退见[客户端发布手册](../../deployment/updates/README.md)，实现和测试见[更新模块](../../AI/modules/client-updates.md)。
 
 Android Alpha 升级包在当前 PowerShell 进程设置 `$env:FLOWTRACE_ALPHA_UPGRADE='true'` 后执行 `flutter build apk --release`，沿用已分发的 .dev 包名与原调试证书。未选择此属性时保留默认包名。仅用于 Alpha 分发，不能当作正式商店签名。
 

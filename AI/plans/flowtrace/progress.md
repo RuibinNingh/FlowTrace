@@ -1,5 +1,7 @@
 # 流迹开发计划进度
 
+> **客户端更新已交付（2026-12-20 18:55:50，北京时间）**。用户确认“发布首版更新包及清单，同时更新生产网页”。三端 0.1.4+5 和签名清单已上线，发行 `clients-0.1.4-5-aeab94f5-8e2aca81`。保留后台 `07f3b1e` 和数据库 `0018_import_file_name`，不含并行的 0019 本地包。Windows、Android 的正式主服务器升级演练和 Web 真实双标签、离线恢复均通过。见[验收记录](../../logs/2026-12-20_client-updates.md)和[模块](../../modules/client-updates.md)。下一次正式客户端发布提高构建号并按[发布手册](../../../deployment/updates/README.md)执行。旧原生版需手动安装一次。
+
 > **后台交付（2026-12-20 17:59:38，北京时间）**。在 0.1.3+4 后端上只替换管理后台，发行 `20261220-admin-paper-07f3b1e`。数据库保持 `0018_import_file_name`，同步标识未变。客户端发布已交接。见[后台进度](../admin-ui-overhaul/progress.md)和[任务记录](../../logs/2026-12-20_admin-ui-overhaul.md)。
 
 > **生产同步交付（2026-12-20，Asia/Shanghai）**：按用户要求发布 0.1.3+4 至正式 18473 入口，包含 Web、两端下载和配套后端，数据库至 `0018_import_file_name`。今后正式客户端交付同时核对生产入口。独立后台和客户端后续版本由各自 Agent 按统一切换锁接续。见[本包记录](../../logs/2026-12-20_production-release-sync.md)和[发布流程](../../../deployment/linux/README.md#正式版本发布)。

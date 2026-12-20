@@ -39,26 +39,32 @@ function lockOperation(action) {
   return pending;
 }
 async function storedUpgradeLock(cache) {
-  const response = await cache.match(UPGRADE_LOCK);
-  if (!response) return null;
-  let lock;
-  try { lock = await response.json(); } catch (_) { /* invalid marker expires */ }
-  if (typeof lock?.token === 'string' && Number.isSafeInteger(lock.expiresAt)
-      && lock.expiresAt > Date.now() && lock.expiresAt <= Date.now() + 30000) return lock;
-  await cache.delete(UPGRADE_LOCK);
+  for (const key of await cache.keys(UPGRADE_LOCK, {ignoreSearch: true})) {
+    let lock;
+    try { lock = await (await cache.match(key)).json(); } catch (_) { /* invalid marker expires */ }
+    if (typeof lock?.token === 'string' && Number.isSafeInteger(lock.expiresAt)
+        && lock.expiresAt > Date.now() && lock.expiresAt <= Date.now() + 30000) {
+      return {token: lock.token, key};
+    }
+    await cache.delete(key);
+  }
   return null;
 }
 function acquireUpgradeLock(token) {
   return lockOperation(async (cache) => {
     if (await storedUpgradeLock(cache)) return false;
-    await cache.put(UPGRADE_LOCK, new Response(JSON.stringify({token, expiresAt: Date.now() + 25000}),
+    // A new key for every attempt avoids reusing a just-deleted cache entry.
+    // Chromium can otherwise reject a retry with InvalidAccessError.
+    const key = UPGRADE_LOCK + '?round=' + encodeURIComponent(token);
+    await cache.put(key, new Response(JSON.stringify({token, expiresAt: Date.now() + 25000}),
       {headers: {'Content-Type': 'application/json'}}));
-    return true;
+    return (await storedUpgradeLock(cache))?.token === token;
   });
 }
 function releaseUpgradeLock(token) {
   return lockOperation(async (cache) => {
-    if ((await storedUpgradeLock(cache))?.token === token) await cache.delete(UPGRADE_LOCK);
+    const lock = await storedUpgradeLock(cache);
+    if (lock?.token === token) await cache.delete(lock.key);
   });
 }
 function hasUpgradeLock() {
@@ -110,7 +116,7 @@ self.addEventListener('activate', (event) => event.waitUntil((async () => {
   // A ?v= registration migration may install identical release bytes at a new
   // script URL, so old/new workers share this cache. Its completed prepare
   // lease must not block the newly activated page for another 25 seconds.
-  await lockOperation((cache) => cache.delete(UPGRADE_LOCK));
+  await lockOperation((cache) => cache.delete(UPGRADE_LOCK, {ignoreSearch: true}));
   // Keep the prior version cache as an explicit rollback artifact. No cached
   // accounts, tokens, API payloads or databases are stored in these shell caches.
   // Legacy Flutter's mixed cache can be removed only after our full verification.

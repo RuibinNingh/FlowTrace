@@ -2,7 +2,9 @@
 
 Windows x64 采用每版本独立目录的 ZIP 分发，不写注册表或系统服务。`Package-FlowTrace.ps1`只包装已构建 bundle，生成逐文件清单、签名状态和 ZIP SHA256；`Expand-FlowTrace.ps1`先校验 SHA256 和目录边界，再解压到全新目录并逐文件复核。脚本不删除旧版本或用户数据，不执行联网自动更新。
 
-0.1.3+4 已发布 [Windows x64 正式下载](https://home.ruibin-ningh.top:18473/downloads/0.1.3-4/FlowTrace-0.1.3-4-windows-x64.zip)，完整 HTTPS 取回摘要与冻结产物一致。先正常退出旧版本，再解压到独立目录运行 `FlowTrace/flowtrace.exe`。应用未签名，真实旧库升级待验。命令和摘要见[部署记录](../../AI/logs/2026-12-20_production-release-sync.md)。
+0.1.4+5 已发布 [Windows x64 正式下载](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/FlowTrace-0.1.4-5-windows-x64.zip)。旧版先正常退出并手动完整解压到独立可写目录，运行 `FlowTrace/flowtrace.exe`。保留 `release-manifest.json` 和 `FlowTrace.Update.exe`。程序未做 Authenticode 签名。正式包构建和回退说明见[发布手册](../updates/README.md)。
+
+普通 production 包内置由 .NET Framework 编译的更新助手。确认后，客户端验证签名清单并下载到相邻目录。助手检查新旧程序清单和目录边界，发现额外文件、链接或缺失文件就停止。确认父进程正常退出后换包并重启，保留 `FlowTrace-update-*/previous`。新进程在 8 秒内非零退出时尝试恢复旧程序，数据根独立。失败时保留现场，先看同一目录的 `failed`、`rejected` 和 `previous`。回退程序不等于恢复数据库。见[升级演练](../../AI/logs/2026-12-20_client-updates.md)。
 
 打包还从已安装 Visual Studio 的官方 `VC/Redist/MSVC/<version>/x64/Microsoft.VC*.CRT` 复制未修改的 `msvcp140.dll`、`vcruntime140.dll`、`vcruntime140_1.dll`。脚本核对 x64 PE 架构，清单记录版本和摘要，并带 `Microsoft-VC-Runtime-NOTICE.txt`；不搜索系统目录或网络下载 DLL。默认使用该 Visual Studio 的 `Microsoft.VCRedistVersion.default.txt`，可用 `-RuntimeDirectory` 指定同一官方 Redist 树中的已装 x64 CRT 版本。构建输入中的旧 `release-manifest.json`、`BUILD-PROFILE.txt` 被忽略，重新生成本次清单及构建说明。
 

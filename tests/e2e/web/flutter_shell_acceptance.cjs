@@ -18,9 +18,14 @@ const buildArgument = process.argv.indexOf('--build');
 if (buildArgument < 0 || !process.argv[buildArgument + 1]) throw new Error('Pass --build with a new sealed normal-main build directory');
 const build = path.resolve(process.argv[buildArgument + 1]);
 if (!build.startsWith(path.join(root, 'apps/flowtrace/build') + path.sep)) throw new Error('Build must be inside this workspace Flutter build directory');
-const candidate = path.join(output, 'release-B');
+const upgradeArgument = process.argv.indexOf('--upgrade-build');
+const existingCandidate = upgradeArgument >= 0;
+const candidate = existingCandidate ? path.resolve(process.argv[upgradeArgument + 1]) : path.join(output, 'release-B');
+if (existingCandidate && !candidate.startsWith(path.join(root, 'apps/flowtrace/build') + path.sep)) {
+  throw new Error('Upgrade must be inside this workspace Flutter build directory');
+}
 const receipt = {run_id: runId, kind: 'normal-flutter-provisional-drafts-and-upgrade', phase: 'starting',
-  headed: true, personal_profile: false, checks: [], blocked_origins: [], page_errors: []};
+  headed: !process.argv.includes('--headless'), personal_profile: false, checks: [], blocked_origins: [], page_errors: []};
 let context;
 let server;
 let origin;
@@ -81,7 +86,7 @@ async function startServer() {
 }
 async function launch(offline = false) {
   context = await chromium.launchPersistentContext(profile, {executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-    headless: false, viewport: {width: 1280, height: 900}, locale: 'zh-CN', acceptDownloads: true});
+    headless: !receipt.headed, viewport: {width: 1280, height: 900}, locale: 'zh-CN', acceptDownloads: true});
   context.setDefaultTimeout(20000);
   receipt.browser = context.browser().version();
   await context.route((url) => ['http:', 'https:'].includes(url.protocol) && url.origin !== new URL(origin).origin, async (route) => {
@@ -93,7 +98,11 @@ async function launch(offline = false) {
   context.pages().forEach(observe);
   await context.setOffline(offline);
 }
-function observe(page) { page.on('pageerror', (error) => receipt.page_errors.push({name: error.name, phase: receipt.phase})); }
+function observe(page) {
+  page.on('pageerror', (error) => receipt.page_errors.push({
+    name: error.name, phase: receipt.phase, message: error.message, stack: error.stack,
+  }));
+}
 async function check(name, action) {
   receipt.phase = name;
   await fs.writeFile(path.join(output, 'receipt.json'), JSON.stringify(receipt, null, 2));
@@ -105,23 +114,51 @@ async function check(name, action) {
 async function loaded(page, release) {
   await page.waitForFunction(async (expected) => window.FlowTraceShell && (await FlowTraceShell.status()).complete
     && (await FlowTraceShell.status()).releaseId === expected, release, {timeout: 120000});
-  await page.getByRole('button', {name: '新建草稿', exact: true}).waitFor({state: 'visible', timeout: 60000});
+  await page.getByRole('button', {name: /新建草稿|写一条/}).waitFor({state: 'visible', timeout: 60000});
   assert.equal((await page.evaluate(() => FlowTraceShell.ready)).offlineReady, true);
 }
 async function edit(page, note) {
-  await page.getByRole('button', {name: '新建草稿', exact: true}).click();
-  const field = page.getByRole('textbox', {name: /^备注(?:\s|$)/, disabled: false});
+  await page.bringToFront();
+  await page.getByRole('button', {name: /新建草稿|写一条/}).click();
+  const field = page.getByRole('textbox', {name: /备注|例如：午餐/, disabled: false});
   await field.waitFor({state: 'visible'});
-  await field.fill(note);
+  // The hint supplies the accessible name only until input begins. Wait
+  // for the editor to reflect the text, then for the saved row after tap.
+  await field.click();
+  await page.keyboard.insertText(note);
+  assert.equal(await page.getByRole('textbox').inputValue(), note);
+  await page.getByRole('textbox', {name: '', exact: true}).waitFor({state: 'visible'});
 }
-async function save(page) {
-  await page.getByRole('button', {name: '保存到本机', exact: true}).click();
-  await page.getByRole('textbox', {name: /^备注(?:\s|$)/}).waitFor({state: 'detached'});
+async function save(page, note) {
+  await page.getByRole('button', {name: /^保存(?:到本机)?$/}).click();
+  await page.getByRole('button', {name: /新建草稿|写一条/}).waitFor({state: 'visible'});
+  await containsDrafts(page, [note]);
 }
 async function containsDrafts(page, expected) {
   for (const note of expected) {
-    await page.getByRole('button', {name: new RegExp('^' + escape(note) + '(?:\\s|$)')}).waitFor({state: 'visible'});
-    assert.equal(await page.getByRole('button', {name: new RegExp('^' + escape(note) + '(?:\\s|$)')}).count(), 1);
+    const matcher = new RegExp(escape(note));
+    const row = page.getByRole('group', {name: matcher});
+    await row.waitFor({state: 'visible'});
+    assert.equal((await row.ariaSnapshot()).split(note).length, 2, 'draft must appear exactly once');
+  }
+}
+async function storage(page) {
+  return page.evaluate(async () => {
+    const directory = await navigator.storage.getDirectory();
+    const opfs = await directory.getDirectoryHandle('drift_db')
+      .then(root => root.getDirectoryHandle('flowtrace')).then(db => db.getFileHandle('database'))
+      .then(() => true, () => false);
+    const idb = (await indexedDB.databases()).some(db => db.name === 'flowtrace');
+    return {opfs, idb};
+  });
+}
+async function reloadDrafts(page, peer, releaseId, expected) {
+  // A legacy release doesn't serialize its storage feature checks. The new
+  // release is also tested with simultaneous reloads after activation.
+  for (const tab of [page, peer]) {
+    await tab.reload();
+    await loaded(tab, releaseId);
+    await containsDrafts(tab, expected);
   }
 }
 async function waitingRelease(page, expected) {
@@ -144,12 +181,14 @@ async function main() {
   await fs.mkdir(profile); // fresh run directory; no pre-existing profile
   receipt.profile = profile;
   const releaseA = await verifyRelease(build);
-  const releaseB = await makeCandidate();
+  const releaseB = existingCandidate ? await verifyRelease(candidate) : await makeCandidate();
   assert.notEqual(releaseA.release_id, releaseB.release_id);
-  assert.equal(releaseA.resources['main.dart.js'].sha256, releaseB.resources['main.dart.js'].sha256);
+  if (!existingCandidate) assert.equal(releaseA.resources['main.dart.js'].sha256, releaseB.resources['main.dart.js'].sha256);
   receipt.releases = {A: releaseA.release_id, B: releaseB.release_id};
   receipt.main_js_sha256 = releaseA.resources['main.dart.js'].sha256;
-  receipt.candidate_difference = 'public manifest.description only; identical Flutter main.dart.js';
+  receipt.candidate_difference = existingCandidate ? 'two sealed builds' : 'public manifest.description only; identical Flutter main.dart.js';
+  receipt.upgraded_main_js_sha256 = releaseB.resources['main.dart.js'].sha256;
+  receipt.upgraded_resource_count = Object.keys(releaseB.resources).length;
   receipt.resource_count = Object.keys(releaseA.resources).length;
   await startServer(); await launch();
   let page = context.pages()[0];
@@ -157,33 +196,47 @@ async function main() {
   await check('normal-main-complete-first-install-and-concurrent-two-tab-drafts', async () => {
     await page.goto(origin, {waitUntil: 'domcontentloaded'}); await loaded(page, releaseA.release_id);
     peer = await context.newPage(); await peer.goto(origin); await loaded(peer, releaseA.release_id);
-    await Promise.all([edit(page, notes[0]), edit(peer, notes[1])]);
-    await Promise.all([save(page), save(peer)]);
-    // Provisional drafts use a controller snapshot, so reopen both normal UI
-    // views before checking the two independently committed records.
-    await Promise.all([page.reload(), peer.reload()]);
-    await loaded(page, releaseA.release_id); await loaded(peer, releaseA.release_id);
-    await containsDrafts(page, notes.slice(0, 2)); await containsDrafts(peer, notes.slice(0, 2));
+    receipt.initial_storage = await storage(page);
+    assert.notEqual(receipt.initial_storage.opfs, receipt.initial_storage.idb);
+    await edit(page, notes[0]); await edit(peer, notes[1]);
+    await Promise.all([save(page, notes[0]), save(peer, notes[1])]);
+    // With a deployed predecessor, exercise a direct hot upgrade of the
+    // running editors. Reopening before the update tests the old code instead.
+    if (!existingCandidate) await reloadDrafts(page, peer, releaseA.release_id, notes.slice(0, 2));
     const keys = await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (name) =>
       (await (await caches.open(name)).keys()).map((request) => request.url)))).flat());
     assert(!keys.some((key) => /\/(api|admin|auth)\//.test(key)));
   });
-  await check('normal-main-offline-reload-keeps-concurrent-drafts', async () => {
+  const offlineReload = async (releaseId, expected) => {
     await context.setOffline(true);
-    await Promise.all([page.reload(), peer.reload()]);
-    await loaded(page, releaseA.release_id); await loaded(peer, releaseA.release_id);
-    await containsDrafts(page, notes.slice(0, 2)); await containsDrafts(peer, notes.slice(0, 2));
+    await reloadDrafts(page, peer, releaseId, expected);
     await context.setOffline(false);
-  });
+  };
+  if (!existingCandidate) await check('normal-main-offline-reload-keeps-concurrent-drafts',
+    () => offlineReload(releaseA.release_id, notes.slice(0, 2)));
   await check('two-normal-flutter-editors-flush-before-resource-upgrade', async () => {
     current = candidate;
     await waitingRelease(page, releaseB.release_id);
-    await Promise.all([edit(page, notes[2]), edit(peer, notes[3])]);
+    await edit(page, notes[2]); await edit(peer, notes[3]);
+    await page.bringToFront();
+    await page.screenshot({path: path.join(output, 'flutter-upgrade-offer.png')});
     // Both inputs are still in real editor widgets when the public shell's
     // update control requests persistence; no manual save precedes this click.
     await page.getByRole('button', {name: '更新', exact: true}).click();
     await loaded(page, releaseB.release_id); await loaded(peer, releaseB.release_id);
+    receipt.after_storage = await storage(page);
+    assert.deepEqual(receipt.after_storage, receipt.initial_storage);
     await containsDrafts(page, notes); await containsDrafts(peer, notes);
+  });
+  if (existingCandidate) await check('new-version-offline-reload-keeps-all-drafts',
+    () => offlineReload(releaseB.release_id, notes));
+  await check('upgraded-tabs-reopen-simultaneously-with-one-storage', async () => {
+    for (let round = 0; round < 3; round++) {
+      await Promise.all([page.reload(), peer.reload()]);
+      await Promise.all([loaded(page, releaseB.release_id), loaded(peer, releaseB.release_id)]);
+      await Promise.all([containsDrafts(page, notes), containsDrafts(peer, notes)]);
+      assert.deepEqual(await storage(page), receipt.initial_storage);
+    }
   });
   await check('normal-main-browser-process-offline-cold-start-keeps-all-drafts', async () => {
     await peer.close(); await context.close(); context = null;
@@ -192,6 +245,7 @@ async function main() {
     await loaded(page, releaseB.release_id); await containsDrafts(page, notes);
     await page.screenshot({path: path.join(output, 'flutter-offline-drafts.png')});
     await fs.writeFile(path.join(output, 'flutter-offline-drafts-aria.txt'), await page.locator('body').ariaSnapshot());
+    assert.deepEqual(await storage(page), receipt.initial_storage);
   });
   assert.deepEqual(receipt.page_errors, []);
   receipt.phase = 'passed';

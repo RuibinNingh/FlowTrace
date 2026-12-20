@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '../../..');
 const runId = randomUUID();
 const output = path.join(root, 'outputs/validation/P6', runId);
 const profile = path.join(root, 'work/flowtrace-dev/browser-profiles', `chrome-p6-shell-${runId}`);
-const receipt = {run_id: runId, kind: 'synthetic-shell-real-chromium', headed: true, personal_profile: false, checks: []};
+const receipt = {run_id: runId, kind: 'synthetic-shell-real-chromium', headed: !process.argv.includes('--headless'), personal_profile: false, checks: []};
 let context;
 let server;
 let timeoutServer;
@@ -74,7 +74,7 @@ async function startServer() {
 }
 async function launch() {
   context = await chromium.launchPersistentContext(profile, {
-    executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: false,
+    executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: !receipt.headed,
     viewport: {width: 1200, height: 800}, locale: 'zh-CN',
   });
   context.setDefaultTimeout(15000);
@@ -154,7 +154,7 @@ async function barrier(page, name) {
         transaction.objectStore('outbox').put({stableOperationId: label, persisted: true}, label);
         transaction.oncomplete = resolve; transaction.onerror = () => reject(transaction.error);
       });
-      db.close(); return true;
+      db.close(); window.persisted = window.prepared; return true;
     }, resume: () => { window.resumed += 1; window.paused = false; }});
   }, name);
 }
@@ -236,17 +236,23 @@ async function main() {
     peer = await context.newPage(); await peer.goto(origin); await loaded(peer, 'A');
     await barrier(page, 'tab-one');
     await page.evaluate(() => { window.prepareDelay = 200; });
-    const result = await page.evaluate(() => FlowTraceShell.activateUpdate()); assert.equal(result.ok, false);
-    await page.waitForFunction(() => window.resumed >= 1);
-    await sleep(250);
+    const result = await page.evaluate(() => FlowTraceShell.activateUpdate());
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'tab_not_ready');
+    // Check the actual delayed write, including the resume after its commit.
+    await page.waitForFunction(() => window.persisted === 1 && window.resumed >= 1 && !window.paused,
+      undefined, {timeout: 10000});
     assert.equal(await page.evaluate(() => window.paused), false);
+    await page.waitForFunction(async () => !(await FlowTraceShell.status()).upgradePending, undefined,
+      {timeout: 10000, polling: 100});
     await page.evaluate(() => { window.prepareDelay = 0; });
     await loaded(page, 'A'); await loaded(peer, 'A');
   });
   await check('active-worker-restart-keeps-late-tab-blocked-and-aborts-upgrade', async () => {
     await barrier(peer, 'tab-two');
     await page.evaluate(() => { window.prepareDelay = 5000; window.lastActivation = null; void FlowTraceShell.activateUpdate().then((result) => { window.lastActivation = result; }); });
-    await page.waitForFunction(() => window.prepared === 2);
+    await page.waitForFunction(() => window.prepared === 2 || window.lastActivation !== null);
+    assert.equal(await page.evaluate(() => window.lastActivation), null);
     await stopActiveWorker(page, new URL('flutter_service_worker.js', origin).href);
     const late = await context.newPage(); await late.goto(origin);
     await late.waitForFunction(() => document.querySelector('aside')?.textContent.includes('另一个窗口正在更新'));
@@ -274,7 +280,21 @@ async function main() {
     assert(!cachesKept.includes('flutter-app-cache'));
   });
   await check('corrupted-active-cache-fails-closed-without-new-network-bytes', async () => {
-    await page.evaluate(async () => { const status = await FlowTraceShell.status(); const cache = await caches.open(`flowtrace-shell-v1:/:${status.releaseId}`); await cache.put(new URL('late-resource.bin', location.href), new Response('corrupt')); });
+    // Corrupt exactly one fixture entry. Recreate the same cache to avoid
+    // relying on in-place Cache.put overwrite behaviour across Chrome builds.
+    const actual = await page.evaluate(async () => {
+      const status = await FlowTraceShell.status();
+      const name = `flowtrace-shell-v1:/:${status.releaseId}`;
+      const source = await caches.open(name);
+      const target = new URL('late-resource.bin', location.href).href;
+      const entries = await Promise.all((await source.keys()).map(async (key) =>
+        [key, key.url === target ? new Response('corrupt') : await source.match(key)]));
+      await caches.delete(name);
+      const cache = await caches.open(name);
+      for (const [key, value] of entries) await cache.put(key, value);
+      return (await cache.match(target)).text();
+    });
+    assert.equal(actual, 'corrupt');
     const before = requests.length;
     const response = await page.evaluate(async () => { const result = await fetch('late-resource.bin'); return {status: result.status, text: await result.text()}; });
     assert.equal(response.status, 503); assert(!response.text.includes('complete-package-resource'));

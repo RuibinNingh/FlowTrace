@@ -9,6 +9,8 @@
 
 ## 当前行为
 
+2026-12-20 当前生产客户端冻结在 `outputs/releases/FlowTrace-0.1.4+5/`，源码引用 `refs/flowtrace/client-0.1.4-5-rc4`。仅该目录与线上签名清单一致。同号钱迹重导本地包和各早期候选目录独立保留。`deployment/updates/` 保存[正式发布工具](../../deployment/updates/README.md)，`work/` 与 `outputs/` 内的模拟器、测试程序、安装包、截图和日志不入 Git。
+
 2026-12-20 冻结包位于 `outputs/releases/FlowTrace-0.1.3+4/`，随后发布至正式 18473 入口。最终包未重跑完整双端旅程、Windows 实机和 Android 真机升级。隔离环境遇到过高负载时的同步延迟和一次 503。见[本地验收记录](../logs/2026-12-20_ux-delivery.md)和[生产记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-10-25按用户“帮我建GitHub仓库 / 公开 / 然后上传构建”创建[公开仓库](https://github.com/RuibinNingh/FlowTrace)，本地`main`已接入`origin/main`，原提交历史和“流线 F”图标源码一并保存。首个[Alpha Release](https://github.com/RuibinNingh/FlowTrace/releases/tag/v0.1.1-alpha.2)复用10月24日已验Windows/APK/Web及服务端wheel，附依赖锁、公开manifest和SHA-256清单；各构建来源不同，未包含10月25日新图标。本地资料、真实凭据、数据库/备份、调研原件和生成目录继续忽略，不随源码推送。核验与签名/设备边界见[本次记录](../logs/2026-10-25_github-publication.md)；下文“无推送”保留各旧包当时事实。本次没有新构建或生产更新。
@@ -83,6 +85,8 @@ git check-ignore -v -- work/qianji-research/session-completion.json work/tools/j
 检查文件清单与本任务预期一致，资料目录和本机配置被忽略；另外核对 Markdown 链接可解析、实际文档无未替换占位符、任务记录具备有效日期和完整五节。模板内的占位符应保留。
 
 ## 当前缺口
+
+截至 0.1.4+5，原生更新已验证隔离 Windows x64 程序及 Android 14 x86_64 模拟器，设置版本取自运行包。旧网页刷新偶发的 Flutter 焦点异常在新版已修复。尚未覆盖 Android 实体设备、用户真实旧库、独立外网、断电和发布电脑签名身份迁机恢复。Windows 程序未做 Authenticode 签名，Android 沿用原 Alpha 调试证书。更新清单的签名私钥依赖当前 Windows 发布用户的 DPAPI，勿覆盖或重新初始化。见[本次记录](../logs/2026-12-20_client-updates.md)。以下按历史日期保留各包当时的限制。
 
 2026-10-27本次用户已明确要求三端及生产更新，0.1.2+3已实际上线Web与Windows/Android下载，包含前包UI和钱迹自动完整导入；前段“仅本地/未部署”属于UI包交付快照。来源abb4688、备份/完整hash与普通Windows隔离启动见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。Android仍未做设备测试，Windows完整UI/真实旧库升级、独立外网、完整PWA多标签/离线和整机重启未补验；GitHub仍是旧Release。设置页“关于”的版本文案仍硬编码0.1.0，真实包版本为0.1.2+3（Web版本文件/APK元数据/Windows资源已核），列为非阻断展示待办，不据此回退或清空数据。
 

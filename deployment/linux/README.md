@@ -1,6 +1,6 @@
 # FlowTrace Linux 生产运行手册
 
-正式入口为 **https://home.ruibin-ningh.top:18473/**，后台路径为 `/admin/login`，部署目标为 `root@192.168.0.145`。2026-12-20 已发布 Web、Windows、Android 0.1.3+4 和配套后端 `ec02d67`，数据库升级至 `0018_import_file_name`。后续版本以生产项目 `/root/workspace/apps/flowtrace/delivery-manifest.json` 与实际访问结果为准。见[本包记录](../../AI/logs/2026-12-20_production-release-sync.md)和[生产模块](../../AI/modules/production-deployment.md)。
+正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-20 18:55:50 北京时间已发布 Web、Windows、Android 0.1.4+5 和签名更新清单。后端仍指向 `20261220-admin-paper-07f3b1e`，数据库保持 `0018_import_file_name`。发布记录见[本包回执](../../AI/logs/2026-12-20_client-updates.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
 
 ## 管理后台单独更新
 
@@ -20,11 +20,13 @@
 2. 在账号页登录 `flowtrace_owner`，使用上述私有文件里的密码。
 3. 进入同步页进行同步，再开始自己的记账。不要把临时试用账号 `flowtrace_test` 当作生产账号。
 
-Windows 0.1.3+4 ZIP 解压到独立目录，正常关闭旧版本后运行 `FlowTrace/flowtrace.exe`，应用未签名。Android 0.1.3+4 APK 支持 ARM64、ARMv7、x86_64，沿用 `.dev` 包名和 Alpha 调试证书，versionCode 4 可覆盖同签名的旧版本。需保留本机资料时使用覆盖安装。三端冻结产物在本地 `outputs/releases/FlowTrace-0.1.3+4/`。
+原生旧版需先手动安装 0.1.4+5 一次。Windows 正常退出后将完整 ZIP 解压到独立可写目录，运行 `FlowTrace/flowtrace.exe`。应用未做 Authenticode 签名。Android 保留原应用覆盖安装，支持 ARM64、ARMv7 和 x86_64，沿用 `.dev` 和 Alpha 调试证书，versionCode 5。新版本在「设置 → 关于流迹」可检查更新。三端冻结产物在 `outputs/releases/FlowTrace-0.1.4+5/`。
 
-[Windows x64 ZIP](https://home.ruibin-ningh.top:18473/downloads/0.1.3-4/FlowTrace-0.1.3-4-windows-x64.zip)、[Android APK](https://home.ruibin-ningh.top:18473/downloads/0.1.3-4/FlowTrace-0.1.3-4-android-debug.apk)、[SHA-256 清单](https://home.ruibin-ningh.top:18473/downloads/0.1.3-4/SHA256SUMS.txt)。两包复用已验产物并通过完整 HTTPS 取回校验。历史版本继续保留在各自版本路径。
+[Windows x64 ZIP](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/FlowTrace-0.1.4-5-windows-x64.zip)、[Android APK](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/FlowTrace-0.1.4-5-android.apk)、[SHA-256 清单](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/SHA256SUMS.txt)、[原生更新清单](https://home.ruibin-ningh.top:18473/downloads/latest.json)。首次发布和手动复核均已通过正式 HTTPS，旧版下载路径保留。
 
 ## 正式版本发布
+
+从 0.1.4+5 起，按[客户端发布手册](../updates/README.md)在发布电脑执行 `python deployment/updates/release.py publish --folder $folder`，`$folder` 为已验收的同版冻结目录。脚本执行下面的静态发布步骤，核对实际迁移版本和服务状态。涉及后端时先另行完成兼容升级。可用 `python deployment/updates/release.py verify --folder $folder` 复核更新清单的签名和全部正式文件。将版本下载写入原有目录或只替换 Web 会使客户端与签名清单不一致。
 
 1. 正式客户端交付包含 18473 的 Web、同版 Windows/Android 下载和所需的兼容后端。用明确的提交和冻结产物发布，记录版本、后端需求、全部摘要和隔离验收结果。多 Agent 同时工作时，先约定切换顺序和各自负责的产物。
 2. 先上传到独立目录并校验。Web 使用 `/www/wwwroot/flowtrace/releases/<发行标识>/`，原生包放入新的 `downloads/<版本-构建号>/`，同目录提供 `SHA256SUMS.txt`。核对 Web 运行资源和 Nginx 运行身份的读取权限。涉及后端时，安装到全新的发行环境，以服务用户和 systemd 工作目录预检。涉及迁移时，先做一致备份并演练旧版本到新版本的升级。

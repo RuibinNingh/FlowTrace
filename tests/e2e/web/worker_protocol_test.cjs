@@ -15,6 +15,8 @@ function worker(stored = new Map()) {
   const context = vm.createContext({
     URL, setTimeout, clearTimeout, Response,
     caches: {open: async () => ({
+      keys: async (url, options) => [...stored.keys()].filter((key) =>
+        (options?.ignoreSearch ? key.split('?')[0] : key) === url),
       match: async (key) => stored.get(key)?.clone(),
       put: async (key, value) => { stored.set(key, value.clone()); },
       delete: async (key) => stored.delete(key),
@@ -104,10 +106,22 @@ test('active worker restart retains the startup lock and only its token can rele
   assert.equal(await restarted.run('hasUpgradeLock()'), false);
 });
 
+test('retry after cancellation writes a distinct cache key and rejects a late unlock', async () => {
+  const current = worker();
+  assert.equal(await current.run("acquireUpgradeLock('first')"), true);
+  const [first] = current.stored.keys();
+  await current.run("releaseUpgradeLock('first')");
+  assert.equal(await current.run("acquireUpgradeLock('next')"), true);
+  assert(!current.stored.has(first));
+  await current.run("releaseUpgradeLock('first')");
+  assert.equal(await current.run('hasUpgradeLock()'), true);
+});
+
 test('concurrent lock requests have one winner and expired markers release startup', async () => {
   const current = worker();
   const outcomes = await Promise.all([current.run("acquireUpgradeLock('one')"), current.run("acquireUpgradeLock('two')")]);
   assert.deepEqual(outcomes, [true, false]);
+  await current.run("releaseUpgradeLock('one')");
   current.stored.set('https://fixture.invalid/__flowtrace_upgrade_lock__', new Response(JSON.stringify({token: 'old', expiresAt: 1})));
   assert.equal(await current.run('hasUpgradeLock()'), false);
   assert.equal(await current.run("acquireUpgradeLock('after-expiry')"), true);

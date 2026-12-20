@@ -1,5 +1,7 @@
 # Windows 原生验收
 
+执行 `python -m pytest -q tests/e2e/windows/test_update_rollback.py` 可在 Windows 临时目录中编译生产更新助手及合成父子进程，分别验证正常切换和新程序启动失败后的原目录恢复、重启参数与测试草稿。真实 ZIP 的隔离升级另见[首版演练](../../../AI/logs/2026-12-20_client-updates.md)。
+
 本目录使用新 UUID 与显式用户数据根，保留所有原始回执。普通 `lib/main.dart` 不包含 QA 入口；目标 `lib/platform/windows/windows_acceptance_main.dart` 仅显式编译时使用，无网络或 Android 操作。
 
 串行构建第一个候选，先由协调者确认 Flutter SDK 无其他任务：
@@ -58,4 +60,4 @@ $windowsProfileRun=[Guid]::NewGuid().ToString()
 
 从该轮`installed-local-test/FlowTrace/flowtrace.exe`以全新`ordinary-native-data`根真实启动所属进程33120，取得窗口792788和正常“流迹/未登录/本地草稿/新建草稿”ARIA；实际SQLite已创建。首次activate失败后，仅按技能恢复规则重新选择唯一返回窗口观察一次，截图明确显示Windows锁屏。未进行原生UI输入，不能把底层ARIA当成应用像素或完整输入验收。`native-launch.json`、`native-observation.json`及stdout/stderr保留在上述profile验证目录；所属进程保留，待用户本人解锁后再继续。
 
-暂停依据是Computer Use [SKILL.md](C:/Users/ruibi/.codex/plugins/cache/openai-bundled/computer-use/26.1016.51333/skills/computer-use/SKILL.md)所指定的[guidance.md](C:/Users/ruibi/.codex/plugins/cache/openai-bundled/computer-use/26.1016.51333/docs/guidance.md)，其Recovery原文为：“If the Windows desktop is locked, stop immediately and ask the user to unlock the desktop. Do not try to interact through LockApp.exe.” 该指南还明确禁止“any in-app security or privacy settings”更改及“Do not automate user authentication dialogs.”，未给自建应用或合成口令例外；本轮不通过其他原生自动化绕开它。共享保护/隐私已有KDF、草稿与widget证据，原生真实保护口令输入仍未验；后续获准主题、普通功能、草稿及键鼠旅程与此分别记录。
+当时按 Computer Use 26.1016.51333 的 `SKILL.md` 与 `docs/guidance.md` 暂停。该版要求锁屏时停止桌面交互，不操作应用内安全或隐私设置，不自动处理身份认证对话框。旧版插件的本机缓存路径已失效。共享保护已有 KDF、草稿与 widget 证据，原生真实保护口令输入仍未验。其他主题、普通功能、草稿和键鼠旅程分别记录。
