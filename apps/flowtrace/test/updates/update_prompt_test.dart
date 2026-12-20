@@ -140,6 +140,24 @@ void main() {
     expect(app.database.writeGate.paused, isFalse);
     await end(tester);
   });
+  testWidgets('failed handoff releases writers and retries in a fresh stage', (
+    tester,
+  ) async {
+    await start(tester);
+    client.atInstall = () => throw const UpdateFailure('未能安装');
+    await tester.tap(find.text('更新并重启'));
+    await tester.pumpAndSettle();
+    expect(client.cancelled, 1);
+    expect(app.database.writeGate.paused, isFalse);
+    expect(find.text('未能安装'), findsOneWidget);
+    client.atInstall = null;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(client.downloads, 2);
+    expect(client.installs, 2);
+    expect(app.database.writeGate.paused, isFalse);
+    await end(tester);
+  });
   testWidgets('Android dismissing mid-download must not launch installer', (
     tester,
   ) async {

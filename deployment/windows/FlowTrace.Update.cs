@@ -152,6 +152,10 @@ internal static class Update
         if (data != null) Require(Directory.Exists(data) && !data.EndsWith("\\"));
         using (var parent = Process.GetProcessById(int.Parse(args[0])))
         {
+            // GetProcessById does not keep a process handle open. Pin this
+            // exact process before the handoff so ExitCode remains available
+            // after WaitForExit, even when its final thread is already gone.
+            Require(parent.Handle != IntPtr.Zero);
             string oldExe = parent.MainModule.FileName;
             install = Path.GetDirectoryName(oldExe);
             Require(Paths.Equals(Path.GetFileName(oldExe), "flowtrace.exe"));
@@ -166,7 +170,8 @@ internal static class Update
             Unpack(next, args[2]);
             Verify(next, args[1]);
             File.WriteAllText(Local("ready"), "");
-            if (!parent.WaitForExit(60000) || !File.Exists(Local("commit")) || parent.ExitCode != 0) return;
+            if (!parent.WaitForExit(60000) || !File.Exists(Local("commit")) ||
+                !parent.HasExited || parent.ExitCode != 0) return;
         }
         bool moved = false, replaced = false;
         try

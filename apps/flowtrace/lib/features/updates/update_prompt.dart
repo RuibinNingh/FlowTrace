@@ -203,6 +203,12 @@ class _UpdateSheetState extends State<_UpdateSheet> {
           : _downloaded
           ? '没能安装更新，当前版本仍可用。请稍后再试。'
           : '下载中断，请检查网络后重试。';
+      // Never reuse a failed Windows helper's handoff files. Android will
+      // recheck its private APK and reuse it after a cancelled system prompt.
+      if (prepared) {
+        widget.client.cancel();
+        _downloaded = false;
+      }
       if (!_downloaded) _bytes = 0;
     } finally {
       if (prepared) app.resumeAfterUpdate();
