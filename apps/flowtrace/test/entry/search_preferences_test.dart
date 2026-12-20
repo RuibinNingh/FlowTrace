@@ -142,8 +142,8 @@ void main() {
           tester.getSemantics(find.byType(Scaffold).last).toStringDeep(),
           isNot(contains('90,071,992,547,409.93')),
         );
-        // The detail page uses the ledger-style top bar (tooltip “返回”).
-        await tester.tap(find.byTooltip('返回').last);
+        // The detail page uses the ledger-style top bar with a standard BackButton.
+        await tester.tap(find.byType(BackButton).last);
         await tester.pumpAndSettle();
         expect(find.textContaining('90,071,992,547,409.93'), findsNothing);
         await tester.longPress(

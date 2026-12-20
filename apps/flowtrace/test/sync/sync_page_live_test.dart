@@ -56,7 +56,7 @@ void main() {
         await _flush(tester);
         expect(find.textContaining('撤权前已缓存的服务器文字'), findsNothing);
         expect(find.textContaining('用户尚未发送的本机输入'), findsOneWidget);
-        expect(find.text('账本访问已撤销，本机输入已保留'), findsOneWidget);
+        expect(find.text('这个账本你已经没有权限，内容保留在本机'), findsOneWidget);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         await _flush(tester);
@@ -107,9 +107,9 @@ void main() {
             ),
           );
           await _flush(tester);
-          expect(find.widgetWithText(TextButton, '使用服务器版本'), findsOneWidget);
-          expect(find.widgetWithText(TextButton, '保留我的修改'), findsNothing);
-          expect(find.textContaining('再重新预览移动或编辑'), findsOneWidget);
+          expect(find.widgetWithText(OutlinedButton, '使用服务器版本'), findsOneWidget);
+          expect(find.widgetWithText(OutlinedButton, '保留我的修改'), findsNothing);
+          expect(find.textContaining('再重新移动或编辑'), findsOneWidget);
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
           await _flush(tester);
@@ -201,9 +201,9 @@ void main() {
         );
         await _flush(tester);
         expect(find.textContaining('目标账本中的最新用户输入'), findsOneWidget);
-        expect(find.widgetWithText(TextButton, '使用服务器版本'), findsOneWidget);
-        expect(find.widgetWithText(TextButton, '保留我的修改'), findsNothing);
-        expect(find.textContaining('再重新预览移动或编辑'), findsOneWidget);
+        expect(find.widgetWithText(OutlinedButton, '使用服务器版本'), findsOneWidget);
+        expect(find.widgetWithText(OutlinedButton, '保留我的修改'), findsNothing);
+        expect(find.textContaining('再重新移动或编辑'), findsOneWidget);
         final after = await tester.runAsync(() => repo.pending(space));
         expect(
           after!.map((op) => op.operationJson),

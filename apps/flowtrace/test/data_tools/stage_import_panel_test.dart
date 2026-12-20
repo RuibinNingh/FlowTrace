@@ -10,6 +10,42 @@ import 'package:flutter_test/flutter_test.dart';
 import 'stage_import_store_test.dart' show StageRig, stageBytes;
 import '../ledger/query_fixtures.dart' show qid;
 
+/// Words that belong to the implementation, not to the person importing.
+const technicalWords = [
+  '暂存',
+  '解析',
+  '资源',
+  '授权',
+  '释放',
+  '原件',
+  '错误码',
+  '任务ID',
+  '请求ID',
+  'stage',
+  '批次',
+];
+
+/// Every piece of text currently on screen (Text and Text.rich).
+List<String> visibleTexts(WidgetTester tester) => [
+  for (final widget in tester.widgetList<RichText>(find.byType(RichText)))
+    widget.text.toPlainText(),
+];
+
+void expectPlainLanguage(WidgetTester tester) {
+  final offending = [
+    for (final text in visibleTexts(tester))
+      if (technicalWords.any(text.contains)) text,
+  ];
+  expect(offending, isEmpty, reason: '主流程界面不应出现技术词');
+}
+
+/// Reading and busy states animate forever; step frames instead of settling.
+Future<void> frames(WidgetTester tester, [int count = 20]) async {
+  for (var frame = 0; frame < count; frame++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
   late StageRig rig;
   late ChangeNotifier authority;
@@ -56,24 +92,29 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await frames(tester);
     return key;
   }
 
-  testWidgets('选择文件先完整落本机，再自动上传，不写账单', (tester) async {
+  testWidgets('选择文件先完整落本机，再自动上传读取，不写账单', (tester) async {
     await mount(
       tester,
       // Native cross_file ignores `name`; supplying its synthetic path makes
       // this fixture represent a real picker result without touching a file.
       chooseFile: () async =>
-          XFile.fromData(stageBytes(25), path: '合成原件.csv', name: '合成原件.csv'),
+          XFile.fromData(stageBytes(25), path: '合成导出.csv', name: '合成导出.csv'),
     );
-    await tester.tap(find.text('选择账单文件'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('文件已保存'), findsOneWidget);
+    expect(find.text('把钱迹的账单搬进流迹'), findsOneWidget);
+    expect(find.text('合成目标账本'), findsOneWidget);
+    expectPlainLanguage(tester);
+    await tester.tap(find.byKey(const Key('import-choose-file')));
+    await frames(tester, 30);
+    expect(find.text('正在读取…'), findsOneWidget);
+    expectPlainLanguage(tester);
     final records = await rig.store.list(rig.fixture.space);
     expect(records, hasLength(1));
-    expect(records.single.stored.fileName, '合成原件.csv');
+    expect(records.single.stored.fileName, '合成导出.csv');
+    expect(records.single.stored.format, 'qianji_csv');
     expect((records.single.createBody['mapping'] as Map)['template_mapping'], {
       'scope_id': qid(2),
       'timezone': 'Asia/Shanghai',
@@ -81,24 +122,28 @@ void main() {
       'currency_scale': 2,
     });
     await rig.store.verifySource(records.single);
+    // Uploading starts on its own (the synthetic server only knows its fixed
+    // stage id, so this randomly named one stops at the first status read).
+    expect(
+      rig.calls.any((call) => call.contains(records.single.stageId)),
+      isTrue,
+    );
     expect(rig.calls.any((call) => call.contains('/apply')), isFalse);
     expect(
       await rig.fixture.db.select(rig.fixture.db.pendingOperations).get(),
       isEmpty,
     );
+    await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('继续上传后仅显示真实待解析状态，不出现导入成功', (tester) async {
+  testWidgets('回到页面自动继续上传，只显示真实读取进度，不出现导入成功', (tester) async {
     await rig.stage(stageBytes(25));
     await mount(tester);
-
-    await tester.ensureVisible(find.text('继续读取文件'));
-    await tester.tap(find.text('继续读取文件'));
-    for (var frame = 0; frame < 20; frame++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(find.textContaining('等待解析'), findsWidgets);
-    expect(find.text('导入成功'), findsNothing);
+    await frames(tester, 30);
+    expect(find.text('正在读取…'), findsOneWidget);
+    expect(find.textContaining('已导入'), findsNothing);
+    expect(find.text('导入完成'), findsNothing);
+    expect(rig.calls.any((call) => call.endsWith('/seal')), isTrue);
     expect(
       await rig.fixture.db.select(rig.fixture.db.localEntities).get(),
       isEmpty,
@@ -107,30 +152,48 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('未协商stage能力明确说明，原件可保存但上传不可点', (tester) async {
+  testWidgets('读取中自适应轮询：先快后停，页面不可见时不再请求', (tester) async {
+    await rig.stage(stageBytes(25));
+    final key = await mount(tester);
+    await frames(tester, 10);
+    final before = rig.calls.where((c) => c.startsWith('GET')).length;
+    // Half a second later the next status read happens (fast phase).
+    await tester.pump(const Duration(milliseconds: 600));
+    await frames(tester, 2);
+    final after = rig.calls.where((c) => c.startsWith('GET')).length;
+    expect(after, greaterThan(before));
+    key.currentState!.flow.setVisible(false);
+    final hidden = rig.calls.length;
+    await tester.pump(const Duration(seconds: 3));
+    expect(rig.calls.length, hidden);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('未协商stage能力：明确说明，不发出任何请求', (tester) async {
     await rig.stage(stageBytes(25));
     final original = rig.lease;
-    await mount(
-      tester,
-      captured: StageImportLease(
-        data: original.data,
-        sessionId: original.sessionId,
-        upload: original.upload,
+    var unsupported = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StageImportPanel(
+            store: rig.store,
+            captureLease: () => StageImportLease(
+              data: original.data,
+              sessionId: original.sessionId,
+              upload: original.upload,
+            ),
+            authority: authority,
+            authorityKey: () => authorityKey,
+            onUnsupported: () => unsupported++,
+          ),
+        ),
       ),
     );
-    expect(find.textContaining('当前服务器不支持此导入流程'), findsOneWidget);
-
-    final button = tester.widget<FilledButton>(
-      find
-          .ancestor(
-            of: find.text('继续读取文件'),
-            matching: find.byWidgetPredicate(
-              (widget) => widget is FilledButton,
-            ),
-          )
-          .first,
-    );
-    expect(button.onPressed, isNull);
+    await frames(tester);
+    expect(find.text('这台服务器还不支持从钱迹导入'), findsOneWidget);
+    expect(find.byKey(const Key('import-choose-file')), findsNothing);
+    expect(unsupported, 1);
     expect(rig.calls, isEmpty);
   });
 
@@ -143,30 +206,34 @@ void main() {
         format: ImportFileKind.qianjiCsv,
         destinationId: qid(2),
       );
-      await tester.pumpAndSettle();
+      await frames(tester);
       expect(await saved, isTrue);
     }
     expect(await rig.store.list(rig.fixture.space), hasLength(1));
     expect(rig.calls, isEmpty);
+    await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('选择期间拒更新，取消后可更新；切身份清视图保原源', (tester) async {
+  testWidgets('选择期间拒更新，取消后可更新；切身份清视图保原文件', (tester) async {
     await rig.stage(stageBytes(25));
     final chooser = Completer<XFile?>();
     final key = await mount(tester, chooseFile: () => chooser.future);
-    await tester.tap(find.text('选择其他文件或账本'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('选择账单文件'));
+    await tester.tap(find.byKey(const Key('import-menu')));
+    await frames(tester, 6);
+    await tester.tap(find.text('换一个文件'));
+    await frames(tester, 6);
+    await tester.tap(find.byKey(const Key('import-choose-file')));
     await tester.pump();
     expect(await key.currentState!.prepareForUpdate(), isFalse);
     chooser.complete(null);
-    await tester.pumpAndSettle();
+    await frames(tester);
     expect(await key.currentState!.prepareForUpdate(), isTrue);
     authorityKey = 'new-account';
     authority.notifyListeners();
-    await tester.pumpAndSettle();
+    await frames(tester);
     expect(find.text('合成钱迹.csv'), findsNothing);
-    expect(find.textContaining('原始文件仍保留在原资料空间'), findsOneWidget);
+    expect(find.textContaining('账号有变化'), findsOneWidget);
     expect(await rig.store.list(rig.fixture.space), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
   });
 }

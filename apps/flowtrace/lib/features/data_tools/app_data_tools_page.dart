@@ -10,9 +10,14 @@ import '../../data/data_tools/data_tools_models.dart';
 import '../../data/data_tools/data_tools_repository.dart';
 import '../../data/data_tools/local_refresh.dart';
 import '../../data/data_tools/stage_import_lease.dart';
+import '../../data/ledger/ledger_models.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../domain/assets/asset_config.dart';
+import '../../ui/ui.dart';
+import '../management/management_editor.dart' show managementColors;
+import '../management/management_templates.dart';
 import 'data_tools_page.dart';
+import 'stage_import_panel.dart';
 
 /// Ordinary app wiring. Remote receipts do not fabricate local ledger entities;
 /// the normal authorized snapshot/pull materializes confirmed business data.
@@ -103,16 +108,135 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
     );
   }
 
+  /// Waits (bounded) for an automatic sync run to finish, so a pull right
+  /// after an import or undo does not fail with `sync_busy`.
+  Future<void> _syncIdle(StageImportLease lease) async {
+    for (var i = 0; i < 40 && app.syncEngine.busy; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      lease.check();
+    }
+  }
+
   Future<void> _stageChanged(StageImportLease lease) async {
     lease.check();
     if (!lease.data.supportsGroupPull) {
       throw const ApiFailure('group_capability_required', '当前服务器尚未支持完整导入刷新。');
     }
+    await _syncIdle(lease);
     await app.syncEngine.pullLatest(
       lease.toSyncLease(),
       requireFreshGroup: true,
     );
     lease.check();
+  }
+
+  static String _icon(String name, String? kind) {
+    for (final template in BookTemplates.values) {
+      for (final category in template.categories) {
+        if (category.name == name && category.kind == kind) {
+          return category.icon;
+        }
+      }
+    }
+    return 'other';
+  }
+
+  /// D1: writes the categories/tags chosen as “新建” through the normal ledger
+  /// path, pushes them, and returns only once the server accepted every one
+  /// (no pending outbox, no rejection). The import mapping is saved after this.
+  Future<void> _createResources(
+    StageImportLease lease,
+    List<StageImportNewResource> items,
+  ) async {
+    lease.check();
+    final space = lease.data.space;
+    const query = LedgerQuery(includeArchived: true);
+    var view = await app.ledger.read(space, query: query);
+    lease.check();
+    final orders = <String, int>{};
+    int nextOrder(String type, String scope, String? kind) => orders.update(
+      '$type:$scope:$kind',
+      (value) => value + 1,
+      ifAbsent: () {
+        var max = -1;
+        for (final entity in type == 'category' ? view.categories : view.tags) {
+          final parent =
+              entity.payload[type == 'category' ? 'parent_id' : 'group_id'];
+          final order = entity.payload['sort_order'];
+          if (entity.scopeId == scope &&
+              entity.payload['kind'] == kind &&
+              parent == null &&
+              order is int &&
+              order > max) {
+            max = order;
+          }
+        }
+        return max + 1;
+      },
+    );
+    final writes = <LedgerWrite>[
+      for (final item in items)
+        if (view.find(item.type, item.id) == null)
+          LedgerWrite(
+            entityType: item.type,
+            scopeId: item.scopeId,
+            entityId: item.id,
+            payload: item.type == 'category'
+                ? {
+                    'name': item.name,
+                    'kind': item.categoryKind,
+                    'parent_id': null,
+                    'icon': _icon(item.name, item.categoryKind),
+                    'sort_order': nextOrder(
+                      'category',
+                      item.scopeId,
+                      item.categoryKind,
+                    ),
+                    'archived': false,
+                  }
+                : {
+                    'name': item.name,
+                    'kind': 'tag',
+                    'group_id': null,
+                    'color': managementColors.first,
+                    'sort_order': nextOrder('tag', item.scopeId, 'tag'),
+                    'archived': false,
+                  },
+          ),
+    ];
+    if (writes.isNotEmpty) await app.ledger.saveBatch(space, writes);
+    lease.check();
+    const timeout = ApiFailure(
+      'stage_resources_timeout',
+      '新分类还没同步到服务器。检查网络后再点一次，你选好的分类都还在。',
+    );
+    final deadline = DateTime.now().add(const Duration(seconds: 45));
+    while (true) {
+      final owner = app.identity;
+      if (owner == null || !app.canSync) throw timeout;
+      try {
+        await app.syncEngine.synchronize(SyncLease.capture(owner));
+      } on ApiFailure catch (error) {
+        if (error.code != 'sync_busy') throw timeout;
+      } on StateError {
+        // Recovery is running; wait and look again below.
+      }
+      lease.check();
+      view = await app.ledger.read(space, query: query);
+      lease.check();
+      final entities = [
+        for (final item in items) view.find(item.type, item.id),
+      ];
+      if (entities.any((e) => e == null || e.deleted || e.conflicted)) {
+        throw const ApiFailure(
+          'stage_resources_rejected',
+          '有新分类没能保存到服务器，你选好的分类都还在。可以改选已有的分类后再试。',
+        );
+      }
+      if (entities.every((e) => !e!.pending)) return;
+      if (DateTime.now().isAfter(deadline)) throw timeout;
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
   }
 
   Future<DataToolsCatalog> _catalog(DataToolsLease lease) async {
@@ -141,11 +265,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
     if (remaining > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && lease.isCurrent()) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('$remaining 个已确认批次的本机刷新尚未完成，回执与原件已保留。可使用页面刷新重试。'),
-            ),
-          );
+          showFtToast(context, '有 $remaining 次导入还在更新本机账本，稍后会自动完成。');
         }
       });
     }
@@ -183,7 +303,8 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
       ],
       resources: [
         for (final item in [...view.accounts, ...view.categories, ...view.tags])
-          if (!item.effectiveArchived)
+          // Unconfirmed local items cannot be referenced by a server import.
+          if (!item.effectiveArchived && !item.pending && !item.conflicted)
             DataToolsResourceOption(
               id: item.id,
               kind: item.type,
@@ -224,7 +345,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
         captured.epoch != lease.epoch ||
         captured.clientId != lease.clientId ||
         captured.generation != lease.generation) {
-      throw const ApiFailure('identity_changed', '账号身份已变化，请重新打开迁移页面。');
+      throw const ApiFailure('identity_changed', '账号有变化，请重新打开这个页面。');
     }
     return AttachmentLease(
       space: captured.space,
@@ -287,14 +408,11 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: app,
     builder: (context, _) => _authorityKey() == null
-        ? Scaffold(
-            appBar: AppBar(title: const Text('数据迁移与导出')),
-            body: const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('请联网登录当前账号后使用数据迁移。未完成批次与原件保留在原资料空间。'),
-              ),
-            ),
+        ? const FtPage(
+            title: '导入与导出',
+            children: [
+              FtEmpty(title: '联网并登录后才能导入或导出', message: '没做完的导入会保留，登录后可以接着做。'),
+            ],
           )
         : DataToolsPage(
             key: _page,
@@ -307,6 +425,10 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
             stageStore: app.stageImports,
             captureStageLease: _captureStage,
             refreshStageProjection: _stageChanged,
+            createResources: _createResources,
+            initialTab: ModalRoute.of(context)?.settings.arguments == 'export'
+                ? 1
+                : 0,
             uploadImage: (lease, bytes, mediaType) async {
               final captured = _attachmentLease(lease);
               final transfer = await app.attachments();

@@ -1,3 +1,5 @@
+> 2026-12-20起导入界面已重做，当前验收脚本为 [`tests/e2e/ux-overhaul/import_journey.cjs`](../ux-overhaul/import_journey.cjs)（同一 `serve_guided_preview.py` 宿主与 `tool/import_preview.dart` 构建）。本目录的旧 journey 脚本按旧界面文案编写，仅作历史参考。
+
 # 钱迹导入引导验收
 
 ## 2026-11-15 当前流程

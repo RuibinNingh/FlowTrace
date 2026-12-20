@@ -1,19 +1,25 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flowtrace/core/network/api_failure.dart';
 import 'package:flowtrace/data/data_tools/data_tools_models.dart';
 import 'package:flowtrace/data/data_tools/data_tools_repository.dart';
 import 'package:flowtrace/data/data_tools/stage_import_draft.dart';
 import 'package:flowtrace/data/data_tools/stage_import_lease.dart';
+import 'package:flowtrace/data/data_tools/stage_import_mapping.dart';
 import 'package:flowtrace/data/data_tools/stage_import_models.dart';
 import 'package:flowtrace/data/data_tools/stage_import_requirements.dart';
 import 'package:flowtrace/features/data_tools/stage_import_panel.dart';
+import 'package:flowtrace/ui/ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../attachments/attachment_repository_test.dart' show picture;
 import '../ledger/query_fixtures.dart' show qid;
 import 'stage_import_commands_test.dart' show MutationRig;
+import 'stage_import_panel_test.dart' show expectPlainLanguage, frames;
 import 'stage_import_requirements_test.dart'
     show requirementsHash, requirementPage;
 import 'stage_import_store_test.dart' show StageRig, stageBytes;
@@ -64,6 +70,16 @@ Map<String, Object?> jobMetadata(String action, String status, int id) => {
   'lease_until': null,
 };
 
+Map<String, Object?> categoryItem(int position, String key) => {
+  'position': position,
+  'kind': 'category',
+  'source_kind': 'name',
+  'source_key': key,
+  'resource_type': null,
+  'first_line': position + 1,
+  'attachment_source': null,
+};
+
 void main() {
   late ChangeNotifier authority;
   setUp(() {
@@ -81,6 +97,7 @@ void main() {
     Future<String> Function(StageImportLease, Uint8List, String)? upload,
     Future<XFile?> Function()? chooseImage,
     List<StageImportResourceOption> resources = const [],
+    StageImportCreateResources? createResources,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1100, 1500));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -98,6 +115,7 @@ void main() {
             uploadImage: upload,
             chooseImage: chooseImage,
             resources: resources,
+            createResources: createResources,
             destinations: [
               StageImportDestination(
                 id: qid(2),
@@ -111,41 +129,20 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('处理详情与恢复'));
-    await tester.tap(find.text('处理详情与恢复'));
-    await tester.pumpAndSettle();
+    await frames(tester, 30);
     return key;
   }
 
-  Future<void> tap(WidgetTester tester, String label) async {
-    final target = find.text(label);
-    await tester.ensureVisible(target);
-    await tester.tap(target);
-    await tester.pumpAndSettle();
+  Future<void> tapKey(WidgetTester tester, Key key, [int count = 30]) async {
+    await tester.ensureVisible(find.byKey(key));
+    await tester.tap(find.byKey(key));
+    await frames(tester, count);
   }
 
-  Future<void> openConfirmation(
-    WidgetTester tester,
-    String label,
-    String action,
-  ) async {
-    await tester.ensureVisible(find.text(label));
-    await tester.tap(find.text(label));
-    // The operation deliberately remains busy while the user has not answered
-    // this modal. Settling an indeterminate progress bar here would wait for
-    // the very confirmation the next test step must supply.
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(AlertDialog), findsOneWidget);
-    expect(find.text(action), findsOneWidget);
-    final panel = tester.state<StageImportPanelState>(
-      find.byType(StageImportPanel),
-    );
-    expect(await panel.prepareForUpdate(), isFalse);
-  }
+  FtButton button(WidgetTester tester, String key) =>
+      tester.widget<FtButton>(find.byKey(Key(key)));
 
-  testWidgets('完整预览后仍需明确导入与撤销，服务器任务和真实同步回调分别确认', (tester) async {
+  testWidgets('预览自动生成；一次点击即导入（无确认框）；撤销必须确认', (tester) async {
     final rig = MutationRig();
     await rig.init();
     addTearDown(rig.close);
@@ -182,24 +179,36 @@ void main() {
         projections++;
       },
     );
-    await tap(tester, '立即刷新');
-    expect(rig.bodies['apply'], isNull);
-    await tap(tester, '生成完整导入预览');
+    // D3: nothing to map, so the preview is requested without any tap.
     expect(rig.bodies['preview'], hasLength(1));
     expect(rig.bodies['apply'], isNull);
-    await openConfirmation(tester, '确认正式导入', '确认导入整个批次');
-    expect(find.text('确认导入整个批次'), findsOneWidget);
-    expect(rig.bodies['apply'], isNull);
-    await tap(tester, '确认导入整个批次');
+    expect(find.text('将导入'), findsOneWidget);
+    expect(find.text('导入后随时可以一键撤销'), findsOneWidget);
+    expect(button(tester, 'import-apply').onPressed, isNotNull);
+    expectPlainLanguage(tester);
+
+    // D2: one tap imports; there is no second dialog.
+    await tester.tap(find.byKey(const Key('import-apply')));
+    await tester.pump();
+    expect(find.byType(AlertDialog), findsNothing);
+    await frames(tester, 30);
     expect(rig.bodies['apply'], hasLength(1));
     expect(projections, 1);
-    expect(find.text('已导入并同步最新资料。'), findsOneWidget);
-    await openConfirmation(tester, '撤销这次正式导入', '确认撤销这个批次');
+    expect(find.text('已导入 0 笔'), findsOneWidget);
+    expectPlainLanguage(tester);
+
+    // Undo deletes data, so it still asks first.
+    await tester.tap(find.byKey(const Key('import-undo')));
+    await frames(tester, 10);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('撤销这次导入？'), findsOneWidget);
     expect(rig.bodies['undo'], isNull);
-    await tap(tester, '确认撤销这个批次');
+    await tester.tap(find.byKey(const Key('ft-confirm')));
+    await frames(tester, 30);
     expect(rig.bodies['undo'], hasLength(1));
     expect(projections, 2);
-    expect(find.text('已撤销并同步最新资料。'), findsOneWidget);
+    expect(find.text('账本已恢复到导入前'), findsOneWidget);
+    expectPlainLanguage(tester);
     expect(
       await rig.source.fixture.db
           .select(rig.source.fixture.db.pendingOperations)
@@ -221,6 +230,35 @@ void main() {
       rig.source.calls.any((call) => call.contains('/sync/push')),
       isFalse,
     );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('撤销确认框选“取消”不会撤销', (tester) async {
+    final rig = MutationRig();
+    await rig.init();
+    addTearDown(rig.close);
+    rig.source.status = 'applied';
+    await rig.commands.refresh(rig.lease, rig.source.stageId);
+    final lease = delegateLease(rig.lease, (method, path, next) async {
+      if (Uri.parse(path).pathSegments.last == 'jobs') {
+        return {
+          'stage_id': rig.source.stageId,
+          'stage_version': 1,
+          'jobs': [jobMetadata('apply', 'succeeded', 77)],
+        };
+      }
+      return next();
+    });
+    await mount(tester, rig.source, lease, refresh: (_) async {});
+    await tapKey(tester, Key('import-record-${rig.source.stageId}'));
+    expect(find.byKey(const Key('import-undo')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('import-undo')));
+    await frames(tester, 10);
+    await tester.tap(find.text('取消'));
+    await frames(tester, 10);
+    expect(rig.bodies['undo'], isNull);
+    expect(find.byKey(const Key('import-undo')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('stage仍ready而真实apply失败，不报告成功或自动再次入队', (tester) async {
@@ -247,15 +285,12 @@ void main() {
         projections++;
       },
     );
-    await tap(tester, '立即刷新');
-    expect(find.text('正式导入：执行失败'), findsOneWidget);
-    final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '确认正式导入'),
-    );
-    expect(button.onPressed, isNull);
+    expect(find.textContaining('这次导入没有完成，账本没有变化'), findsOneWidget);
+    expect(button(tester, 'import-apply').onPressed, isNull);
     expect(rig.bodies['apply'], isNull);
     expect(projections, 0);
-    expect(find.text('已导入并同步最新资料。'), findsNothing);
+    expect(find.textContaining('已导入'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   Future<void> prime(
@@ -319,7 +354,7 @@ void main() {
     return handler(method, path, next);
   });
 
-  testWidgets('已发布且本机原件已释放，新会话仍需明确续接后才能正式撤销', (tester) async {
+  testWidgets('重新登录后：一句说明加一个按钮接着处理，之后仍需确认才撤销', (tester) async {
     final rig = MutationRig();
     await rig.init();
     addTearDown(rig.close);
@@ -352,14 +387,9 @@ void main() {
         projections++;
       },
     );
-    await tap(tester, '原件、续接与清理');
-    final button = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '核对原件并重新授权'),
-    );
-    expect(button.onPressed, isNotNull);
-    expect(rig.bodies['reauthorize'], isNull);
-    await openConfirmation(tester, '核对原件并重新授权', '明确重新授权');
-    expect(find.text('明确重新授权'), findsOneWidget);
+    await tapKey(tester, Key('import-record-${rig.source.stageId}'));
+    expect(find.text('继续这次导入'), findsOneWidget);
+    expectPlainLanguage(tester);
     expect(rig.bodies['reauthorize'], isNull);
     expect(
       (await rig.source.store.read(
@@ -368,7 +398,8 @@ void main() {
       ))!.binding,
       oldBinding,
     );
-    await tap(tester, '明确重新授权');
+    await tapKey(tester, const Key('import-reconnect'));
+    expect(rig.bodies['reauthorize'], hasLength(1));
     final rebound = (await rig.source.store.read(
       rig.source.fixture.space,
       rig.source.stageId,
@@ -384,31 +415,25 @@ void main() {
       isEmpty,
     );
     expect(rig.bodies['apply'], isNull);
-    await tap(tester, '立即刷新');
-    await openConfirmation(tester, '撤销这次正式导入', '确认撤销这个批次');
-    await tap(tester, '确认撤销这个批次');
+    expect(projections, 1);
+    expect(find.byKey(const Key('import-undo')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('import-undo')));
+    await frames(tester, 10);
+    expect(rig.bodies['undo'], isNull);
+    await tester.tap(find.byKey(const Key('ft-confirm')));
+    await frames(tester, 30);
     expect(rig.bodies['undo'], hasLength(1));
-    expect(find.text('已撤销并同步最新资料。'), findsOneWidget);
+    expect(find.text('账本已恢复到导入前'), findsOneWidget);
     expect(projections, 2);
     expect(rig.source.createBodies, hasLength(1));
     expect(rig.source.uploaded, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('同名分类按收支匹配，重名候选留给用户选择', (tester) async {
     final source = StageRig();
     addTearDown(source.close);
-    final items = [
-      for (final entry in [(1, '支出 · 饮食'), (2, '支出 · 其他')])
-        {
-          'position': entry.$1,
-          'kind': 'category',
-          'source_kind': 'name',
-          'source_key': entry.$2,
-          'resource_type': null,
-          'first_line': entry.$1 + 1,
-          'attachment_source': null,
-        },
-    ];
+    final items = [categoryItem(1, '支出 · 饮食'), categoryItem(2, '支出 · 其他')];
     await prime(source, items, qianji: true);
     final lease = requirementsLease(
       source,
@@ -442,7 +467,210 @@ void main() {
     ))!.mappingDraft!;
     expect(draft.choice(StageImportRequirement.parse(items[0])), qid(501));
     expect(draft.choice(StageImportRequirement.parse(items[1])), isNull);
+    expect(find.text('还有 1 个需要你选'), findsOneWidget);
+    expect(find.text('同名'), findsOneWidget);
+    expect(button(tester, 'import-confirm-mapping').onPressed, isNull);
     expect(source.calls.any((call) => call.contains('/apply')), isFalse);
+
+    // ⋯ holds only the three plain actions on this step.
+    await tester.tap(find.byKey(const Key('import-menu')));
+    await frames(tester, 10);
+    final menu = tester
+        .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
+        .map((item) => (item.child as Text).data)
+        .toList();
+    expect(menu, ['换一个文件', '复制诊断信息', '放弃这次导入']);
+    await tester.tapAt(Offset.zero);
+    await frames(tester, 10);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('没有同名分类时默认新建同名分类；服务器确认后才保存对应，并自动预览', (tester) async {
+    final source = StageRig();
+    addTearDown(source.close);
+    final items = [categoryItem(1, '支出 · 饮食'), categoryItem(2, '支出 · 宵夜')];
+    await prime(source, items, qianji: true);
+    final hash = requirementsHash(items);
+    var remote = <String, Object?>{
+      ...(await source.store.read(
+        source.fixture.space,
+        source.stageId,
+      ))!.remote!.body,
+      'row_count': 0,
+    };
+    final mappings = <Map<String, Object?>>[];
+    var previews = 0;
+    final lease = delegateLease(source.lease, (method, path, next) async {
+      final endpoint = Uri.parse(path).pathSegments.last;
+      final version = remote['stage_version'] as int;
+      if (method == 'GET' && endpoint == source.stageId) return remote;
+      if (method == 'GET' && endpoint == 'jobs') {
+        return {
+          'stage_id': source.stageId,
+          'stage_version': version,
+          'jobs': <Object?>[],
+        };
+      }
+      if (method == 'GET' && endpoint == 'requirements') {
+        return {
+          'stage_id': source.stageId,
+          'stage_version': version,
+          'requirements_hash': hash,
+          'items': items,
+          'has_more': false,
+          'next_cursor': null,
+        };
+      }
+      if (method == 'POST' && endpoint == 'preview') {
+        previews++;
+        remote = {
+          ...remote,
+          'status': 'ready',
+          'preview_hash': List.filled(64, 'b').join(),
+          'preview_job_id': qid(76),
+        };
+        return {
+          'stage_id': source.stageId,
+          'stage_version': version,
+          'job_id': qid(76),
+          'status': 'parsed',
+        };
+      }
+      throw StateError('unexpected $method $path');
+    });
+    // The mapping PUT needs its body, which the delegate does not receive.
+    final created = <StageImportNewResource>[];
+    final accepted = Completer<void>();
+    late StageImportLease capturing;
+    capturing = StageImportLease(
+      supportsStages: true,
+      sessionId: lease.sessionId,
+      upload: lease.upload,
+      data: DataToolsLease(
+        space: lease.data.space,
+        clientId: lease.data.clientId,
+        epoch: lease.data.epoch,
+        supportsGroupPull: true,
+        isCurrent: lease.data.isCurrent,
+        download: lease.data.download,
+        request: (method, path, {body, bodyJson, bodyBytes, contentType}) {
+          if (method == 'PUT' && path.endsWith('/mapping')) {
+            final incoming = dataToolsObject(jsonDecode(bodyJson!));
+            final mapping = dataToolsObject(incoming['mapping']);
+            mappings.add(mapping);
+            remote = {
+              ...remote,
+              'stage_version': (remote['stage_version'] as int) + 1,
+              'mapping_hash': stageMappingHash(mapping),
+              'requirements_version': (remote['stage_version'] as int) + 1,
+            };
+            return Future.value(remote);
+          }
+          return lease.data.request(
+            method,
+            path,
+            body: body,
+            bodyJson: bodyJson,
+            bodyBytes: bodyBytes,
+            contentType: contentType,
+          );
+        },
+      ),
+    );
+    await mount(
+      tester,
+      source,
+      capturing,
+      resources: [
+        StageImportResourceOption(
+          id: qid(501),
+          name: '饮食',
+          kind: 'category',
+          scopeId: qid(2),
+          categoryKind: 'expense',
+        ),
+      ],
+      createResources: (lease, items) async {
+        created.addAll(items);
+        await accepted.future;
+      },
+    );
+    final night = StageImportRequirement.parse(items[1]);
+    final draft = (await source.store.read(
+      source.fixture.space,
+      source.stageId,
+    ))!.mappingDraft!;
+    final newId = draft.choice(night)!;
+    expect(newId, isNot(qid(501)));
+    expect(find.text('2 个分类已经对好了'), findsOneWidget);
+    expect(find.text('将新建'), findsOneWidget);
+    expect(find.text('到这一步都不会改动你的账本'), findsOneWidget);
+    expectPlainLanguage(tester);
+
+    await tester.tap(find.byKey(const Key('import-confirm-mapping')));
+    await frames(tester, 20);
+    expect(created, hasLength(1));
+    expect(created.single.id, newId);
+    expect(created.single.type, 'category');
+    expect(created.single.name, '宵夜');
+    expect(created.single.categoryKind, 'expense');
+    expect(created.single.scopeId, qid(2));
+    // D1: the mapping waits until the server accepted the new category.
+    expect(mappings, isEmpty);
+    expect(previews, 0);
+    expect(find.text('正在新建分类…'), findsOneWidget);
+
+    accepted.complete();
+    await frames(tester, 40);
+    expect(mappings, hasLength(1));
+    expect(
+      dataToolsObject(mappings.single['template_mapping'])['category_names'],
+      {'支出 · 饮食': qid(501), '支出 · 宵夜': newId},
+    );
+    // D3: the preview follows without another tap.
+    expect(previews, 1);
+    expect(find.byKey(const Key('import-apply')), findsOneWidget);
+    expect(find.textContaining('新建分类「宵夜」'), findsOneWidget);
+    expect(source.calls.any((call) => call.contains('/apply')), isFalse);
+    expectPlainLanguage(tester);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('新建分类没被服务器确认：说清楚并保留选择，不保存对应', (tester) async {
+    final source = StageRig();
+    addTearDown(source.close);
+    final items = [categoryItem(1, '支出 · 宵夜')];
+    await prime(source, items, qianji: true);
+    final lease = requirementsLease(
+      source,
+      (_, path, next) async => path.contains('/requirements')
+          ? requirementPage(source, items, items)
+          : throw StateError('unexpected $path'),
+    );
+    await mount(
+      tester,
+      source,
+      lease,
+      createResources: (_, _) async => throw const ApiFailure(
+        'stage_resources_timeout',
+        '新分类还没同步到服务器。检查网络后再点一次，你选好的分类都还在。',
+      ),
+    );
+    final before = (await source.store.read(
+      source.fixture.space,
+      source.stageId,
+    ))!.mappingDraft!;
+    await tester.tap(find.byKey(const Key('import-confirm-mapping')));
+    await frames(tester, 20);
+    expect(find.textContaining('新分类还没同步到服务器'), findsOneWidget);
+    expect(source.calls.any((call) => call.contains('/mapping')), isFalse);
+    final after = (await source.store.read(
+      source.fixture.space,
+      source.stageId,
+    ))!.mappingDraft!;
+    expect(after.choices, before.choices);
+    expect(find.text('将新建'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('自动读取完整清单，跨页选择保存且重开仍保留', (tester) async {
@@ -472,20 +700,13 @@ void main() {
           : requirementPage(source, items, [items[1]]);
     });
     await mount(tester, source, lease);
+    expect(cursors, [null, 'page-2']);
     final first = StageImportRequirement.parse(items.first);
-    await tester.ensureVisible(
-      find.byKey(ValueKey('${stageRequirementKey(first)}:null')),
-    );
-    await tester.tap(
-      find.byKey(ValueKey('${stageRequirementKey(first)}:null')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('合成目标账本').last);
-    await tester.pumpAndSettle();
-    final incomplete = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '保存资源选择并重新解析'),
-    );
-    expect(incomplete.onPressed, isNull);
+    final second = StageImportRequirement.parse(items.last);
+    expect(find.text('还有 2 个需要你选'), findsOneWidget);
+    await tapKey(tester, ValueKey('map-${stageRequirementKey(first)}'), 10);
+    await tapKey(tester, ValueKey('pick-${qid(2)}'));
+    expect(button(tester, 'import-confirm-mapping').onPressed, isNull);
     expect(
       (await source.store.read(
         source.fixture.space,
@@ -493,17 +714,8 @@ void main() {
       ))!.mappingDraft!.choice(first),
       qid(2),
     );
-    await tap(tester, '下一页分类');
-    final second = StageImportRequirement.parse(items.last);
-    await tester.ensureVisible(
-      find.byKey(ValueKey('${stageRequirementKey(second)}:null')),
-    );
-    await tester.tap(
-      find.byKey(ValueKey('${stageRequirementKey(second)}:null')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('合成目标账本').last);
-    await tester.pumpAndSettle();
+    await tapKey(tester, ValueKey('map-${stageRequirementKey(second)}'), 10);
+    await tapKey(tester, ValueKey('pick-${qid(2)}'));
     expect(
       (await source.store.read(
         source.fixture.space,
@@ -511,37 +723,14 @@ void main() {
       ))!.mappingDraft!.choiceCount,
       2,
     );
-    expect(
-      tester
-          .widget<OutlinedButton>(
-            find.widgetWithText(OutlinedButton, '保存资源选择并重新解析'),
-          )
-          .onPressed,
-      isNotNull,
-    );
+    expect(button(tester, 'import-confirm-mapping').onPressed, isNotNull);
     await tester.pumpWidget(const SizedBox());
     await mount(tester, source, lease);
     expect(cursors, [null, 'page-2', null, 'page-2']);
-    expect(
-      find.byKey(ValueKey('${stageRequirementKey(first)}:${qid(2)}')),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<OutlinedButton>(
-            find.widgetWithText(OutlinedButton, '保存资源选择并重新解析'),
-          )
-          .onPressed,
-      isNotNull,
-    );
-    await tap(tester, '从首重新核对资源（选择保留）');
-    await tap(tester, '显示需要核对的分类');
-    expect(cursors, [null, 'page-2', null, 'page-2', null, 'page-2']);
-    expect(find.text('1 / 2'), findsOneWidget);
-    expect(
-      find.byKey(ValueKey('${stageRequirementKey(first)}:${qid(2)}')),
-      findsOneWidget,
-    );
+    expect(find.text('2 项已经对好了'), findsOneWidget);
+    expect(find.text('你选的'), findsNWidgets(2));
+    expect(button(tester, 'import-confirm-mapping').onPressed, isNotNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('图片目标未保存阻更新，真实所选bytes传给上传接口并成对落草稿', (tester) async {
@@ -576,21 +765,11 @@ void main() {
       },
     );
     final requirement = StageImportRequirement.parse(item);
-    await tester.ensureVisible(
-      find.byKey(
-        ValueKey('image-book:${stageRequirementKey(requirement)}:null'),
-      ),
-    );
-    await tester.tap(
-      find.byKey(
-        ValueKey('image-book:${stageRequirementKey(requirement)}:null'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('现有账本：合成目标账本').last);
-    await tester.pumpAndSettle();
+    final itemKey = stageRequirementKey(requirement);
+    await tapKey(tester, ValueKey('image-book:$itemKey'), 10);
+    await tapKey(tester, ValueKey('pick-book-${qid(2)}'));
     expect(await key.currentState!.prepareForUpdate(), isFalse);
-    await tap(tester, '选择并上传原图');
+    await tapKey(tester, ValueKey('image-pick:$itemKey'));
     expect(uploads, 1);
     expect(await key.currentState!.prepareForUpdate(), isTrue);
     final saved = (await source.store.read(
@@ -600,5 +779,7 @@ void main() {
     expect(saved.mapping['resource_mapping'], {qid(201): qid(90)});
     expect(saved.mapping['attachment_transfers'], {qid(90): qid(2)});
     expect(saved.choice(requirement), qid(90));
+    expect(button(tester, 'import-confirm-mapping').onPressed, isNotNull);
+    await tester.pumpWidget(const SizedBox());
   });
 }

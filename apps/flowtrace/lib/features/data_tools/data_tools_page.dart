@@ -12,8 +12,10 @@ import '../../data/data_tools/data_tools_repository.dart';
 import '../../data/data_tools/export_saver.dart';
 import '../../data/data_tools/stage_import_lease.dart';
 import '../../data/data_tools/stage_import_store.dart';
-import 'stage_import_panel.dart';
+import '../../ui/ui.dart';
 import 'import_error_labels.dart';
+import 'stage_import_panel.dart';
+import 'stage_import_views.dart';
 
 final class DataToolsBookOption {
   const DataToolsBookOption({
@@ -58,8 +60,8 @@ typedef DataToolsImageUpload =
       String mediaType,
     );
 
-/// Uses the shared app theme and business transport. The application supplies
-/// its authorized catalog, attachment staging, and post-receipt sync operation.
+/// 导入与导出. The import tab is the complete (staged) Qianji import; the small
+/// ≤50-row flow only appears when the server cannot run staged imports.
 final class DataToolsPage extends StatefulWidget {
   const DataToolsPage({
     super.key,
@@ -76,6 +78,8 @@ final class DataToolsPage extends StatefulWidget {
     this.stageStore,
     this.captureStageLease,
     this.refreshStageProjection,
+    this.createResources,
+    this.initialTab = 0,
   });
   final DataToolsRepository repository;
   final FutureOr<DataToolsLease> Function() captureLease;
@@ -90,6 +94,10 @@ final class DataToolsPage extends StatefulWidget {
   final StageImportStore? stageStore;
   final FutureOr<StageImportLease> Function()? captureStageLease;
   final Future<void> Function(StageImportLease)? refreshStageProjection;
+  final StageImportCreateResources? createResources;
+
+  /// 0 = 导入, 1 = 导出.
+  final int initialTab;
   @override
   State<DataToolsPage> createState() => DataToolsPageState();
 }
@@ -99,7 +107,10 @@ class DataToolsPageState extends State<DataToolsPage> {
   bool get _hasStages =>
       widget.stageStore != null &&
       widget.captureStageLease != null &&
-      widget.refreshStageProjection != null;
+      widget.refreshStageProjection != null &&
+      !_stagesUnsupported;
+  bool _stagesUnsupported = false;
+  late int _tab = widget.initialTab.clamp(0, 1);
   DataToolsCatalog? _catalog;
   DataToolsLease? _viewLease;
   String? _authorityKey, _bookId, _fileName, _message;
@@ -170,7 +181,7 @@ class DataToolsPageState extends State<DataToolsPage> {
       _exportScopes.clear();
       _start.clear();
       _end.clear();
-      _message = '账号或资料空间已变化，请重新载入。';
+      _message = '账号有变化，请重新载入。';
     });
   }
 
@@ -191,8 +202,8 @@ class DataToolsPageState extends State<DataToolsPage> {
           _message = error is ApiFailure
               ? importFailureDescription(error)
               : error is FormatException
-              ? '文件或回执未通过校验，请核对后重试。'
-              : '当前操作未完成，请重试；本机已固定的迁移请求仍保留。';
+              ? '文件没有通过核对，请检查后重试。'
+              : '这一步没完成，请再试一次。';
         });
       }
     } finally {
@@ -497,24 +508,13 @@ class DataToolsPageState extends State<DataToolsPage> {
   Future<void> _confirm() async {
     final draft = _draft, preview = _preview;
     if (draft == null || preview == null || !preview.canApply || _busy) return;
-    final agreed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('确认导入'),
-        content: Text(
-          '将按当前预览处理${preview.rows.length}条记录。重复来源会保留原记录，合法同额账单不会合并。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('返回核对'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认导入'),
-          ),
-        ],
-      ),
+    final agreed = await showFtConfirm(
+      context,
+      title: '确认导入',
+      message: '将按当前预览处理${preview.rows.length}条记录。重复来源会保留原记录，合法同额账单不会合并。',
+      confirm: '确认导入',
+      cancel: '返回核对',
+      danger: false,
     );
     if (agreed != true || !mounted) return;
     await _run((lease) async {
@@ -549,27 +549,16 @@ class DataToolsPageState extends State<DataToolsPage> {
     if (!preview.canUndo) {
       setState(() {
         _message = preview.status == 'undone'
-            ? '该迁移已经撤销。'
-            : '记录或原图已被后续使用、修改或共享，当前不能整体撤销。';
+            ? '这次导入已经撤销。'
+            : '有账单或图片在导入后被改过或用过，现在不能整体撤销。';
       });
       return;
     }
-    final agreed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('撤销这次迁移？'),
-        content: Text('将撤销该批次创建的${preview.createdCount}条记录，其他批次不会被清空。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('保留'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认撤销'),
-          ),
-        ],
-      ),
+    final agreed = await showFtConfirm(
+      context,
+      title: '撤销这次导入？',
+      message: '会删除这次导入的${preview.createdCount}条记录，其他导入不受影响。',
+      confirm: '撤销导入',
     );
     lease.check();
     if (agreed != true) return;
@@ -641,20 +630,6 @@ class DataToolsPageState extends State<DataToolsPage> {
     }
   });
 
-  Widget _card(String title, List<Widget> children) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          for (final child in children) ...[child, const SizedBox(height: 12)],
-        ],
-      ),
-    ),
-  );
-
   List<DataToolsResourceOption> _choices(String kind) =>
       _catalog?.resources
           .where(
@@ -667,54 +642,65 @@ class DataToolsPageState extends State<DataToolsPage> {
           .toList() ??
       [];
 
+  Widget _field(Widget child) => Padding(
+    padding: ftPagePadding(context, top: FlowSpace.x3),
+    child: child,
+  );
+
   Widget _mappingField(DataMappingRequirement item) {
     if (item.kind == 'image') {
-      return _imageField(item.sourceValue, '原图：${item.sourceValue}');
+      return _imageField(item.sourceValue, '图片：${item.sourceValue}');
     }
     final choices = _choices(item.kind);
     final selected = _resourceMapping[item.kind]?[item.sourceValue];
-    return DropdownButtonFormField<String>(
-      key: ValueKey('${item.kind}:${item.sourceValue}:$selected'),
-      initialValue: choices.any((row) => row.id == selected) ? selected : null,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText:
-            '${switch (item.kind) {
-              'account' => '账户',
-              'category' => '分类',
-              _ => '标签',
-            }}：${item.sourceValue}',
+    return _field(
+      DropdownButtonFormField<String>(
+        key: ValueKey('${item.kind}:${item.sourceValue}:$selected'),
+        initialValue: choices.any((row) => row.id == selected)
+            ? selected
+            : null,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText:
+              '${switch (item.kind) {
+                'account' => '账户',
+                'category' => '分类',
+                _ => '标签',
+              }}：${item.sourceValue}',
+        ),
+        items: [
+          for (final choice in choices)
+            DropdownMenuItem(
+              value: choice.id,
+              child: Text(choice.name, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: _busy
+            ? null
+            : (value) {
+                if (value == null) return;
+                setState(() {
+                  (_resourceMapping[item.kind] ??= {})[item.sourceValue] =
+                      value;
+                  _draft = null;
+                  _preview = null;
+                });
+              },
       ),
-      items: [
-        for (final choice in choices)
-          DropdownMenuItem(
-            value: choice.id,
-            child: Text(choice.name, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: _busy
-          ? null
-          : (value) {
-              if (value == null) return;
-              setState(() {
-                (_resourceMapping[item.kind] ??= {})[item.sourceValue] = value;
-                _draft = null;
-                _preview = null;
-              });
-            },
     );
   }
 
-  Widget _imageField(String source, String label) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
-    subtitle: Text(
-      _imageMapping.containsKey(source) ? '原图已选择并上传' : '请选择对应的原始图片',
-    ),
-    trailing: OutlinedButton(
-      onPressed: _busy ? null : () => _pickImage(source),
-      child: Text(_imageMapping.containsKey(source) ? '重选' : '选择原图'),
-    ),
+  Widget _imageField(String source, String label) => FtGroup(
+    children: [
+      FtListItem(
+        title: label,
+        subtitle: _imageMapping.containsKey(source) ? '图片已选好' : '请选择对应的图片',
+        trailing: FtButton.quiet(
+          _imageMapping.containsKey(source) ? '重选' : '选择原图',
+          onPressed: _busy ? null : () => _pickImage(source),
+        ),
+      ),
+    ],
   );
 
   List<Widget> _nativeScopes() {
@@ -732,192 +718,228 @@ class DataToolsPageState extends State<DataToolsPage> {
         );
     return [
       for (final source in scopes)
-        DropdownButtonFormField<String>(
-          key: ValueKey('scope:$source:${_scopeMapping[source]}'),
-          initialValue: _scopeMapping[source],
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: '原资料范围映射到'),
-          items: [
-            if (document.rows
-                .where((row) => row.scopeId == source)
-                .every((row) => row.entityType == 'account'))
-              DropdownMenuItem(
-                value: _viewLease!.space.userId,
-                child: const Text('我的个人资产与账户'),
-              ),
-            for (final book in _catalog!.books)
-              DropdownMenuItem(value: book.id, child: Text(book.name)),
-          ],
-          onChanged: _busy
-              ? null
-              : (value) {
-                  if (value != null) {
-                    setState(() {
-                      _scopeMapping[source] = value;
-                      _draft = null;
-                      _preview = null;
-                    });
-                  }
-                },
+        _field(
+          DropdownButtonFormField<String>(
+            key: ValueKey('scope:$source:${_scopeMapping[source]}'),
+            initialValue: _scopeMapping[source],
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '文件里的账本对应到'),
+            items: [
+              if (document.rows
+                  .where((row) => row.scopeId == source)
+                  .every((row) => row.entityType == 'account'))
+                DropdownMenuItem(
+                  value: _viewLease!.space.userId,
+                  child: const Text('我的个人资产与账户'),
+                ),
+              for (final book in _catalog!.books)
+                DropdownMenuItem(value: book.id, child: Text(book.name)),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) {
+                    if (value != null) {
+                      setState(() {
+                        _scopeMapping[source] = value;
+                        _draft = null;
+                        _preview = null;
+                      });
+                    }
+                  },
+          ),
         ),
     ];
   }
 
-  Widget _importForm() => _card('导入', [
-    const Text('把钱迹导出的 Excel 或 CSV 直接选进来，跟着提示核对后即可导入。'),
-    DropdownButtonFormField<ImportFileKind>(
-      key: ValueKey(_kind),
-      initialValue: _kind,
-      isExpanded: true,
-      decoration: const InputDecoration(labelText: '文件格式'),
-      items: [
-        for (final kind in ImportFileKind.values)
-          DropdownMenuItem(
-            value: kind,
-            child: Text(kind.label, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: _busy
-          ? null
-          : (value) {
-              if (value != null) {
-                setState(() {
-                  _kind = value;
-                  _parsed = null;
-                  _draft = null;
-                  _preview = null;
-                  _imageMapping.clear();
-                  _resourceMapping.clear();
-                  _scopeMapping.clear();
-                });
-              }
-            },
-    ),
-    DropdownButtonFormField<String>(
-      key: ValueKey('book:$_bookId'),
-      initialValue: _bookId,
-      isExpanded: true,
-      decoration: const InputDecoration(labelText: '目标账本'),
-      items: [
-        for (final book in _catalog?.books ?? <DataToolsBookOption>[])
-          DropdownMenuItem(value: book.id, child: Text(book.name)),
-      ],
-      onChanged: _busy
-          ? null
-          : (value) {
-              setState(() {
-                _bookId = value;
-                _parsed = null;
-                _draft = null;
-                _preview = null;
-                _resourceMapping.clear();
-                _scopeMapping.clear();
-              });
-            },
-    ),
-    if (_book != null && _kind.isQianji)
-      Text('时间按${_book!.timezone}解析，金额使用${_book!.currency}。'),
-    OutlinedButton.icon(
-      onPressed: _busy ? null : _chooseFile,
-      icon: const Icon(Icons.upload_file),
-      label: Text(_fileName ?? '选择数据文件'),
-    ),
-    if (_parsed != null) ...[
-      for (final mapping in _parsed!.mappings) _mappingField(mapping),
-      if (!_kind.isQianji) ...[
-        ..._nativeScopes(),
-        for (final id in _nativeImageIds)
-          _imageField(id, '账单原图 ${_nativeImageIds.toList().indexOf(id) + 1}'),
-      ],
-      if (_parsed!.errors.isNotEmpty)
-        Text('有${_parsed!.errors.length}项需要处理，完成资源选择后可重新预览。'),
-    ],
-    FilledButton.icon(
-      onPressed: _busy || _fileBytes == null ? null : _prepare,
-      icon: const Icon(Icons.fact_check_outlined),
-      label: const Text('生成导入预览'),
-    ),
-    if (_pending.isNotEmpty) ...[
-      const Divider(),
-      const Text('本机未完成迁移'),
-      for (final draft in _pending)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(draft.document.namespace),
-          subtitle: Text(
-            {
-                  'sending': '上次结果待核对',
-                  'uncertain': '上次结果待核对',
-                  'prepared': '预览已保存',
-                }[draft.phase] ??
-                '请求已保存',
-          ),
-          trailing: TextButton(
-            onPressed: _busy ? null : () => _resume(draft),
-            child: Text(
-              {'sending', 'uncertain'}.contains(draft.phase)
-                  ? '按原批次重试'
-                  : '继续预览',
-            ),
-          ),
-        ),
-    ],
-  ]);
-
-  Widget _previewPanel() {
+  List<Widget> _legacyImport() {
+    final t = context.ft;
     final document = _draft?.document ?? _parsed?.document;
-    return _card('导入预览', [
-      if (document == null) const Text('先选择文件和资源映射。预览通过后，再由你确认正式导入。'),
-      for (final error in [...?_parsed?.errors, ...?_preview?.errors])
-        Text(importErrorDescription(error)),
-      if (_parsed?.requestId != null)
-        SelectableText('请求ID：${_parsed!.requestId}'),
-      if (document != null) ...[
-        Text('共${document.rows.length}条记录'),
-        if (_preview != null)
-          Text(_preview!.canApply ? '校验通过，可以确认导入。' : '当前预览存在冲突，请核对错误。'),
-        SizedBox(
-          height: 320,
-          child: ListView.builder(
-            itemCount: document.rows.length,
-            itemBuilder: (context, index) {
-              final row = document.rows[index], payload = row.payload;
-              final amount = row.entityType == 'bill'
-                  ? Money.fromJson(payload['money'], positive: true)
-                  : null;
-              final status = _preview?.rows
-                  .where((item) => item['source_id'] == row.sourceId)
-                  .firstOrNull;
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  row.entityType == 'bill'
-                      ? '${_billLabel(payload['bill_type'])} · ${payload['business_date']}'
-                      : '${_entityLabel(row.entityType)} · ${payload['name'] ?? ''}',
-                ),
-                subtitle: Text(
-                  status?['status'] == 'duplicate'
-                      ? '已有同来源记录，将保留原记录'
-                      : status?['warning'] != null
-                      ? '有内容相同的其他来源，请确认是独立账单'
-                      : '按当前选择导入',
-                ),
-                trailing: amount == null
-                    ? null
-                    : Text('${amount.currency} ${amount.display()}'),
-              );
-            },
+    return [
+      const StageLead(
+        '从文件导入',
+        text: '把钱迹导出的 Excel 或 CSV 选进来，核对后即可导入。这台服务器版本较旧，一次最多导入 50 笔。',
+      ),
+      FtGroup(
+        children: [
+          FtChoiceItem<ImportFileKind>(
+            title: '文件格式',
+            value: _kind,
+            options: [
+              for (final kind in ImportFileKind.values) (kind, kind.label),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() {
+                    _kind = value;
+                    _parsed = null;
+                    _draft = null;
+                    _preview = null;
+                    _imageMapping.clear();
+                    _resourceMapping.clear();
+                    _scopeMapping.clear();
+                  }),
+          ),
+          FtChoiceItem<String?>(
+            title: '导入到',
+            value: _bookId,
+            options: [
+              for (final book in _catalog?.books ?? <DataToolsBookOption>[])
+                (book.id, book.name),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) => setState(() {
+                    _bookId = value;
+                    _parsed = null;
+                    _draft = null;
+                    _preview = null;
+                    _resourceMapping.clear();
+                    _scopeMapping.clear();
+                  }),
+          ),
+        ],
+      ),
+      if (_book != null && _kind.isQianji)
+        Padding(
+          padding: ftPagePadding(context, top: FlowSpace.x2),
+          child: Text(
+            '时间按 ${_book!.timezone} 计算，金额使用 ${_book!.currency}。',
+            style: FlowText.caption.copyWith(color: t.ink2),
           ),
         ),
-        FilledButton(
-          onPressed: _busy || _preview?.canApply != true ? null : _confirm,
-          child: const Text('确认正式导入'),
+      Padding(
+        padding: ftPagePadding(context, top: FlowSpace.x4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: FtButton.quiet(
+            _fileName ?? '选择数据文件',
+            icon: Icons.upload_file_outlined,
+            onPressed: _busy ? null : _chooseFile,
+          ),
+        ),
+      ),
+      if (_parsed != null) ...[
+        for (final mapping in _parsed!.mappings) _mappingField(mapping),
+        if (!_kind.isQianji) ...[
+          ..._nativeScopes(),
+          for (final id in _nativeImageIds)
+            _imageField(id, '账单图片 ${_nativeImageIds.toList().indexOf(id) + 1}'),
+        ],
+      ],
+      for (final error in [...?_parsed?.errors, ...?_preview?.errors])
+        Padding(
+          padding: ftPagePadding(context, top: FlowSpace.x2),
+          child: Text(
+            importErrorDescription(error),
+            style: FlowText.caption.copyWith(color: t.danger),
+          ),
+        ),
+      if (_parsed?.requestId != null)
+        Padding(
+          padding: ftPagePadding(context, top: FlowSpace.x1),
+          child: SelectableText(
+            '请求ID：${_parsed!.requestId}',
+            style: FlowText.captionSmall.copyWith(color: t.ink2),
+          ),
+        ),
+      Padding(
+        padding: ftPagePadding(context, top: FlowSpace.x4),
+        child: FtButton(
+          '生成导入预览',
+          expand: true,
+          busy: _busy,
+          onPressed: _fileBytes == null ? null : _prepare,
+        ),
+      ),
+      if (document != null) ...[
+        FtSectionHeader(
+          '导入预览',
+          caption: _preview == null
+              ? '共 ${document.rows.length} 条'
+              : _preview!.canApply
+              ? '可以导入'
+              : '有冲突，请核对',
+        ),
+        for (final row in document.rows) _legacyRow(row),
+        Padding(
+          padding: ftPagePadding(context, top: FlowSpace.x4),
+          child: FtButton(
+            '确认正式导入',
+            expand: true,
+            onPressed: _busy || _preview?.canApply != true ? null : _confirm,
+          ),
         ),
       ],
-    ]);
+      if (_pending.isNotEmpty) ...[
+        const FtSectionHeader('上次没做完的导入'),
+        FtGroup(
+          children: [
+            for (final draft in _pending)
+              FtListItem(
+                title: draft.document.namespace,
+                subtitle: {'sending', 'uncertain'}.contains(draft.phase)
+                    ? '上次的结果还没确认'
+                    : '预览已保存',
+                trailing: FtTextAction(
+                  {'sending', 'uncertain'}.contains(draft.phase)
+                      ? '再试一次'
+                      : '继续预览',
+                  onPressed: _busy ? null : () => _resume(draft),
+                ),
+              ),
+          ],
+        ),
+      ],
+      StageRecords(
+        entries: _historyEntries,
+        onMore: _hasMore ? _moreHistory : null,
+        busy: _busy,
+      ),
+    ];
   }
 
-  Widget _stageGuide() => StageImportPanel(
+  Widget _legacyRow(DataImportRow row) {
+    final payload = row.payload;
+    final amount = row.entityType == 'bill'
+        ? Money.fromJson(payload['money'], positive: true)
+        : null;
+    final status = _preview?.rows
+        .where((item) => item['source_id'] == row.sourceId)
+        .firstOrNull;
+    final title = row.entityType == 'bill'
+        ? _billLabel(payload['bill_type'])
+        : '${_entityLabel(row.entityType)} · ${payload['name'] ?? ''}';
+    return FtLedgerRow(
+      leading: FtGlyph.of(title, size: FtGlyphSize.small),
+      title: title,
+      subtitle: [
+        if (payload['business_date'] is String) payload['business_date'],
+        status?['status'] == 'duplicate'
+            ? '已经导入过，会保留原来的'
+            : status?['warning'] != null
+            ? '有内容相同的其他账单，请确认不是重复'
+            : '按当前选择导入',
+      ].join(' · '),
+      trailing: amount == null
+          ? null
+          : FtAmount('${amount.currency} ${amount.display()}'),
+    );
+  }
+
+  List<ImportRecordEntry> get _historyEntries => [
+    for (final item in _history)
+      ImportRecordEntry(
+        id: item.batchId,
+        batchId: item.batchId,
+        title: item.sourceNamespace,
+        time: item.createdAt,
+        count: item.createdCount,
+        status: item.status == 'undone' ? '已撤销' : '已导入',
+        onUndo: item.status == 'undone' ? null : () => _undo(item),
+      ),
+  ];
+
+  Widget _stageImport() => StageImportPanel(
     key: _stagePanel,
     store: widget.stageStore!,
     captureLease: widget.captureStageLease!,
@@ -926,6 +948,11 @@ class DataToolsPageState extends State<DataToolsPage> {
     chooseFile: widget.chooseFile,
     chooseImage: widget.chooseImage,
     refreshProjection: widget.refreshStageProjection,
+    createResources: widget.createResources,
+    visible: _tab == 0,
+    extraRecords: _historyEntries,
+    onMoreRecords: _hasMore ? _moreHistory : null,
+    onUnsupported: () => setState(() => _stagesUnsupported = true),
     uploadImage: widget.uploadImage == null
         ? null
         : (lease, bytes, mediaType) =>
@@ -952,291 +979,174 @@ class DataToolsPageState extends State<DataToolsPage> {
     ],
   );
 
-  Widget _historySection() => Card(
-    clipBehavior: Clip.antiAlias,
-    child: ExpansionTile(
-      title: const Text('操作记录'),
-      subtitle: const Text('查看已确认的导入和撤销'),
+  Widget _list(List<Widget> children) => ListView(
+    padding: const EdgeInsets.only(bottom: FlowSpace.x8),
+    children: [for (final child in children) FtReadable(child: child)],
+  );
+
+  void _toggleScope(String id, bool selected) => setState(() {
+    if (selected) {
+      _exportScopes.add(id);
+    } else {
+      _exportScopes.remove(id);
+    }
+  });
+
+  Widget _exports() => _list([
+    const StageLead('导出账单', text: '导出的是已经同步到服务器的账单。这台设备上还有没同步的，请先同步。'),
+    const FtSectionHeader('导出哪些'),
+    FtGroup(
       children: [
-        if (_history.isEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text('还没有迁移记录。'),
-            ),
+        for (final book in _catalog?.books ?? <DataToolsBookOption>[])
+          FtSwitchItem(
+            title: book.name,
+            value: _exportScopes.contains(book.id),
+            onChanged: _busy ? null : (value) => _toggleScope(book.id, value),
           ),
-        for (final item in _history)
-          ListTile(
-            title: Text(item.sourceNamespace),
-            subtitle: Text(
-              '${item.createdAt.toLocal().toString().split('.').first} · 新增${item.createdCount}条 · 同来源${item.duplicateCount}条',
-            ),
-            trailing: item.status == 'undone'
-                ? const Text('已撤销')
-                : TextButton(
-                    onPressed: _busy ? null : () => _undo(item),
-                    child: const Text('查看撤销预览'),
-                  ),
-          ),
-        if (_hasMore)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton(
-                onPressed: _busy ? null : _moreHistory,
-                child: const Text('加载更多'),
-              ),
-            ),
+        if (_viewLease != null)
+          FtSwitchItem(
+            title: '个人资产与账户',
+            value: _exportScopes.contains(_viewLease!.space.userId),
+            onChanged: _busy
+                ? null
+                : (value) => _toggleScope(_viewLease!.space.userId, value),
           ),
       ],
     ),
-  );
-
-  Widget _imports() => _hasStages
-      ? _stageGuide()
-      : LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                constraints.maxWidth >= 1000
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(width: 390, child: _importForm()),
-                          const SizedBox(width: 16),
-                          Expanded(child: _previewPanel()),
-                        ],
-                      )
-                    : Column(children: [_importForm(), _previewPanel()]),
-                const SizedBox(height: 16),
-                _historySection(),
-              ],
-            ),
-          ),
-        );
-
-  Widget _exports() => SingleChildScrollView(
-    padding: const EdgeInsets.all(16),
-    child: Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 800),
-        child: _card('导出数据', [
-          const Text('导出包含服务端已确认的数据。若本机还有未传账单，请先完成同步。'),
-          for (final book in _catalog?.books ?? <DataToolsBookOption>[])
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _exportScopes.contains(book.id),
-              title: Text(book.name),
-              onChanged: _busy
-                  ? null
-                  : (selected) {
-                      setState(() {
-                        if (selected == true) {
-                          _exportScopes.add(book.id);
-                        } else {
-                          _exportScopes.remove(book.id);
-                        }
-                      });
-                    },
-            ),
-          if (_viewLease != null)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('个人资产与账户'),
-              value: _exportScopes.contains(_viewLease!.space.userId),
-              onChanged: _busy
-                  ? null
-                  : (selected) {
-                      setState(() {
-                        if (selected == true) {
-                          _exportScopes.add(_viewLease!.space.userId);
-                        } else {
-                          _exportScopes.remove(_viewLease!.space.userId);
-                        }
-                      });
-                    },
-            ),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _start,
-                  enabled: !_busy,
-                  decoration: const InputDecoration(
-                    labelText: '起始日期',
-                    hintText: 'YYYY-MM-DD',
-                  ),
-                ),
+    const FtSectionHeader('日期范围'),
+    Padding(
+      padding: ftPagePadding(context),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _start,
+              enabled: !_busy,
+              decoration: const InputDecoration(
+                labelText: '起始日期',
+                hintText: 'YYYY-MM-DD',
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _end,
-                  enabled: !_busy,
-                  decoration: const InputDecoration(
-                    labelText: '结束日期',
-                    hintText: 'YYYY-MM-DD',
-                  ),
-                ),
+            ),
+          ),
+          const SizedBox(width: FlowSpace.x3),
+          Expanded(
+            child: TextField(
+              controller: _end,
+              enabled: !_busy,
+              decoration: const InputDecoration(
+                labelText: '结束日期',
+                hintText: 'YYYY-MM-DD',
               ),
-            ],
+            ),
           ),
-          DropdownButtonFormField<String>(
-            initialValue: _order,
-            decoration: const InputDecoration(labelText: '账单顺序'),
-            items: const [
-              DropdownMenuItem(value: 'date_asc', child: Text('日期从早到晚')),
-              DropdownMenuItem(value: 'date_desc', child: Text('日期从晚到早')),
-            ],
-            onChanged: _busy
-                ? null
-                : (value) {
-                    if (value != null) {
-                      setState(() {
-                        _order = value;
-                      });
-                    }
-                  },
-          ),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'json', label: Text('JSON')),
-              ButtonSegment(value: 'xlsx', label: Text('Excel')),
-            ],
-            selected: {_format},
-            onSelectionChanged: _busy
-                ? null
-                : (selection) {
-                    setState(() {
-                      _format = selection.single;
-                      if (_format == 'json') _embedded = false;
-                    });
-                  },
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('包含账本、账户、分类等设置'),
-            value: _includeConfiguration,
-            onChanged: _busy
-                ? null
-                : (value) {
-                    setState(() {
-                      _includeConfiguration = value == true;
-                    });
-                  },
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('在Excel中嵌入原图'),
-            subtitle: const Text('未嵌入时保留需要登录后访问的图片链接'),
-            value: _embedded,
-            onChanged: _busy || _format != 'xlsx'
-                ? null
-                : (value) {
-                    setState(() {
-                      _embedded = value == true;
-                    });
-                  },
-          ),
-          FilledButton.icon(
-            onPressed: _busy ? null : _export,
-            icon: const Icon(Icons.download),
-            label: const Text('导出并保存'),
-          ),
-        ]),
+        ],
       ),
     ),
-  );
+    const FtSectionHeader('文件'),
+    FtGroup(
+      children: [
+        FtChoiceItem<String>(
+          title: '文件格式',
+          value: _format,
+          options: const [('json', 'JSON'), ('xlsx', 'Excel')],
+          onChanged: _busy
+              ? null
+              : (value) => setState(() {
+                  _format = value;
+                  if (_format == 'json') _embedded = false;
+                }),
+        ),
+        FtChoiceItem<String>(
+          title: '账单顺序',
+          value: _order,
+          options: const [('date_asc', '日期从早到晚'), ('date_desc', '日期从晚到早')],
+          onChanged: _busy ? null : (value) => setState(() => _order = value),
+        ),
+        FtSwitchItem(
+          title: '包含账本、账户、分类等设置',
+          value: _includeConfiguration,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _includeConfiguration = value),
+        ),
+        FtSwitchItem(
+          title: '在 Excel 中嵌入图片',
+          subtitle: '不嵌入时保留图片链接，打开需要登录',
+          value: _embedded,
+          onChanged: _busy || _format != 'xlsx'
+              ? null
+              : (value) => setState(() => _embedded = value),
+        ),
+      ],
+    ),
+    Padding(
+      padding: ftPagePadding(context, top: FlowSpace.x6),
+      child: FtButton(
+        '导出并保存',
+        icon: Icons.download_rounded,
+        expand: true,
+        busy: _busy,
+        onPressed: _export,
+      ),
+    ),
+  ]);
 
-  Widget _historyView() => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      const Text('这里保留你自己的迁移操作记录。账本失权后仍可查看操作状态，撤销需要当前写入权限。'),
-      if (_history.isEmpty)
-        const Padding(padding: EdgeInsets.all(24), child: Text('还没有迁移记录。')),
-      for (final item in _history)
-        Card(
-          child: ListTile(
-            title: Text(item.sourceNamespace),
-            subtitle: Text(
-              '${item.createdAt.toLocal().toString().split('.').first} · 新增${item.createdCount}条 · 同来源${item.duplicateCount}条',
-            ),
-            trailing: item.status == 'undone'
-                ? const Text('已撤销')
-                : TextButton(
-                    onPressed: _busy ? null : () => _undo(item),
-                    child: const Text('查看撤销预览'),
-                  ),
-          ),
-        ),
-      if (_hasMore)
-        OutlinedButton(
-          onPressed: _busy ? null : _moreHistory,
-          child: const Text('加载更多'),
-        ),
-    ],
-  );
+  Widget _content() {
+    if (_catalog == null) {
+      return _busy
+          ? const Center(child: CircularProgressIndicator())
+          : _list([
+              FtEmpty(
+                title: '需要联网载入',
+                message: '导入和导出都需要连上服务器。',
+                action: '联网载入数据工具',
+                onAction: _load,
+              ),
+            ]);
+    }
+    return IndexedStack(
+      index: _tab,
+      children: [
+        _hasStages ? _stageImport() : _list(_legacyImport()),
+        _exports(),
+      ],
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 3,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('数据迁移与导出'),
-        actions: [
-          IconButton(
-            onPressed: _busy ? null : _load,
-            tooltip: '重新载入',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-        bottom: TabBar(
-          isScrollable: _hasStages,
-          tabs: [
-            const Tab(text: '导入'),
-            const Tab(text: '导出'),
-            const Tab(text: '操作历史'),
-          ],
-        ),
-      ),
-      body: Column(
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          if (_message != null)
-            MaterialBanner(
-              content: Text(_message!),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _message = null;
-                    });
-                  },
-                  child: const Text('知道了'),
-                ),
-              ],
+  Widget build(BuildContext context) => Scaffold(
+    appBar: const FtTopBar(title: '导入与导出'),
+    body: Column(
+      children: [
+        FtReadable(
+          child: Padding(
+            padding: ftPagePadding(context, bottom: FlowSpace.x1),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FtSegmented<int>(
+                key: const Key('data-tools-tabs'),
+                segments: const [(0, '导入'), (1, '导出')],
+                selected: _tab,
+                onChanged: (value) => setState(() => _tab = value),
+              ),
             ),
-          Expanded(
-            child: _catalog == null
-                ? Center(
-                    child: _busy
-                        ? const CircularProgressIndicator()
-                        : FilledButton(
-                            onPressed: _load,
-                            child: const Text('联网载入数据工具'),
-                          ),
-                  )
-                : TabBarView(
-                    children: [_imports(), _exports(), _historyView()],
-                  ),
           ),
-        ],
-      ),
+        ),
+        if (_busy && _catalog != null)
+          const LinearProgressIndicator(minHeight: 2),
+        if (_message != null)
+          FtReadable(
+            child: Padding(
+              padding: const EdgeInsets.only(top: FlowSpace.x2),
+              child: FtBanner(
+                key: const Key('data-tools-message'),
+                message: _message!,
+                onClose: () => setState(() => _message = null),
+              ),
+            ),
+          ),
+        Expanded(child: _content()),
+      ],
     ),
   );
 }

@@ -211,13 +211,24 @@ void main() {
   }
 
   Future<void> selectFile(WidgetTester tester) async {
-    await tester.tap(
-      find.text(
-        find.text('选择账单文件').evaluate().isNotEmpty ? '选择账单文件' : '选择数据文件',
-      ),
-    );
-    await tester.pumpAndSettle();
+    final complete = find.byKey(const Key('import-choose-file'));
+    if (complete.evaluate().isEmpty) {
+      await tester.tap(find.text('选择数据文件'));
+      await tester.pumpAndSettle();
+      return;
+    }
+    await tester.tap(complete);
+    // Reading shows a looping progress animation, so step frames instead of
+    // waiting for the tree to settle.
+    for (var frame = 0; frame < 30; frame++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
   }
+
+  // The complete import keeps polling the (synthetic) server while it reads;
+  // unmounting stops it before the test ends.
+  Future<void> unmount(WidgetTester tester) =>
+      tester.pumpWidget(const SizedBox());
 
   setUp(() async {
     fixture = QueryFixture();
@@ -287,8 +298,10 @@ void main() {
         await fixture.db.select(fixture.db.pendingOperations).get(),
         isEmpty,
       );
-      expect(find.text('把钱迹账单导入流迹'), findsOneWidget);
+      expect(find.text('正在读取…'), findsOneWidget);
+      expect(find.text('生成导入预览'), findsNothing);
       expect(tester.takeException(), isNull);
+      await unmount(tester);
     },
   );
 
@@ -330,10 +343,11 @@ void main() {
           await fixture.db.select(fixture.db.pendingOperations).get(),
           isEmpty,
         );
-        expect(find.text('把钱迹账单导入流迹'), findsOneWidget);
-        expect(find.text('大文件导入'), findsNothing);
+        expect(find.text('正在读取…'), findsOneWidget);
+        expect(find.text('生成导入预览'), findsNothing);
         expect(stages.calls, isNotEmpty);
         expect(tester.takeException(), isNull);
+        await unmount(tester);
       },
     );
   }
@@ -355,6 +369,7 @@ void main() {
       expect(parseCalls, 0);
       expect(stages.calls.any((call) => call.contains('/apply')), isFalse);
       expect(applied, isNull);
+      await unmount(tester);
     },
   );
 
@@ -398,7 +413,8 @@ void main() {
       expect(await state.prepareForUpdate(), isTrue);
       await tester.tap(find.text('导入').first);
       await tester.pumpAndSettle();
-      expect(find.text('选择账单文件'), findsOneWidget);
+      expect(find.byKey(const Key('import-choose-file')), findsOneWidget);
+      expect(find.byKey(const Key('import-message')), findsOneWidget);
       expect(stages.calls.any((call) => call.contains('/apply')), isFalse);
       expect(applied, isNull);
     },

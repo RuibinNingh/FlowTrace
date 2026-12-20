@@ -148,6 +148,9 @@ Future<void> main() async {
         stageStore: StageImportStore(local),
         captureStageLease: () => stage,
         refreshStageProjection: (_) async {},
+        // Synthetic acceptance only: pretends the new categories were
+        // accepted so the 「将新建」 path can be clicked through in a browser.
+        createResources: (_, _) async {},
       ),
     ),
   );
