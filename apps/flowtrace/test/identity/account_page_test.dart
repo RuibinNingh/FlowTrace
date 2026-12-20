@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:flowtrace/ui/ui.dart';
 import 'package:flowtrace/app/app_controller.dart';
 import 'package:flowtrace/app/flowtrace_app.dart';
 import 'package:flowtrace/core/config/data_space.dart';
@@ -177,7 +178,7 @@ Future<void> _checkNewLoginForm(
   _expectEditableSemantics(tester, 'auth-username', '用户名');
   _expectEditableSemantics(tester, 'auth-password', '密码');
   expect(
-    tester.widget<FilledButton>(find.byKey(const Key('submit-auth'))).onPressed,
+    tester.widget<FtButton>(find.byKey(const Key('submit-auth'))).onPressed,
     isNotNull,
   );
   await tester.enterText(
@@ -396,7 +397,7 @@ void main() {
         expect(rig.protocol.identity.busy, isTrue);
         expect(
           tester
-              .widget<TextButton>(find.byKey(const Key('sign-out')))
+              .widget<FtButton>(find.byKey(const Key('sign-out')))
               .onPressed,
           isNull,
         );
@@ -412,7 +413,7 @@ void main() {
         );
         final busyForm = tester.element(find.byType(Form));
         final busyCardFinder = find
-            .ancestor(of: find.byType(Form), matching: find.byType(Card))
+            .ancestor(of: find.byType(Form), matching: find.byKey(const Key('auth-form-card')))
             .first;
         final busyCard = tester.element(busyCardFinder);
         final busyCardRenderObject = tester.renderObject(busyCardFinder);
@@ -429,7 +430,7 @@ void main() {
         expect(transitions, contains((hasAccount: false, busy: true)));
         expect(transitions.last, (hasAccount: false, busy: false));
         final idleCardFinder = find
-            .ancestor(of: find.byType(Form), matching: find.byType(Card))
+            .ancestor(of: find.byType(Form), matching: find.byKey(const Key('auth-form-card')))
             .first;
         expect(tester.element(find.byType(Form)), same(busyForm));
         expect(
@@ -437,7 +438,7 @@ void main() {
           same(busyCard),
           reason:
               'Removing the progress row must not graft the global Form '
-              'into a different unkeyed Card.',
+              'into a different keyed form container.',
         );
         expect(tester.renderObject(idleCardFinder), same(busyCardRenderObject));
         await _checkNewLoginForm(tester, rig);

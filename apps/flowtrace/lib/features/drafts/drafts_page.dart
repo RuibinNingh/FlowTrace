@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../data/local/app_database.dart';
+import '../../ui/ui.dart';
 
+/// 随手备注：不登录也能用的本机草稿。未登录时这是应用的首页。
 class DraftsPage extends StatelessWidget {
   const DraftsPage({required this.controller, super.key});
   final AppController controller;
@@ -16,163 +18,111 @@ class DraftsPage extends StatelessWidget {
     );
   }
 
+  Future<void> _delete(BuildContext context, StoredDraft draft) async {
+    final confirmed = await showFtConfirm(
+      context,
+      title: '删除这条备注？',
+      message: '它还没有记入账本，删除后不能恢复。',
+      confirm: '删除',
+    );
+    if (!confirmed) return;
+    try {
+      await controller.deleteDraft(draft.id);
+    } catch (_) {
+      if (context.mounted) showFtToast(context, '没能删除，备注仍保留。');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: controller,
     builder: (context, _) => _scaffold(context),
   );
 
-  Widget _scaffold(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('流迹', style: TextStyle(fontWeight: FontWeight.w600)),
-      actions: [
-        IconButton(
-          tooltip: '设置',
-          key: const Key('open-settings'),
-          onPressed: () => Navigator.pushNamed(context, '/settings'),
-          icon: const Icon(Icons.tune_rounded),
-        ),
-        const SizedBox(width: 8),
-      ],
-    ),
-    body: Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 120),
-          children: [
-            if (controller.identity != null) ...[
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.person_outline_rounded),
-                title: Text(controller.identity!.account?.username ?? '未登录'),
-                subtitle: Text(
-                  controller.switchingSpace
-                      ? '正在打开账号资料空间…'
-                      : controller.identity!.online
-                      ? '账号已连接 · 资料独立保存'
-                      : controller.identity!.account != null
-                      ? '离线 · 会话待验证'
-                      : '当前仅保存本地草稿',
-                ),
-                trailing: TextButton(
-                  onPressed: () => Navigator.pushNamed(context, '/account'),
-                  child: Text(controller.identity!.online ? '管理' : '登录'),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            Text('本地草稿', style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 8),
-            Text(
-              '随手记下，离线也能继续。',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 26),
-            if (controller.drafts.isEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 44,
-                    horizontal: 24,
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(
-                        Icons.edit_note_rounded,
-                        size: 52,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        '还没有草稿',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        '点击下方 +，保存你的第一条记录。',
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else
-              for (final draft in controller.drafts) ...[
-                Card(
-                  child: ListTile(
-                    key: ValueKey('draft-${draft.id}'),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 10,
-                    ),
-                    onTap: () => _edit(context, draft),
-                    title: Text(draft.body),
-                    subtitle: const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text('已保存到本机 · 尚未记入账本'),
-                    ),
-                    trailing: IconButton(
-                      tooltip: '删除草稿',
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: () async {
-                        final confirmed = await showDialog<bool>(
-                          context: context,
-                          builder: (dialogContext) => AlertDialog(
-                            title: const Text('删除这条草稿？'),
-                            content: const Text('此草稿尚未记入账本。'),
-                            actions: [
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.pop(dialogContext, false),
-                                child: const Text('取消'),
-                              ),
-                              TextButton(
-                                onPressed: () =>
-                                    Navigator.pop(dialogContext, true),
-                                child: const Text('删除'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirmed == true) {
-                          try {
-                            await controller.deleteDraft(draft.id);
-                          } catch (_) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('删除失败，草稿已保留。')),
-                              );
-                            }
-                          }
-                        }
-                      },
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-            const SizedBox(height: 22),
-            const Text(
-              '草稿保存在当前服务器资料空间，不会自动发送。',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ],
-        ),
+  Widget _scaffold(BuildContext context) {
+    final t = context.ft;
+    final identity = controller.identity;
+    final status = identity == null
+        ? null
+        : controller.switchingSpace
+        ? '正在打开你的账号…'
+        : identity.online
+        ? '已登录'
+        : identity.account != null
+        ? '离线，联网后需要重新登录'
+        : '还没登录，备注只保存在这台设备上';
+    return Scaffold(
+      appBar: FtTopBar(
+        title: '随手备注',
+        actions: [
+          IconButton(
+            tooltip: '设置',
+            key: const Key('open-settings'),
+            onPressed: () => Navigator.pushNamed(context, '/settings'),
+            icon: const Icon(Icons.tune_rounded),
+          ),
+        ],
       ),
-    ),
-    floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-    floatingActionButton: FloatingActionButton.large(
-      key: const Key('new-draft'),
-      tooltip: '新建草稿',
-      onPressed: () => _edit(context),
-      child: const Icon(Icons.add_rounded, size: 34),
-    ),
-  );
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 120),
+        children: [
+          FtReadable(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (identity != null)
+                  FtBanner(
+                    message: '${identity.account?.username ?? '未登录'} · $status',
+                    action: identity.online ? '管理账号' : '登录',
+                    onAction: () => Navigator.pushNamed(context, '/account'),
+                  ),
+                Padding(
+                  padding: ftPagePadding(context, top: 12, bottom: 4),
+                  child: Text(
+                    '想到就记，金额和分类以后再补。离线也能用。',
+                    style: FlowText.caption.copyWith(color: t.ink2),
+                  ),
+                ),
+                if (controller.drafts.isEmpty)
+                  FtEmpty(
+                    title: '还没有草稿',
+                    message: '点下方“写一条”，先记下来。',
+                    action: '写一条',
+                    onAction: () => _edit(context),
+                  )
+                else ...[
+                  FtSectionHeader(
+                    '本机备注',
+                    caption: '${controller.drafts.length} 条',
+                  ),
+                  for (final draft in controller.drafts)
+                    FtLedgerRow(
+                      key: ValueKey('draft-${draft.id}'),
+                      title: draft.body.split('\n').first,
+                      subtitle: '保存在这台设备上 · 还没记入账本',
+                      onTap: () => _edit(context, draft),
+                      trailing: IconButton(
+                        tooltip: '删除草稿',
+                        icon: Icon(Icons.delete_outline_rounded, color: t.ink2),
+                        onPressed: () => _delete(context, draft),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: FloatingActionButton.extended(
+        key: const Key('new-draft'),
+        tooltip: '新建草稿',
+        onPressed: () => _edit(context),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('写一条'),
+      ),
+    );
+  }
 }
 
 class _DraftEditor extends StatefulWidget {
@@ -253,60 +203,64 @@ class _DraftEditorState extends State<_DraftEditor> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = '未能保存，请保留输入后重试。';
+          _error = '没能保存，内容还在，请再试一次。';
         });
       }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      24,
-      24,
-      24,
-      MediaQuery.viewInsetsOf(context).bottom + 24,
-    ),
-    child: Form(
-      key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            widget.draft == null ? '新建草稿' : '编辑草稿',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          const Text('先记下想法，草稿尚未记入账本。'),
-          const SizedBox(height: 20),
-          TextFormField(
-            key: const Key('draft-body'),
-            controller: _text,
-            autofocus: true,
-            maxLines: 4,
-            maxLength: 2000,
-            decoration: const InputDecoration(
-              labelText: '备注',
-              hintText: '例如：午餐，稍后补充金额和分类',
-            ),
-            validator: (value) =>
-                value == null || value.trim().isEmpty ? '请先写一点内容' : null,
-          ),
-          if (_error != null) ...[
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-            const SizedBox(height: 12),
-          ],
-          FilledButton(
-            key: const Key('save-draft'),
-            onPressed: _saving ? null : _save,
-            child: Text(_saving ? '正在保存…' : '保存到本机'),
-          ),
-        ],
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    final x = FlowSpace.page(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        x,
+        0,
+        x,
+        MediaQuery.viewInsetsOf(context).bottom + FlowSpace.x6,
       ),
-    ),
-  );
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.draft == null ? '写一条备注' : '修改备注',
+              style: FlowText.title.copyWith(color: t.ink),
+            ),
+            const SizedBox(height: FlowSpace.x2),
+            Text(
+              '只保存在这台设备上，不会记入账本。',
+              style: FlowText.caption.copyWith(color: t.ink2),
+            ),
+            const SizedBox(height: FlowSpace.x4),
+            TextFormField(
+              key: const Key('draft-body'),
+              controller: _text,
+              autofocus: true,
+              maxLines: 4,
+              maxLength: 2000,
+              decoration: const InputDecoration(hintText: '例如：午餐，稍后补金额和分类'),
+              validator: (value) =>
+                  value == null || value.trim().isEmpty ? '先写一点内容' : null,
+            ),
+            if (_error != null) ...[
+              Text(_error!, style: FlowText.caption.copyWith(color: t.danger)),
+              const SizedBox(height: FlowSpace.x3),
+            ],
+            const SizedBox(height: FlowSpace.x2),
+            FtButton(
+              '保存',
+              key: const Key('save-draft'),
+              expand: true,
+              busy: _saving,
+              onPressed: _save,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

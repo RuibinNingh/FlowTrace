@@ -18,8 +18,6 @@ const _patterns = {
 const _legacy = <String, int>{
   'lib/features/calendar/calendar_view.dart': 3,
   'lib/features/data_tools/stage_import_panel.dart': 1,
-  'lib/features/drafts/drafts_page.dart': 2,
-  'lib/features/identity/account_page.dart': 2,
   'lib/features/management/management_editor.dart': 1,
   'lib/features/management/management_page.dart': 1,
   'lib/features/protection/protection_gate.dart': 1,
