@@ -16,6 +16,7 @@ class ManagementPage extends StatefulWidget {
     required this.space,
     required this.isCurrent,
     this.initialBookId,
+    this.supportsGlyph = false,
     this.onBookSelected,
     this.sessionChanges,
     this.initialSection = ManagementSection.books,
@@ -24,6 +25,7 @@ class ManagementPage extends StatefulWidget {
   final LedgerRepository repository;
   final DataSpace space;
   final String? initialBookId;
+  final bool supportsGlyph;
   final bool Function() isCurrent;
   final ValueChanged<String>? onBookSelected;
   final Listenable? sessionChanges;
@@ -179,6 +181,7 @@ class _ManagementPageState extends State<ManagementPage> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => ManagementEditor(
+          supportsGlyph: widget.supportsGlyph,
           type: type,
           title: entity != null
               ? '编辑${type == 'book'

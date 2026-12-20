@@ -9,6 +9,8 @@
 
 ## 当前行为
 
+2026-12-20 `management-v1.md` 记录分类 `glyph` 的旧请求兼容与清空语义。
+
 2026-12-20 [跨设备导入记录](../../contracts/import-stages-v1.md) 使用独立读取端点。旧 history 端点及批次核对保留原响应格式。
 
 2026-12-20 [暂存导入](../../contracts/import-stages-v1.md) 和 [钱迹导出](../../contracts/qianji-export-v1.md) 支持非空分类计划及按需两级路径，旧请求字段形状与摘要保持。

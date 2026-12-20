@@ -7,6 +7,7 @@ facts under its authorization and scope/account locks.
 
 from typing import Annotated, Literal
 
+import regex
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -402,12 +403,29 @@ class AccountPayload(ClosedModel):
 
 
 class CategoryPayload(ClosedModel):
+    # Absent remains absent for legacy content hashes. Explicit null is an
+    # update-only instruction to use the name's initial again.
+    glyph: str | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
     name: Name
     kind: Literal["income", "expense"]
     parent_id: Identifier | None
     icon: str = Field(max_length=64)
     sort_order: int = Field(ge=0, le=2**31 - 1)
     archived: bool = False
+
+    @field_validator("glyph")
+    @classmethod
+    def valid_glyph(cls, value):
+        if value is None:
+            return None
+        if (
+            regex.search(r"[\p{Z}\p{Cc}\p{Cs}]", value)
+            or not regex.search(r"[^\p{Z}\p{C}\p{M}]", value)
+            or len(value.encode("utf-16-le")) > 16
+            or not regex.fullmatch(r"\X", value)
+        ):
+            raise ValueError("category.invalid_glyph")
+        return value
 
 
 class TagPayload(ClosedModel):

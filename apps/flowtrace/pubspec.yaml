@@ -13,6 +13,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   archive: 4.0.7
+  characters: 1.4.0
   crypto: 3.0.7
   cryptography: 2.9.0
   drift: 2.34.4

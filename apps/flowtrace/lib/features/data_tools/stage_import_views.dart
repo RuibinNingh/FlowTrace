@@ -1258,6 +1258,7 @@ final class StageViews {
       key: ValueKey('import-row-${item.position}'),
       leading: FtGlyph.of(
         category,
+        glyph: flow.resourceGlyph(payload['category_id'] as String?),
         tone: type == 'income' ? FtGlyphTone.income : FtGlyphTone.neutral,
       ),
       title: category,

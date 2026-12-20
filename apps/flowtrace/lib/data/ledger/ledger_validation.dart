@@ -4,6 +4,7 @@ import '../../core/money/currency_catalog.dart';
 import '../../core/money/money.dart';
 import '../../domain/assets/asset_catalog.dart';
 import '../../domain/ledger/calendar_rules.dart';
+import '../../domain/ledger/category_glyph.dart';
 import '../../domain/ledger/postings.dart';
 import '../../domain/ledger/timezone_rules.dart';
 import '../sync/snapshot_protocol.dart';
@@ -22,6 +23,7 @@ const _bookFields = {
   'display_mode',
 };
 const _categoryFields = {
+  'glyph',
   'name',
   'kind',
   'parent_id',
@@ -411,6 +413,9 @@ void validateLedgerWrite(
     }
   } else if (type == 'category') {
     _closed(payload, _categoryFields);
+    if (payload['glyph'] != null && !validCategoryGlyph(payload['glyph'])) {
+      _fail('category.invalid_glyph');
+    }
     _text(payload['name']);
     _text(payload['icon'], max: 64, empty: true);
     _order(payload['sort_order']);

@@ -212,6 +212,11 @@ class _HomePageState extends State<HomePage> {
       context,
       MaterialPageRoute<void>(
         builder: (_) => ManagementPage(
+          supportsGlyph:
+              widget.app.identity?.serverIdentity?.supports(
+                'category-glyph-v1',
+              ) ??
+              false,
           repository: widget.app.ledger,
           space: widget.space,
           initialBookId: _bookId,

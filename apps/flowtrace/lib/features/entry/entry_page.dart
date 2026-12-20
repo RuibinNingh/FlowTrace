@@ -2009,6 +2009,11 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
           context,
           MaterialPageRoute<void>(
             builder: (_) => ManagementPage(
+              supportsGlyph:
+                  widget.app.identity?.serverIdentity?.supports(
+                    'category-glyph-v1',
+                  ) ??
+                  false,
               repository: widget.app.ledger,
               space: widget.space,
               initialBookId: widget.bookId,

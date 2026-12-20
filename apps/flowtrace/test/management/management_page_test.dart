@@ -97,6 +97,7 @@ Future<void> _show(
   WidgetTester tester,
   _Rig fixture, {
   String? bookId,
+  bool glyph = false,
   ManagementSection section = ManagementSection.books,
   ValueNotifier<int>? changes,
   bool Function()? isCurrent,
@@ -113,6 +114,7 @@ Future<void> _show(
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData.dark(),
       home: ManagementPage(
+        supportsGlyph: glyph,
         repository: fixture.ledger,
         space: fixture.space,
         initialBookId: bookId,
@@ -377,6 +379,32 @@ void main() {
       );
     },
   );
+
+  _testWidget('编辑分类字标支持组合表情，留空恢复名称首字', (tester) async {
+    final book = await _rig.book();
+    await _show(
+      tester,
+      _rig,
+      bookId: book,
+      section: ManagementSection.categories,
+      glyph: true,
+    );
+    await _tap(tester, '添加分类');
+    await tester.enterText(_field('分类名称'), '合成薪酬');
+    final glyph = find.byKey(const Key('category-glyph'));
+    await tester.enterText(glyph, '工资');
+    await _tap(tester, '保存');
+    expect(find.text('请填一个字或一个简短的表情'), findsOneWidget);
+    await tester.enterText(glyph, '👩‍💻');
+    await _tap(tester, '保存');
+    final row = (await _rig.read()).categories.single;
+    expect(row.payload['glyph'], '👩‍💻');
+    await tester.pumpAndSettle();
+    await _menu(tester, '分类操作 合成薪酬', '编辑');
+    await tester.enterText(glyph, '');
+    await _tap(tester, '保存');
+    expect((await _rig.read()).categories.single.payload['glyph'], isNull);
+  });
 
   _testWidget(
     'categories support bulk names, icon search, level promotion, ordering and archive recovery',

@@ -15366,6 +15366,18 @@
       },
       "CategoryPayload": {
         "properties": {
+          "glyph": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Glyph"
+          },
           "name": {
             "type": "string",
             "maxLength": 80,
@@ -18423,6 +18435,18 @@
               },
               {
                 "properties": {
+                  "glyph": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 8
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Glyph"
+                  },
                   "name": {
                     "type": "string",
                     "maxLength": 80,

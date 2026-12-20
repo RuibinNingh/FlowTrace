@@ -4,6 +4,7 @@ import '../../core/money/money.dart';
 import '../../core/money/currency_catalog.dart';
 import '../../core/network/api_failure.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../domain/ledger/category_glyph.dart';
 import '../../domain/ledger/timezone_rules.dart';
 import '../../ui/ui.dart';
 import '../entry/entry_icons.dart';
@@ -55,13 +56,14 @@ class ManagementEditor extends StatefulWidget {
     this.isNew = false,
     this.parents = const [],
     this.hasChildren = false,
+    this.supportsGlyph = false,
     super.key,
   });
   final String type;
   final String title;
   final Map<String, Object?> initial;
   final bool isNew;
-  final bool hasChildren;
+  final bool hasChildren, supportsGlyph;
   final List<LedgerEntity> parents;
   final Future<void> Function(ManagementEdit edit) onSave;
   final bool Function() isCurrent;
@@ -73,6 +75,9 @@ class ManagementEditor extends StatefulWidget {
 
 class _ManagementEditorState extends State<ManagementEditor> {
   final _form = GlobalKey<FormState>();
+  late final _glyph = TextEditingController(
+    text: widget.initial['glyph'] as String? ?? '',
+  );
   late final _name = TextEditingController(
     text: widget.initial['name'] as String? ?? '',
   );
@@ -106,7 +111,7 @@ class _ManagementEditorState extends State<ManagementEditor> {
 
   @override
   void dispose() {
-    for (final controller in [_name, _currency, _timezone, _color]) {
+    for (final controller in [_name, _glyph, _currency, _timezone, _color]) {
       controller.dispose();
     }
     super.dispose();
@@ -144,6 +149,13 @@ class _ManagementEditorState extends State<ManagementEditor> {
         'display_mode': _displayMode,
       });
     } else if (widget.type == 'category') {
+      if (widget.supportsGlyph && !_batch) {
+        if (_glyph.text.isNotEmpty) {
+          payload['glyph'] = _glyph.text;
+        } else if (widget.initial['glyph'] != null) {
+          payload['glyph'] = null;
+        }
+      }
       payload.addAll({
         'kind': _kind,
         'parent_id': _parent,
@@ -273,6 +285,38 @@ class _ManagementEditorState extends State<ManagementEditor> {
         ),
         validator: _nameError,
       ),
+      if (widget.type == 'category' && widget.supportsGlyph && !_batch)
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _glyph,
+          builder: (context, value, _) => TextFormField(
+            key: const Key('category-glyph'),
+            enabled: !_busy,
+            controller: _glyph,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            validator: (text) =>
+                text == null || text.isEmpty || validCategoryGlyph(text)
+                ? null
+                : '请填一个字或一个简短的表情',
+            decoration: InputDecoration(
+              labelText: '分类字标',
+              hintText: '留空使用名称首字',
+              prefixIcon: Padding(
+                padding: const EdgeInsets.all(FlowSpace.x2),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _name,
+                  builder: (context, name, _) => FtGlyph.of(
+                    name.text,
+                    glyph: validCategoryGlyph(value.text) ? value.text : null,
+                    tone: _kind == 'income'
+                        ? FtGlyphTone.income
+                        : FtGlyphTone.neutral,
+                    size: FtGlyphSize.small,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       if (widget.type == 'category' && widget.isNew)
         FtSwitchItem(
           title: '批量添加',

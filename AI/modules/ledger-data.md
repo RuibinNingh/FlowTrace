@@ -10,6 +10,8 @@
 
 ## 读取与角色
 
+2026-12-20 本地分类校验复用 `validCategoryGlyph`，可省略字标或显式清空。
+
 2026-12-20 单笔删除先走既有预览与确认，同事务保存 6 秒的发送等待期限。撤销仅作废仍排队、未冻结、无后继的那一项，恢复同一实体和资金投影，优先采用较新的确认影子。创建撤销通过正常删除意图执行，不改已冻结的创建请求。两种撤销都重验权限、实体状态与当前身份。
 
 `LedgerRepository(LocalRepository)` 不创建另一个数据库，不进行网络请求。`read` 通过 `AppDatabase.readSnapshot` 在同一 SQLite 快照读取当前空间的 localEntities、serverShadows、pendingOperations、syncStates 和相关 appSettings；调用者已有事务时复用该快照，不另开读 savepoint。`watch` 观察这五类表，事务提交后重新获取一致视图。`LedgerQuery` 当前支持 bookId、includeArchived、includeDeleted，日期和搜索由页面或后续查询层完成。

@@ -315,6 +315,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
               name: item.name,
               scopeId: item.scopeId,
               parentId: item.payload['parent_id'] as String?,
+              glyph: item.payload['glyph'] as String?,
               categoryKind: item.type == 'category'
                   ? item.payload['kind'] as String?
                   : null,

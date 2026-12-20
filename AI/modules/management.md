@@ -10,6 +10,8 @@
 
 ## 当前行为
 
+2026-12-20 分类编辑和预览支持单个可见字标，支持组合表情。只有目标端声明 `category-glyph-v1` 才开放编辑，留空还原首字。
+
 `ManagementPage` 接受 `LedgerRepository`、固定 `DataSpace`、`initialBookId`、`isCurrent`、可选 `sessionChanges` 和 `onBookSelected`。三个标签页共用 `watch(includeArchived:true)` 的一致视图，不另建数据库或网络通道。账本选择通过回调交还首页；尚未登录的 provisional 空间不以此页面产生正式账本。
 
 账本可新建、修改名称/图标/封面色/币种/IANA 时区/月起始日，设置资产入口和 month/year/all 显示方式。币种限两端既定目录，已经产生流水的币种约束由账务验证器裁决。已有配置可复制到新账本，名称需显式填写；复制只接受账本设置、分类、组和标签白名单，重新生成 UUID 并映射父子引用，不复制账户、流水、余额、预算、成员或附件。

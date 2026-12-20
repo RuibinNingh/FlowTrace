@@ -41,9 +41,10 @@ final class StageImportResourceOption {
     required this.scopeId,
     this.categoryKind,
     this.parentId,
+    this.glyph,
   });
   final String id, name, kind, scopeId;
-  final String? categoryKind, parentId;
+  final String? categoryKind, parentId, glyph;
 }
 
 /// A category or tag the user chose to create during the mapping step (D1).
@@ -483,6 +484,10 @@ class StageImportFlow extends ChangeNotifier {
     final id = template == null ? null : dataToolsObject(template)['scope_id'];
     return _destinations.where((book) => book.id == id).firstOrNull?.name;
   }
+
+  String? resourceGlyph(String? id) => id == null
+      ? null
+      : _resources.where((item) => item.id == id).firstOrNull?.glyph;
 
   String? resourceName(String? id) {
     if (id == null) return null;

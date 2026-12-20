@@ -37,9 +37,10 @@ final class DataToolsResourceOption {
     required this.scopeId,
     this.categoryKind,
     this.parentId,
+    this.glyph,
   });
   final String id, kind, name, scopeId;
-  final String? categoryKind, parentId;
+  final String? categoryKind, parentId, glyph;
 }
 
 final class DataToolsCatalog {
@@ -1014,6 +1015,7 @@ class DataToolsPageState extends State<DataToolsPage> {
           scopeId: resource.scopeId,
           categoryKind: resource.categoryKind,
           parentId: resource.parentId,
+          glyph: resource.glyph,
         ),
     ],
     destinations: [

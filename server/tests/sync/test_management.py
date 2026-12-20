@@ -612,3 +612,40 @@ def test_legacy_frozen_snapshot_page_hash_survives_new_defaults_and_new_snapshot
     assert content_hash(page["items"]) == page["page_sha256"]
     for event in page["items"]:
         assert MANAGEMENT_NEW_FIELDS[event["entity_type"]].issubset(event["data"]["payload"])
+
+
+@pytest.mark.parametrize("value", ["", " ", "AB", "工资", "👨‍👩‍👧‍👦", "\u200b", "\u0301", "\n"])
+def test_glyph_rejects_hidden_multiple_or_oversized_values(value):
+    with pytest.raises(ValidationError):
+        CategoryPayload.model_validate(category_payload(glyph=value))
+
+
+@pytest.mark.parametrize("value", ["餐", "👩‍💻", "e\u0301", "🇨🇳"])
+def test_glyph_roundtrip_and_legacy_update(actors, postgres_engine, value):
+    alice = actors[0]
+    original = category_payload()
+    assert "glyph" not in CategoryPayload.model_validate(original).model_dump()
+    created = create(postgres_engine, alice, "category", {**original, "glyph": value})
+    identifier = UUID(created["entity_id"])
+    old = operation(
+        alice.book_id,
+        "category",
+        category_payload("重命名"),
+        identifier=identifier,
+        action="update",
+        revision="1",
+    )
+    assert push(postgres_engine, alice, old)[0]["status"] == "applied"
+    with Session(postgres_engine) as session:
+        assert session.get(SyncEntity, identifier).payload["glyph"] == value
+    clear = operation(
+        alice.book_id,
+        "category",
+        category_payload(glyph=None),
+        identifier=identifier,
+        action="update",
+        revision="2",
+    )
+    assert push(postgres_engine, alice, clear)[0]["status"] == "applied"
+    with Session(postgres_engine) as session:
+        assert "glyph" not in session.get(SyncEntity, identifier).payload

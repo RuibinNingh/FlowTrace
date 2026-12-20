@@ -702,6 +702,12 @@ def apply_command(
         previous = management_payload(kind, entity.payload)
         for key in MANAGEMENT_NEW_FIELDS[kind] - operation.payload.model_fields_set:
             payload[key] = previous[key]
+        if (
+            kind == "category"
+            and "glyph" in previous
+            and "glyph" not in operation.payload.model_fields_set
+        ):
+            payload["glyph"] = previous["glyph"]
     if kind == "account":
         opening = checked_currency(payload["opening"])
         from flowtrace_server.assets.validation import validate_account_metadata
