@@ -31,6 +31,7 @@ final class AppController extends ChangeNotifier {
     : repository = LocalRepository(database) {
     identity?.addListener(_identityChanged);
     preferences.addListener(_preferencesChanged);
+    protection.addListener(autoSync.refresh);
     identity?.onRequestMetadata = (captured, metadata) async {
       await diagnostics.recordQuietly(
         captured,
@@ -177,6 +178,45 @@ final class AppController extends ChangeNotifier {
         !preparingUpdate &&
         !(protection.supported && protection.locked),
     run: () => syncEngine.synchronize(SyncLease.capture(identity!)),
+    notificationKey: () {
+      final owner = identity;
+      final server = owner?.serverIdentity;
+      if (owner == null ||
+          server == null ||
+          !server.supports('sync-notify-v1')) {
+        return null;
+      }
+      return '${space!.id}/${owner.clientId}/${owner.sessionGeneration}/${server.syncEpoch}';
+    },
+    waitForChange: (after, cancel) async {
+      final owner = identity!;
+      final lease = SyncLease.capture(owner);
+      final query = Uri(
+        queryParameters: {
+          'sync_epoch': lease.epoch,
+          'timeout': '25',
+          'after': ?after,
+        },
+      ).query;
+      final response = await owner.authorizedRequest(
+        'GET',
+        '/sync/notify?$query',
+        expectedSpaceId: lease.space.id,
+        expectedEpoch: lease.epoch,
+        expectedClientId: lease.clientId,
+        responseTimeout: const Duration(seconds: 32),
+        abortTrigger: cancel,
+      );
+      lease.check();
+      final changed = response['changed'], token = response['token'];
+      if (changed is! bool ||
+          token is! String ||
+          token.length != 64 ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(token)) {
+        throw const FormatException('Invalid change notification');
+      }
+      return (changed: changed, token: token);
+    },
   );
 
   Future<void> refreshAttachmentPermissions(
@@ -547,6 +587,7 @@ final class AppController extends ChangeNotifier {
     identity?.dispose();
     preferences.removeListener(_preferencesChanged);
     preferences.dispose();
+    protection.removeListener(autoSync.refresh);
     protection.dispose();
     autoSync.dispose();
     final attachmentTransfer = _attachmentTransfer;

@@ -8,6 +8,8 @@
 
 ## 当前入口
 
+2026-12-20 GET /api/v1/sync/notify 只比较当前会话可读范围和权限版本，每次复核当前会话及设备。单应用实例每会话最多挂起一次。分组拉取建立可重复读快照时，对已明确回滚的 40001 可在原期限内重试一次，从鉴权重来。
+
 2026-10-23group-sync-v1已挂普通main并真实协商，六操作及层级摘要见[共享契约](../../contracts/group-sync-v1.md)。纯33+实际PG20同次53/53（含50,001新增合成历史）、独立HTTP与相关58/58及认证offloop6/6为分次证据。生产SyncEngine真实TCP专项1/1已通过：201真实expense的三chunk publication在owner/viewer各丢一成功页后SQLite离线重开、同token恢复、整组唯一receipt/精确报表/私人权限/冻结outbox保持；两会话正常退出、无强制撤销、宿主关闭。stage仍test-only。旧增量多chunk guard及旧分页6/6通过，单可见commit/无关旧页保持原wire。容量、完整记录和私有整批冗余SHA边界见[实施分册](../plans/flowtrace/group-sync-implementation.md)，不将合成历史当金融性能。
 
 2026-10-22数据迁移调用同一授权账务writer，新增仅内部导入使用的`historical_adjustment_minor`显式参数：bill/create/balance_adjustment且非零、绝对值与原money相等才能保留真实历史有符号分录和原target正文。普通sync请求没有该字段，也不传此参数，仍按原target/current余额验证；不扩展旧raw、回执或sync wire。实际JSON/XLSX历史调整往返与新book图片同批验证见[数据工具](data-tools.md)。

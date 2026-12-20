@@ -32,6 +32,8 @@ Chrome 可点击示例的管理、搜索等九处截图见 outputs/validation/ux
 
 撤销定向 29 项通过。flutter test --no-pub test/ledger test/entry test/app test/sync 首轮 183 通过、日历补记提示 1 失败。原因是宽屏设置提示宽度时依赖主题提供浮动样式，已显式指定浮动。复测 test/entry/statistics_page_test.dart test/entry/search_preferences_test.dart test/ui test/data 205 通过，含详情删除后撤销回到原行。flutter analyze --no-pub lib test 通过。
 
+S1 服务端通知和客户端调度已接入。按仓库映射核对客户端、同步、服务端、契约和 AI/README.md。导出 OpenAPI。flutter test --no-pub test/app test/identity test/sync test/widget_test.dart 57 通过。隔离库 pytest -q tests/test_sync_canonical.py tests/test_sync_schema.py tests/test_sync_input.py tests/sync tests/domain 370 通过，2 项并发事务失败。对分组拉取建立时明确中止的快照仅重试一次，重新鉴权且共享原时限，把全库空表假设改为核对测试账本、用户的零新增。复测 test_group_budget_retry.py 和 test_notify.py 共 5 通过。真实回环 notify_load.py 同时挂起 200 个会话，初次压测发现请求排队。合并快照并将压测客户端拆为独立连接池，四轮 8 秒等待，服务端最长 8.11 秒，客户端与服务同一进程工作集 176.84–178.29 MiB，每轮结束挂起和借出连接均为零。并发等待限制按单个 ASGI 应用实例生效。
+
 ## 未执行验证
 
 本任务不含线上配置变更、生产部署、真实账本操作或推送。分阶段验证随进度补记。

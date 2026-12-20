@@ -62,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.engine = engine
+    app.state.sync_waiters = set()
     app.state.diagnostic_policy = diagnostic_policy
     app.add_exception_handler(ServiceUnavailable, unavailable_handler)
     app.add_exception_handler(RequestValidationError, validation_handler)
@@ -128,6 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "books",
                 "admin-minimal",
                 "sync-v1",
+                "sync-notify-v1",
                 "group-sync-v1",
                 "import-stages-v1",
                 "attachments",

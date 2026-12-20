@@ -5,6 +5,10 @@ import 'package:flutter/widgets.dart';
 
 import '../data/sync/sync_engine.dart';
 
+typedef SyncSignal = ({bool changed, String token});
+typedef SyncWatcher =
+    Future<SyncSignal> Function(String? after, Future<void> cancel);
+
 enum AutoSyncPhase { idle, syncing, offline, attention }
 
 /// 自动同步：用户不需要手动点“同步”。
@@ -22,6 +26,8 @@ final class AutoSyncController extends ChangeNotifier
   AutoSyncController({
     required this.canRun,
     required this.run,
+    this.notificationKey,
+    this.waitForChange,
     this.interval = const Duration(seconds: 60),
     this.debounce = const Duration(milliseconds: 1500),
     DateTime Function()? clock,
@@ -32,7 +38,82 @@ final class AutoSyncController extends ChangeNotifier
 
   /// 执行一次同步。
   final Future<SyncReport> Function() run;
+  // Include the identity generation in the key. A late response from another
+  // session must never advance this session's in-memory comparison token.
+  final String? Function()? notificationKey;
+  final SyncWatcher? waitForChange;
   final Duration interval, debounce;
+  Completer<void>? _cancelWatch;
+  Timer? _nextWatch;
+  String? _watchKey, _after;
+  bool _background = false;
+  int _watchErrors = 0;
+
+  void _watch() {
+    final key = !_disposed && !_background && canRun() && waitForChange != null
+        ? notificationKey?.call()
+        : null;
+    if (key == _watchKey) return;
+    _nextWatch?.cancel();
+    _cancelWatch?.complete();
+    _cancelWatch = null;
+    _after = null;
+    _watchErrors = 0;
+    _watchKey = key;
+    if (key != null) {
+      _nextWatch = Timer(Duration.zero, () => unawaited(_poll(key)));
+    }
+  }
+
+  Future<void> _poll(String key) async {
+    if (_disposed || _watchKey != key || _cancelWatch != null) return;
+    final cancel = _cancelWatch = Completer<void>();
+    bool current() =>
+        !cancel.isCompleted &&
+        !_disposed &&
+        _watchKey == key &&
+        canRun() &&
+        notificationKey?.call() == key;
+    var delay = Duration.zero;
+    try {
+      final start = _clock();
+      final baseline = _after == null;
+      final result = await waitForChange!(_after, cancel.future);
+      if (!current()) return;
+      _after = result.token;
+      _watchErrors = 0;
+      // Cover changes between the initial sync cut and the first token.
+      if (result.changed || (baseline && (lastSynced != null || _running))) {
+        _schedule(Duration.zero);
+      }
+      // A second tab sharing a session may be told to return immediately.
+      // Do not hot-loop or hold the network busy in that case.
+      if (!baseline &&
+          !result.changed &&
+          _clock().difference(start) < const Duration(seconds: 1)) {
+        delay = const Duration(seconds: 2);
+      }
+    } catch (_) {
+      if (!current()) return;
+      _watchErrors++;
+      delay = Duration(
+        seconds: math.min(60, 2 << math.min(5, _watchErrors - 1)),
+      );
+      // Notifications are hints. The regular sync path owns recovery,
+      // session refresh and conflict handling, and continues independently.
+      if (_watchErrors == 1) _schedule(Duration.zero);
+    } finally {
+      if (identical(_cancelWatch, cancel)) {
+        _cancelWatch = null;
+        if (current()) {
+          _nextWatch = Timer(delay, () => unawaited(_poll(key)));
+        } else if (!_disposed) {
+          _watch();
+        }
+      }
+    }
+  }
+
   final DateTime Function() _clock;
 
   AutoSyncPhase _phase = AutoSyncPhase.idle;
@@ -80,6 +161,7 @@ final class AutoSyncController extends ChangeNotifier
       _schedule(Duration.zero);
     }
     _wasRunnable = runnable;
+    _watch();
     if (runnable) {
       _periodic ??= Timer.periodic(interval, (_) => _schedule(Duration.zero));
     } else {
@@ -107,9 +189,14 @@ final class AutoSyncController extends ChangeNotifier
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _background = false;
+      _watch();
       _schedule(Duration.zero);
     } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _background = true;
+      _watch();
       if (pending > 0) _schedule(Duration.zero);
     }
   }
@@ -204,6 +291,7 @@ final class AutoSyncController extends ChangeNotifier
   @override
   void dispose() {
     _disposed = true;
+    _watch();
     _timer?.cancel();
     _periodic?.cancel();
     _afterUndo?.cancel();

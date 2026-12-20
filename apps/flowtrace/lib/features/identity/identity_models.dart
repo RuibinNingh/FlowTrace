@@ -23,6 +23,10 @@ final class ServerIdentity {
   ServerIdentity.fromJson(Map<String, Object?> data)
     : instanceId = uuidField(data, 'instance_id'),
       syncEpoch = uuidField(data, 'sync_epoch'),
+      capabilities = Set.unmodifiable(
+        (data['capabilities'] is List ? data['capabilities'] as List : const [])
+            .whereType<String>(),
+      ),
       supportsGroupPull =
           data['capabilities'] is List &&
           (data['capabilities'] as List).contains('group-sync-v1'),
@@ -37,6 +41,8 @@ final class ServerIdentity {
   }
   final String instanceId;
   final String syncEpoch;
+  final Set<String> capabilities;
+  bool supports(String feature) => capabilities.contains(feature);
   final bool supportsGroupPull;
   final bool supportsStagedImports;
 }

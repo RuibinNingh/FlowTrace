@@ -36,6 +36,25 @@ def group_transaction(session, callback, *, repeatable=False, seconds=5):
     a Python deadline; no capacity or absolute realtime guarantee is implied.
     """
     budget = GroupBudget.start(seconds)
+    for attempt in range(2):
+        try:
+            return _attempt(session, callback, repeatable, budget)
+        except DBAPIError as exc:
+            # Only create uses a repeatable snapshot. A confirmed serialization
+            # abort can be retried once, with a fresh authority cut. Do not
+            # replay unknown commit outcomes or restart the wall-clock budget.
+            if (
+                not repeatable
+                or attempt
+                or getattr(exc.orig, "sqlstate", None) != "40001"
+                or monotonic() >= budget.deadline
+            ):
+                raise ApiError("group_unavailable", 503) from None
+        except GroupDeadline:
+            raise ApiError("group_unavailable", 503) from None
+
+
+def _attempt(session, callback, repeatable, budget):
     session.rollback()
     connection = session.connection(
         execution_options={"isolation_level": "REPEATABLE READ" if repeatable else "READ COMMITTED"}
@@ -57,9 +76,6 @@ def group_transaction(session, callback, *, repeatable=False, seconds=5):
         budget.check()
         session.commit()
         return result
-    except (DBAPIError, GroupDeadline):
-        session.rollback()
-        raise ApiError("group_unavailable", 503) from None
     except Exception:
         session.rollback()
         raise

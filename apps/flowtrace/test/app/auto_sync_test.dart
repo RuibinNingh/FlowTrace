@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowtrace/app/auto_sync.dart';
@@ -11,6 +12,97 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'visible changes wake sync; stale sessions and lock cancel outstanding requests',
+    (tester) async {
+      var runs = 0;
+      String? session;
+      var locked = false;
+      final arrivals = <Completer<SyncSignal>>[];
+      final tokens = <String?>[];
+      var cancels = 0;
+      final sync = AutoSyncController(
+        canRun: () => !locked,
+        run: () async {
+          runs++;
+          return _ok;
+        },
+        notificationKey: () => session,
+        waitForChange: (token, cancel) {
+          tokens.add(token);
+          cancel.then((_) => cancels++);
+          final response = Completer<SyncSignal>();
+          arrivals.add(response);
+          return response.future;
+        },
+      )..start();
+
+      await _settle(tester);
+      expect(arrivals, isEmpty, reason: 'old server uses periodic sync');
+      session = 'device-1';
+      sync.refresh();
+      await _settle(tester);
+      arrivals.single.complete((changed: false, token: 'before'));
+      await _settle(tester);
+      expect(tokens, [null, 'before']);
+      final previous = runs;
+      arrivals.last.complete((changed: true, token: 'next'));
+      await _settle(tester);
+      expect(runs, previous + 1);
+      expect(tokens.last, 'next');
+      final old = arrivals.last;
+      session = 'device-2';
+      sync.refresh();
+      await _settle(tester);
+      expect(cancels, 1);
+      expect(tokens.last, isNull);
+      old.complete((changed: true, token: 'ignored'));
+      await _settle(tester);
+      expect(runs, previous + 1);
+      locked = true;
+      sync.refresh();
+      await _settle(tester);
+      expect(cancels, 2);
+      arrivals.last.complete((changed: true, token: 'ignored'));
+      await _settle(tester);
+      expect(runs, previous + 1);
+      locked = false;
+      sync.refresh();
+      await _settle(tester);
+      expect(tokens.last, isNull);
+      sync.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      await _settle(tester);
+      expect(cancels, 3);
+      sync.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await _settle(tester);
+      expect(arrivals.length, 6);
+      sync.dispose();
+    },
+  );
+  testWidgets('failed and immediately returning watches use bounded retries', (
+    tester,
+  ) async {
+    var count = 0;
+    final sync = AutoSyncController(
+      canRun: () => true,
+      run: () async => _ok,
+      notificationKey: () => 'one',
+      waitForChange: (token, cancel) async {
+        count++;
+        if (count == 1) throw StateError('failed');
+        return (changed: false, token: 'ok');
+      },
+    )..start();
+
+    await _settle(tester);
+    expect(count, 1);
+    await tester.pump(const Duration(seconds: 2));
+    await _settle(tester);
+    expect(count, 3);
+    await tester.pump(const Duration(seconds: 1));
+    expect(count, 3);
+    sync.dispose();
+  });
   testWidgets('becoming runnable syncs immediately and then periodically', (
     tester,
   ) async {

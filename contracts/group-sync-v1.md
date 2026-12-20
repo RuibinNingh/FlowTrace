@@ -49,3 +49,5 @@ planning/materializing仅提供安全progress_code和next_step_token。ready才�
 每个step采用5秒协作预算及剩余SQL timeout，已完成小步可持久续作；不承诺OS调度/COMMIT硬实时，也不证明全部防护上限的金融性能。内部每chunk私有事件SHA/count与连续/总计数已核，冗余整批私有events_sha256未另行流式复算；公开投影层级摘要完整重算。
 
 旧客户端的增量若命中当前可见多chunk publication，收到原`resync_required`并走完整原子snapshot；单可见commit和无关旧物化页保持原wire/hash。旧snapshot原容量边界保留，不保证旧客户端读取全部大文件。stage上传/大批迁移能力独立验收，不因组同步可用而自动宣告。
+
+建立分组拉取时，如果并发更新导致 PostgreSQL 明确以 40001 中止可重复读事务，允许在原有截止时间内重试一次。必须重新读会话、设备和权限，不得重试结果不确定的提交或任何已发布的账务操作。

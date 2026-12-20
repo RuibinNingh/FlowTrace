@@ -61,3 +61,9 @@ create 仅当 UUID 未被使用；update/delete 要求 base_revision 匹配。`r
 普通 `cursor_expired` 先保留 outbox、冲突草稿、未传附件；恢复旧备份的 `epoch_changed` 则必须先保全**完整本地快照**，包括服务器曾确认、已经离开 outbox 的恢复点之后账单。用户比较稳定 UUID 和修订，选择受控恢复，不自动全部覆盖或重放。重建期间原空间只读，新缓存在独立暂存空间校验后原子切换；网络中断保留旧空间。客户端换账号/服务器使用独立分区，未发队列绝不跨身份发送。
 
 参考：[PostgreSQL 行锁与事务](https://www.postgresql.org/docs/current/explicit-locking.html)、[RFC8785 规范化背景](https://www.rfc-editor.org/rfc/rfc8785)。夹具在 [fixtures/sync](fixtures/sync/README.md)。
+
+## 可选的同步变更通知 `sync-notify-v1`
+
+客户端只在 server-info 声明能力时请求 `GET /api/v1/sync/notify?sync_epoch=…&after=…&timeout=25`，沿用同步 GET 鉴权。客户端应给出当前 sync_epoch，旧代返回 409 epoch_changed。无效会话、冻结或到期客户端按同步规则拒绝。没有 after 时立即返回 `{"changed":false,"token":"…"}`。token 为 64 个小写十六进制字符，仅作为短期比较标记，绑定会话、代次与当前有权读取的作用域集合、权限版本及修订。标记不能授权访问、替代同步游标或说明条数。
+
+同一代次的可见状态变化后立即返回 changed=true 和新 token，包括共享账本、权限变化、导入与撤销。不可见范围变化不触发。无变化等待整数 0–30 秒，缺省 25 秒，同会话已有挂起请求时立即返回 false。不得在等待期间持有事务或数据库连接。挂起时定期重新鉴权，会话或代次失效返回相应错误。客户端收到通知仍走原作用域校验与拉取流程，缺少能力或通知不可用时保留定时同步。

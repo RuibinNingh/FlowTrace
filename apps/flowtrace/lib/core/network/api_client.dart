@@ -25,6 +25,8 @@ final class ApiClient {
     Uint8List? bodyBytes,
     String? contentType,
     String? chunkSha256,
+    Duration? responseTimeout,
+    Future<void>? abortTrigger,
     String? accessToken,
     String? csrfToken,
     ApiMetadataObserver? onMetadata,
@@ -38,6 +40,8 @@ final class ApiClient {
       bodyBytes: bodyBytes,
       contentType: contentType,
       chunkSha256: chunkSha256,
+      responseTimeout: responseTimeout,
+      abortTrigger: abortTrigger,
       accessToken: accessToken,
       csrfToken: csrfToken,
       onMetadata: onMetadata,
@@ -92,6 +96,8 @@ final class ApiClient {
     Uint8List? bodyBytes,
     String? contentType,
     String? chunkSha256,
+    Duration? responseTimeout,
+    Future<void>? abortTrigger,
     String? accessToken,
     String? csrfToken,
     ApiMetadataObserver? onMetadata,
@@ -116,9 +122,13 @@ final class ApiClient {
         throw ArgumentError('分片散列只允许匹配的固定暂存二进制上传。');
       }
     }
-    final request = http.Request(method, server.resolve('/api/v1$path'))
-      ..followRedirects = false
-      ..headers['Accept'] = 'application/json';
+    final url = server.resolve('/api/v1$path');
+    final request =
+        (abortTrigger == null
+              ? http.Request(method, url)
+              : http.AbortableRequest(method, url, abortTrigger: abortTrigger))
+          ..followRedirects = false
+          ..headers['Accept'] = 'application/json';
     if (accessToken != null) {
       request.headers['Authorization'] = 'Bearer $accessToken';
     }
@@ -139,7 +149,9 @@ final class ApiClient {
     int? status;
     String? requestId;
     try {
-      final response = await client.send(request).timeout(timeout);
+      final response = await client
+          .send(request)
+          .timeout(responseTimeout ?? timeout);
       status = response.statusCode;
       requestId = response.headers.entries
           .where((entry) => entry.key.toLowerCase() == 'x-request-id')

@@ -129,8 +129,22 @@ def test_repeatable_create_retries_actual_blocked_snapshot_client_update(postgre
             )
             == 1
         )
-        assert session.scalar(select(func.count()).select_from(LedgerEntry)) == 0
-        assert session.scalar(select(func.count()).select_from(SyncReceipt)) == 0
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(LedgerEntry)
+                .where(LedgerEntry.book_id == owner.book_id)
+            )
+            == 0
+        )
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(SyncReceipt)
+                .where(SyncReceipt.user_id == owner.principal.user_id)
+            )
+            == 0
+        )
     with Session(postgres_engine) as session:
         assert create_group_pull(session, owner.principal, body) == values[0]
 

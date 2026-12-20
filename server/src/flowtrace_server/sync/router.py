@@ -14,6 +14,7 @@ from flowtrace_server.diagnostics import request_id_context
 
 from .canonical import InvalidSyncBody, decode_body
 from .input import parse_push_body
+from .notify import notify_route
 from .reader import create_snapshot, list_scopes, pull, read_entity, snapshot_page, snapshot_status
 from .receipt_lookup import lookup_receipt
 from .responses import (
@@ -35,6 +36,7 @@ from .schemas import (
 from .writer import push_operations
 
 router = APIRouter(prefix="/api/v1/sync", tags=["sync"])
+router.add_api_route("/notify", notify_route, methods=["GET"])
 
 
 async def _strict_body(request: Request, model):

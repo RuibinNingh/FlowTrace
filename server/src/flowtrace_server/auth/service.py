@@ -182,9 +182,18 @@ def assert_active_principal(
     user = session.scalar(user_query)
     record = session.scalar(token_query)
     stamp = now()
+    validate_session(principal, user is not None and user.enabled, record, stamp)
+    if principal.purpose == "admin" and lock:
+        record.idle_expires_at = min(record.expires_at, stamp + timedelta(minutes=30))
+    return record
+
+
+def validate_session(
+    principal: Principal, enabled: bool, record: UserSession | None, stamp: datetime
+) -> None:
+    """Common current-state checks for single reads, locked writes and batched wakeups."""
     if (
-        user is None
-        or not user.enabled
+        not enabled
         or record is None
         or record.user_id != principal.user_id
         or record.client_id != principal.client_id
@@ -195,9 +204,6 @@ def assert_active_principal(
         or record.idle_expires_at <= stamp
     ):
         raise ApiError("session_invalid", 401)
-    if principal.purpose == "admin" and lock:
-        record.idle_expires_at = min(record.expires_at, stamp + timedelta(minutes=30))
-    return record
 
 
 def refresh_session(
