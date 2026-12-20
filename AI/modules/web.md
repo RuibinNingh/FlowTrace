@@ -8,7 +8,7 @@
 
 ## 当前行为
 
-2026-12-20 本地 0.1.3+4 的普通 Web 包已封装，45 个资源逐项核对，未更新线上站点。
+2026-12-20 0.1.3+4 的普通 Web 冻结包上线至正式 18473 入口。正式 HTTPS 核对同一 release ID、worker 和 45 项资源，见[生产记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-10-27普通main的Web0.1.2+3已生产更新，来源abb4688，release为`87a2eaf11e270bba7d9b731161c3500e1ccc3bba41bda6c991abc83bd5508725`，40运行资源加manifest/worker共42文件。先校验一致备份，再切新不可变目录；所有运行资源真实HTTPS取回hash正确，后端/身份/配置及Nginx保持。用户先保存编辑并使用应用内更新提示，不清空站点资料。合成导入及生产匿名页面实看与普通登录/真实账本导入分别留边界，见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。
 

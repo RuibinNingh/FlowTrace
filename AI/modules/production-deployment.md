@@ -3,10 +3,12 @@
 > - 职责：FlowTrace Alpha 的 Linux 原生安装、独立运行、HTTPS 入口、备份与恢复边界。
 > - 入口：`deployment/linux/README.md`、该目录的 systemd/Nginx 配置；目标机 `/root/workspace/apps/flowtrace/README.md`。
 > - 不变量：业务进程使用专用非 root 身份；数据库/附件不在静态目录；密钥不入库；恢复只进入全新隔离目标；不改动其他服务。
-> - 必跑测试：独立锁定安装、真实迁移/check、TLS/身份/精确账务与重放、含附件备份/隔离恢复、仅本服务重启保持；浏览器与外网证据分别报告。
-> - 相关：[服务端](server.md)、[后台](admin.md)、[数据工具](data-tools.md)、[Web](web.md)、[最新部署记录](../logs/2026-10-24_client-production-deployment.md)、[钱迹修复记录](../logs/2026-10-24_qianji-export-import-fix.md)、[首次部署记录](../logs/2026-10-24_production-deployment.md)、[当前缺口](workspace.md#当前缺口)。
+> - 必跑测试：正式客户端发布执行 HTTPS 版本、Web 资源和原生下载一致性核对；后端升级演练迁移并检查身份及服务就绪；浏览器与外网证据分别报告。
+> - 相关：[服务端](server.md)、[后台](admin.md)、[数据工具](data-tools.md)、[Web](web.md)、[正式发布流程](../../deployment/linux/README.md#正式版本发布)、[0.1.3+4 部署记录](../logs/2026-12-20_production-release-sync.md)、[首次部署记录](../logs/2026-10-24_production-deployment.md)、[当前缺口](workspace.md#当前缺口)。
 
 ## 当前部署
+
+2026-12-20 已将已验的 0.1.3+4 Web、Windows、Android 和配套后端发布到正式 18473 入口。来源 `ec02d67`，数据库迁移至 `0018_import_file_name`。正式交付按同一版本登记 Web、原生下载和所需后端，并用生产主机的 `/run/lock/flowtrace-release.lock` 串行切换。下方保留早期发行证据。见[本次部署记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-10-27已按用户明确授权更新三端客户端0.1.2+3，来源abb4688，包含新版UI/图表与钱迹文件自动完整导入；不是复用旧原生包。Web切到`/www/wwwroot/flowtrace/releases/20261027-clients-0.1.2-3`，原生下载为`/downloads/0.1.2-3/`。231项输入前后不变，40项Web资源与两包HTTPS完整hash通过，后端1447709/API-worker PID/环境/实例身份及Nginx配置保持。切换前备份`05c4edbc-ba14-4df6-a0c0-07d4416b1150`已校验5文件/228295B，控制备份为`/root/workspace/backups/flowtrace-clients-20261027T145552Z`；旧Web/下载保留，本包没有回退、DDL或真实账本导入。APK原.dev证书/code3、Windows未签名和设备/旧库边界见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。
 
@@ -21,9 +23,9 @@
 | 系统与数据库 | Debian 13.5、原生 PostgreSQL 17.11；`flowtrace_prod`，专用非超级角色 `flowtrace_app`，仅本机连接 |
 | Python | 3.13.5，发行目录独立 venv，35项锁定依赖按 hash 安装；36个包依赖检查通过 |
 | 服务 | `flowtrace-api.service` / `flowtrace-worker.service`，用户 `flowtrace`，均已启用；API 仅 `127.0.0.1:18210` |
-| 程序 | `/opt/flowtrace/releases/20261024-qianji-1447709`，`/opt/flowtrace/current` 指向本次发行 |
-| 静态 Web | `/www/wwwroot/flowtrace/releases/20261027-clients-0.1.2-3`，`/www/wwwroot/flowtrace/current` 指向本次发行 |
-| 原生下载 | `/www/wwwroot/flowtrace/downloads/0.1.2-3/`，仅公开Windows/APK、hash/manifest/说明；`/downloads/`无目录列表 |
+| 程序 | `/opt/flowtrace/releases/<发行标识>`，实际运行指针为 `/opt/flowtrace/current` |
+| 静态 Web | `/www/wwwroot/flowtrace/releases/<发行标识>`，服务指针为 `/www/wwwroot/flowtrace/current` |
+| 原生下载 | `/www/wwwroot/flowtrace/downloads/<版本-构建号>/`，公开 Windows/APK 和 SHA-256 清单，`/downloads/` 关闭目录列表 |
 | 资料 | `/var/lib/flowtrace`，`flowtrace` 所有、0700；独立于 Web、宝塔递归权限目录和旧测试资料 |
 | 私有配置 | `/etc/flowtrace/server.env`、`/root/workspace/apps/flowtrace/bootstrap-credentials.json`，均 root 所有、0600 |
 | 私有诊断 | OS与数据库运行开关均开启；`/var/lib/flowtrace/diagnostics` 0700、JSONL 0600，后台受权脱敏导出 |

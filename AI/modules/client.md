@@ -11,7 +11,7 @@
 
 ## 当前行为
 
-2026-12-20 本地交付 0.1.3+4。Android Alpha 升级在构建进程指定 FLOWTRACE_ALPHA_UPGRADE=true，沿用 .dev 和原调试证书，未设置时维持工程普通包名。详见[记录](../logs/2026-12-20_ux-delivery.md)。
+2026-12-20 正式入口发布已验 0.1.3+4 Web 和原生下载。Android Alpha 升级在构建进程指定 FLOWTRACE_ALPHA_UPGRADE=true，沿用 .dev 和原调试证书，未设置时维持工程普通包名。详见[构建记录](../logs/2026-12-20_ux-delivery.md)和[生产记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-12-20 首次启动默认使用官方服务器 `https://home.ruibin-ningh.top:18473`。账号页登录前可以切换到自建服务器，设置页复用同一个选择器。实际切换会清空账号、密码和邀请码，已选地址及各自的草稿在重启后保留。随手备注空态只保留底部一个写入入口。
 

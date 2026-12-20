@@ -9,7 +9,7 @@
 
 ## 当前行为
 
-2026-12-20 本地交付位于 `outputs/releases/FlowTrace-0.1.3+4/`。按用户要求加快交付，最终包未重跑完整双端旅程、Windows 实机和 Android 真机升级。隔离环境遇到过高负载时的同步延迟和一次 503，详见[证据与边界](../logs/2026-12-20_ux-delivery.md)。线上和公开仓库未更新。
+2026-12-20 冻结包位于 `outputs/releases/FlowTrace-0.1.3+4/`，随后发布至正式 18473 入口。最终包未重跑完整双端旅程、Windows 实机和 Android 真机升级。隔离环境遇到过高负载时的同步延迟和一次 503。见[本地验收记录](../logs/2026-12-20_ux-delivery.md)和[生产记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-10-25按用户“帮我建GitHub仓库 / 公开 / 然后上传构建”创建[公开仓库](https://github.com/RuibinNingh/FlowTrace)，本地`main`已接入`origin/main`，原提交历史和“流线 F”图标源码一并保存。首个[Alpha Release](https://github.com/RuibinNingh/FlowTrace/releases/tag/v0.1.1-alpha.2)复用10月24日已验Windows/APK/Web及服务端wheel，附依赖锁、公开manifest和SHA-256清单；各构建来源不同，未包含10月25日新图标。本地资料、真实凭据、数据库/备份、调研原件和生成目录继续忽略，不随源码推送。核验与签名/设备边界见[本次记录](../logs/2026-10-25_github-publication.md)；下文“无推送”保留各旧包当时事实。本次没有新构建或生产更新。
 

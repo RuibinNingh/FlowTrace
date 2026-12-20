@@ -8,7 +8,7 @@
 
 ## 当前行为
 
-2026-12-20 本地 0.1.3+4 x64 普通入口、production 配置、未签名，已打包，未覆盖旧安装。
+2026-12-20 生产发布 0.1.3+4 x64 普通入口、production 配置、未签名，正式下载与本地冻结 ZIP 的 SHA-256 一致。旧安装可按需手动升级，见[生产记录](../logs/2026-12-20_production-release-sync.md)。
 
 2026-10-27普通main/production的Windows x64包已更新0.1.2+3并发布正式HTTPS下载，来源abb4688。新ZIP全新目录解压和文件hash通过，独立数据根真实启动/schema5/默认正式地址/0待传写入已验，签名仍为NotSigned；没有覆盖用户旧安装或读取真实资料，完整原生UI/旧库升级未验。包含新版UI/图表和钱迹自动完整导入，版本与摘要见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。
 

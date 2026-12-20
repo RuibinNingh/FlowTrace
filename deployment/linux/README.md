@@ -1,20 +1,27 @@
 # FlowTrace Linux 生产运行手册
 
-2026-10-27生产Alpha客户端已更新`0.1.2+3`：`root@192.168.0.145`，入口 **https://home.ruibin-ningh.top:18473/**，后台 **https://home.ruibin-ningh.top:18473/admin/login**。包含新版UI、图表与钱迹自动完整导入；后端1447709、数据库和服务配置保持。源码abb4688、构建/备份/完整HTTP核验见[本包记录](../../AI/logs/2026-10-27_qianji-auto-import-production.md)和[生产模块](../../AI/modules/production-deployment.md)，历史包记录继续保留。本目录维护实际Linux配置，无容器依赖。
+正式入口为 **https://home.ruibin-ningh.top:18473/**，后台路径为 `/admin/login`，部署目标为 `root@192.168.0.145`。2026-12-20 已发布 Web、Windows、Android 0.1.3+4 和配套后端 `ec02d67`，数据库升级至 `0018_import_file_name`。后续版本以生产项目 `/root/workspace/apps/flowtrace/delivery-manifest.json` 与实际访问结果为准。见[本包记录](../../AI/logs/2026-12-20_production-release-sync.md)和[生产模块](../../AI/modules/production-deployment.md)。
 
 ## 开始试用
 
 正式账号为 `flowtrace_owner`。初始密码在目标机 `/root/workspace/apps/flowtrace/bootstrap-credentials.json`（root:0600）；本地交接副本在忽略目录 `work/flowtrace-production/bootstrap-credentials.json`，ACL仅授予当前Windows用户。不要把该文件复制进网站、版本库或wiki。
 
-当前Web/Windows/APK `0.1.2+3`新安装默认指向生产HTTPS，已有手动保存的地址不覆盖。旧页面先保存工作、按应用内“更新”提示切换；必要时关闭其他流迹标签再重开，不清空站点资料。仍指向旧地址时执行：
+新安装默认指向生产 HTTPS，已有手动保存的地址会保留。旧页面先保存工作、按应用内“更新”提示切换。必要时关闭其他流迹标签再重开，保留站点资料。仍指向旧地址时可按以下步骤连接。
 
 1. 打开 Web，进入设置的服务器地址，保存 `https://home.ruibin-ningh.top:18473`。
 2. 在账号页登录 `flowtrace_owner`，使用上述私有文件里的密码。
 3. 进入同步页进行同步，再开始自己的记账。不要把临时试用账号 `flowtrace_test` 当作生产账号。
 
-Windows将新ZIP解压到独立目录，正常关闭旧版本后运行`FlowTrace/flowtrace.exe`，默认已是生产地址；应用未签名。APK已重建为`0.1.2+3` ARM64 Android Debug，沿用`.dev`包名及原Debug证书，versionCode3可覆盖同签名的原code1/2；不需要卸载清数据。没有执行设备安装/测试。新原生包在本地`outputs/releases/production/20261027-clients-0.1.2+3/`；已有Web站点数据属于各自origin，改地址不把临时库直接迁入生产。
+Windows 0.1.3+4 ZIP 解压到独立目录，正常关闭旧版本后运行 `FlowTrace/flowtrace.exe`，应用未签名。Android 0.1.3+4 APK 支持 ARM64、ARMv7、x86_64，沿用 `.dev` 包名和 Alpha 调试证书，versionCode 4 可覆盖同签名的旧版本。需保留本机资料时使用覆盖安装。三端冻结产物在本地 `outputs/releases/FlowTrace-0.1.3+4/`。
 
-生产下载：[Windows x64 ZIP](https://home.ruibin-ningh.top:18473/downloads/0.1.2-3/FlowTrace-0.1.2-3-windows-x64.zip)、[Android ARM64 Debug APK](https://home.ruibin-ningh.top:18473/downloads/0.1.2-3/FlowTrace-0.1.2-3-android-arm64-debug.apk)、[SHA256清单](https://home.ruibin-ningh.top:18473/downloads/0.1.2-3/SHA256SUMS.txt)。两包本次均从普通main重建，完整HTTPS取回hash匹配；版本URL不覆盖旧包，下载区不存凭据/账目/备份，不开放目录列表。
+[Windows x64 ZIP](https://home.ruibin-ningh.top:18473/downloads/0.1.3-4/FlowTrace-0.1.3-4-windows-x64.zip)、[Android APK](https://home.ruibin-ningh.top:18473/downloads/0.1.3-4/FlowTrace-0.1.3-4-android-debug.apk)、[SHA-256 清单](https://home.ruibin-ningh.top:18473/downloads/0.1.3-4/SHA256SUMS.txt)。两包复用已验产物并通过完整 HTTPS 取回校验。历史版本继续保留在各自版本路径。
+
+## 正式版本发布
+
+1. 正式客户端交付包含 18473 的 Web、同版 Windows/Android 下载和所需的兼容后端。用明确的提交和冻结产物发布，记录版本、后端需求、全部摘要和隔离验收结果。多 Agent 同时工作时，先约定切换顺序和各自负责的产物。
+2. 先上传到独立目录并校验。Web 使用 `/www/wwwroot/flowtrace/releases/<发行标识>/`，原生包放入新的 `downloads/<版本-构建号>/`，同目录提供 `SHA256SUMS.txt`。核对 Web 运行资源和 Nginx 运行身份的读取权限。涉及后端时，安装到全新的发行环境，以服务用户和 systemd 工作目录预检。涉及迁移时，先做一致备份并演练旧版本到新版本的升级。
+3. 在生产机用 `flock` 持有 `/run/lock/flowtrace-release.lock`。持锁后重新读取 Web/后端 `current` 及交付清单，核对仍指向预期基线。后端迁移和重启就绪后再原子切换 Web 指针、公开版本下载。纯客户端发布保留清单中实际运行的后端和数据库字段。
+4. 在正式域名运行 `python deployment/linux/verify_client_release.py <Web.zip> <Windows.zip> <Android.apk>`。公开文件名与本地包不同时指定 `--windows-name` 和 `--android-name`。按版本追加每项 `--require-capability`。脚本校验正式根页面、Web 版本及全部运行资源、两个下载的完整内容和清单、API 就绪及所需能力。浏览器用独立配置检查主路径。验收后更新生产交付清单，在 `updates/<发行标识>/` 保存本次回执，并向接续的 Agent 报告实际版本。
 
 ## 导入钱迹实际导出
 
@@ -32,10 +39,10 @@ Windows将新ZIP解压到独立目录，正常关闭旧版本后运行`FlowTrace
 | 内容 | 目标机路径 |
 |---|---|
 | 运维文档与安全回执 | `/root/workspace/apps/flowtrace/` |
-| 后端版本与current软链 | `/opt/flowtrace/releases/20261024-qianji-1447709`、`/opt/flowtrace/current` |
+| 后端版本与current软链 | `/opt/flowtrace/releases/<发行标识>`、`/opt/flowtrace/current` |
 | 运维脚本 | `/opt/flowtrace/operations/`，root所有；目录0755、脚本0644，无内嵌密钥 |
-| 公共静态Web | `/www/wwwroot/flowtrace/releases/20261027-clients-0.1.2-3`、`/www/wwwroot/flowtrace/current` |
-| 原生版本下载 | `/www/wwwroot/flowtrace/downloads/0.1.2-3/`，专用Nginx`/downloads/` alias；仅公开产物/清单/说明 |
+| 公共静态Web | `/www/wwwroot/flowtrace/releases/<发行标识>`、`/www/wwwroot/flowtrace/current` |
+| 原生版本下载 | `/www/wwwroot/flowtrace/downloads/<版本-构建号>/`，专用 Nginx `/downloads/` alias |
 | 数据与附件 | `/var/lib/flowtrace`，专用用户 `flowtrace` 所有、0700 |
 | 数据库 | 原生PG17 `flowtrace_prod`，本机5432；角色`flowtrace_app`无superuser/createdb/createrole |
 | systemd | `/etc/systemd/system/flowtrace-api.service`、`flowtrace-worker.service`、`flowtrace-backup.*`、`flowtrace-certificate.*` |
@@ -96,6 +103,8 @@ openssl x509 -in /www/server/panel/vhost/letsencrypt/home.ruibin-ningh.top/fullc
 不要改其他域名证书、重置DNS凭据或批量续期。未来自动临期调度尚未等待实测；本次真实签发及新服务“无需续期”分支分开验证。
 
 ## 升级与退出本次部署
+
+2026-12-20 数据库由 `0016_backup_quarantine` 升到 `0018_import_file_name`，应用检查要求数据库版本匹配。若 Web 遇到问题，按控制备份单独回退 Web 指针并核验 HTTPS。后端无法直接换回旧版本，应评估兼容版本或在隔离目标演练恢复。控制备份位于 `/root/workspace/backups/flowtrace-20261220-0.1.3-4-ec02d67/`。保留线上新产生的账目。
 
 2026-10-27客户端切换前一致备份`05c4edbc-ba14-4df6-a0c0-07d4416b1150`已校验5文件/228295B；私有控制备份为`/root/workspace/backups/flowtrace-clients-20261027T145552Z`，保存原Web指针、Nginx与旧交付manifest。新Web为`20261027-clients-0.1.2-3`，旧Web`20261024-client-production-5f3e813`和旧下载版本仍保留；本包未改Nginx/后端/数据库，也没有执行回退。若仅回退本次Web，先核对控制备份的`before.json`、当前新/旧指针和旧资源完整性，再原子恢复旧Web指针并核验HTTPS；不得用旧数据库覆盖新的账目。已下载的原生程序是各自版本，不随Web指针自动降级。
 
