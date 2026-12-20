@@ -108,6 +108,13 @@ def test_staged_import_creates_and_reverses_a_tree(
     assert reverse.status_code == 200, reverse.text
     run(client, engine, reverse.json()["job_id"])
     assert status(client, owner, stage)["status"] == "undone"
+    other_device = actor(engine, existing_user=owner.principal.user_id)
+    entries = client.get("/api/v1/data-tools/import-history", headers=headers(other_device)).json()[
+        "batches"
+    ]
+    assert len(entries) == 1 and entries[0]["created_count"] == 1
+    assert entries[0]["kept_categories"] == (0 if later == "unused" else 2)
+    assert not entries[0]["can_undo"]
     with Session(engine) as session:
         result = session.get(ImportBatch, UUID(stage["batch_id"])).result
         assert result["kept_categories"] == (0 if later == "unused" else 2)

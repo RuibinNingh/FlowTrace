@@ -68,6 +68,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
       epoch: captured.epoch,
       generation: captured.generation,
       supportsGroupPull: captured.supportsGroupPull,
+      supportsImportHistory: captured.supportsImportHistory,
       request: captured.request,
       download: captured.download,
       isCurrent: () =>
@@ -94,6 +95,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
         epoch: data.epoch,
         generation: data.generation,
         supportsGroupPull: data.supportsGroupPull,
+        supportsImportHistory: data.supportsImportHistory,
         request: data.request,
         download: data.download,
         isCurrent: () =>
@@ -105,6 +107,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
       ),
       sessionId: captured.sessionId,
       supportsStages: captured.supportsStages,
+      capabilities: captured.capabilities,
       upload: captured.upload,
     );
   }

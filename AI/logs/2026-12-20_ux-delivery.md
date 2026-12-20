@@ -42,6 +42,11 @@ I1/I2 按契约先行实施，新增 0017_import_stats，隔离库迁移与 test
 - `pg.py unit pytest -q tests/data_tools/test_stage_categories.py tests/data_tools/test_import_stats.py tests/data_tools/test_qianji_export.py tests/data_tools/test_qianji_export_integration.py` 共 35 项通过。覆盖原子预览、重放、权限、冲突、修改与后续引用、105 行退款和旧摘要兼容。服务端 Ruff 检查通过，已导出 OpenAPI。
 - 首轮客户端 134 通过，两处旧撤销标题断言失效。更新断言、补发布时父子分类场景并修复三处 lint，`flutter analyze --no-pub lib/data/data_tools lib/features/data_tools test/data_tools` 无问题，`flutter test --no-pub test/data_tools test/ui` 145 通过。
 
+### I6 跨设备导入记录
+
+- 新增单文件名迁移 0018、按当前权限和版本筛选的合并历史及 Flutter 读取、去重和保留分类数展示。修复 AppDataToolsPage 重新包装 StageImportLease 遗漏 capabilities。旧批次核对接口保持。合成备份恢复夹具改为读取测试数据库实际版本。
+- `pg.py unit pytest -q tests/data_tools/test_combined_history.py tests/data_tools/test_stage_categories.py tests/jobs/test_restore_worker.py` 19 通过，含同用户另一会话、来源路径拒绝、失权、错误版本、分页及留存证明。已重导出 OpenAPI。`flutter analyze --no-pub lib/data/data_tools lib/features/data_tools test/data_tools` 清洁，`flutter test --no-pub test/data_tools test/ui` 147 通过。
+
 ## 未执行验证
 
 本任务不含线上配置变更、生产部署、真实账本操作或推送。分阶段验证随进度补记。

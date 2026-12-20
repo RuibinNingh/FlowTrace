@@ -449,14 +449,43 @@ final class DataImportApplied {
 }
 
 final class DataImportHistoryItem {
-  DataImportHistoryItem.fromJson(Map<String, Object?> value)
-    : batchId = dataToolsUuid(value['batch_id']),
-      status = _text(value['status'], max: 16),
-      sourceNamespace = _text(value['source_namespace'], max: 80),
-      createdAt = DateTime.parse(_text(value['created_at'], max: 40)),
-      createdCount = _count(value['created_count']),
-      duplicateCount = _count(value['duplicate_count']) {
+  DataImportHistoryItem.fromJson(
+    Map<String, Object?> value, {
+    bool combined = false,
+  }) : batchId = dataToolsUuid(value['batch_id']),
+       status = _text(value['status'], max: 16),
+       sourceNamespace = _text(value['source_namespace'], max: 80),
+       createdAt = DateTime.parse(_text(value['created_at'], max: 40)),
+       createdCount = _count(value['created_count']),
+       stageId = value['stage_id'] == null
+           ? null
+           : dataToolsUuid(value['stage_id']),
+       fileName = value['file_name'] == null
+           ? null
+           : _text(value['file_name'], max: 255),
+       format = value['format'] == null
+           ? null
+           : ImportFileKind.parse(_text(value['format'], max: 24)),
+       canUndo = combined
+           ? _bool(value['can_undo'])
+           : value['status'] == 'applied',
+       keptCategories = combined
+           ? _count(value['kept_categories'], max: 200000)
+           : 0,
+       rowCount = _count(
+         combined ? value['row_count'] : value['created_count'],
+         max: 200000,
+       ),
+       duplicateCount = _count(value['duplicate_count']) {
     dataToolsKeys(value, {
+      if (combined) ...{
+        'stage_id',
+        'file_name',
+        'format',
+        'row_count',
+        'can_undo',
+        'kept_categories',
+      },
       'batch_id',
       'status',
       'source_namespace',
@@ -464,28 +493,55 @@ final class DataImportHistoryItem {
       'created_count',
       'duplicate_count',
     });
-    if (!{'applied', 'undone'}.contains(status)) {
+    if (!{
+          'applied',
+          'undone',
+          if (stageId != null) ...{
+            'uploading',
+            'uploaded',
+            'parsing',
+            'parsed',
+            'previewing',
+            'ready',
+            'applying',
+            'undoing',
+            'failed',
+            'expired',
+            'cancelled',
+          },
+        }.contains(status) ||
+        (canUndo && status != 'applied') ||
+        (combined && (stageId == null) != (format == null)) ||
+        (keptCategories > 0 && status != 'undone')) {
       throw const FormatException('导入历史状态无效。');
     }
   }
   final String batchId, status, sourceNamespace;
+  final String? stageId, fileName;
+  final ImportFileKind? format;
+  final int keptCategories, rowCount;
+  final bool canUndo;
   final DateTime createdAt;
   final int createdCount, duplicateCount;
 }
 
 final class DataImportHistoryPage {
-  DataImportHistoryPage.fromJson(Map<String, Object?> value)
-    : items = List.unmodifiable(
-        _list(
-          value['batches'],
-          max: 100,
-        ).map((row) => DataImportHistoryItem.fromJson(dataToolsObject(row))),
-      ),
-      limit = _count(value['limit'], min: 1, max: 100),
-      hasMore = _bool(value['has_more']),
-      nextCursor = value['next_cursor'] == null
-          ? null
-          : _text(value['next_cursor'], max: 256) {
+  DataImportHistoryPage.fromJson(
+    Map<String, Object?> value, {
+    bool combined = false,
+  }) : items = List.unmodifiable(
+         _list(value['batches'], max: 100).map(
+           (row) => DataImportHistoryItem.fromJson(
+             dataToolsObject(row),
+             combined: combined,
+           ),
+         ),
+       ),
+       limit = _count(value['limit'], min: 1, max: 100),
+       hasMore = _bool(value['has_more']),
+       nextCursor = value['next_cursor'] == null
+           ? null
+           : _text(value['next_cursor'], max: 256) {
     dataToolsKeys(value, {'batches', 'limit', 'has_more', 'next_cursor'});
     if (items.length > limit ||
         hasMore != (nextCursor != null) ||

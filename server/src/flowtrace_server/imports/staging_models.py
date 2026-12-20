@@ -122,6 +122,7 @@ class ImportStage(Base):
     origin_session_id: Mapped[UUID] = mapped_column(ForeignKey("sessions.id"))
     origin_purpose: Mapped[str] = mapped_column(String(16))
     format: Mapped[str] = mapped_column(String(24))
+    file_name: Mapped[str | None] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(16))
     stage_version: Mapped[int] = mapped_column(BigInteger)
     expected_bytes: Mapped[int] = mapped_column(BigInteger)

@@ -938,13 +938,22 @@ class DataToolsPageState extends State<DataToolsPage> {
   List<ImportRecordEntry> get _historyEntries => [
     for (final item in _history)
       ImportRecordEntry(
-        id: item.batchId,
+        id: item.stageId ?? item.batchId,
         batchId: item.batchId,
-        title: item.sourceNamespace,
+        title:
+            item.fileName ??
+            item.format?.label.split('（').first ??
+            item.sourceNamespace,
         time: item.createdAt,
-        count: item.createdCount,
-        status: item.status == 'undone' ? '已撤销' : '已导入',
-        onUndo: item.status == 'undone' ? null : () => _undo(item),
+        keptCategories: item.keptCategories,
+        remoteStatus: item.status,
+        count: {'applied', 'undone'}.contains(item.status)
+            ? item.createdCount
+            : (item.rowCount > 0 ? item.rowCount : null),
+        status: importStatusLabel(item.status),
+        // A remote stage needs the original file/session workflow. It must
+        // never be sent through the legacy, small-batch undo command.
+        onUndo: item.stageId == null && item.canUndo ? () => _undo(item) : null,
       ),
   ];
 
@@ -964,9 +973,25 @@ class DataToolsPageState extends State<DataToolsPage> {
             await widget.refreshStageProjection!(lease);
             lease.check();
             final updated = await widget.loadCatalog(lease.data);
+            DataImportHistoryPage? latest;
+            if (lease.supports('import-history-v1')) {
+              try {
+                latest = await widget.repository.history(lease.data);
+              } on ApiFailure {
+                // A missing history page cannot invalidate a successful pull.
+                lease.check();
+              }
+            }
             lease.check();
             if (mounted) {
-              setState(() => _catalog = updated);
+              setState(() {
+                _catalog = updated;
+                if (latest != null) {
+                  _history = latest.items;
+                  _historyCursor = latest.nextCursor;
+                  _hasMore = latest.hasMore;
+                }
+              });
               await WidgetsBinding.instance.endOfFrame;
               lease.check();
             }

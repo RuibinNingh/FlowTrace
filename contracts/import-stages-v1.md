@@ -77,3 +77,10 @@ parse只写暂存，preview为rollback-only领域检查；正式apply/undo全批
 - 只允许目标账本有写权限的调用者操作，校验来源、类型、层级、父类、ID 和同父同类型同名冲突。409 import_category_conflict 仅在有权访问的账本通过 error.details.category_id 返回同名现有分类 ID。客户端刷新目录并重新核对，不能直接覆盖冻结命令。
 - 预览在可回滚的保存点内按父子顺序校验，账本零持久写入。实际发布在同一事务先建分类再写入账单，沿用分组发布、预览版本、权限、幂等和单次提交上限。分类计划进入发布请求摘要，不占用原始文件行、来源去重或账单笔数。每个拟建子类须被真实账单引用，自动父类须有真实子类。
 - 事务内记录分类 ID、作用域、修订及内容摘要。撤销先按原规则校验全部账单并逆序删除，再逆序处理新分类，修改过或仍被其他记录、预算、子分类使用的分类保留，其他错误整批回滚。保留数量通过统一历史返回。释放原件不影响上述证明及撤销。旧 50 行导入不接受该字段。
+
+## 2026-12-20 跨设备记录（import-history-v1）
+
+- 新建暂存可选填 file_name（1 到 255 个字符的单个文件名，不含路径分隔符、控制字符或盘符）。同一 stage_id 重试须与首次完全一致。历史记录无文件名则用格式显示。旧客户端未提供时不更改其请求结构。
+- GET /api/v1/data-tools/import-history 支持 sync_epoch、cursor、limit（1–100）和可选 batch_id。按创建时间和 batch_id 倒序，服务器按当前账号、当前数据版本和仍可见的账本筛选，再合并暂存与没有暂存的旧导入。游标仅用于定位，不能授予访问权限。旧 /imports/history 保持。
+- 返回 batches、limit、has_more、next_cursor。每条含 batch_id、stage_id（旧批次为 null）、file_name、format、source_namespace、created_at、status、row_count、created_count、duplicate_count、kept_categories、can_undo。仅返回本人操作的元数据，不包含金额、资源、来源摘要、映射或原件。kept_categories 仅统计撤销后保留的本批新建分类。
+- can_undo 只代表状态、权限和会话允许申请，实际操作仍需原有确认、重验及并发保护。其他设备的暂存仅展示，不凭历史记录直接发布或撤销。禁止缓存响应。

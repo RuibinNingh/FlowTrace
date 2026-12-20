@@ -18,6 +18,7 @@ from flowtrace_server.sync.schemas import Identifier
 
 from . import http_schemas as model
 from .attachment_sources import read_attachment_sources
+from .history import HistoryPage, history_page
 from .parsers import (
     MAX_FILE_BYTES,
     ImportFormatError,
@@ -176,6 +177,31 @@ async def apply_route(
     validated = await strict_model(request, ImportRequest)
     private(response)
     return await run_in_threadpool(apply_import, session, principal, validated)
+
+
+@router.get("/import-history", response_model=HistoryPage, operation_id="combined_import_history")
+def combined_history(
+    request: Request,
+    response: Response,
+    cursor: str | None = Query(default=None, max_length=256),
+    limit: int = Query(default=100, ge=1, le=100),
+    batch_id: UUID | None = Query(default=None),
+    sync_epoch: Identifier | None = Query(default=None),
+    session: Session = Depends(get_session),
+):
+    principal = authenticated_request(session, request)
+    private(response)
+    params = [key for key, _ in request.query_params.multi_items()]
+    if len(params) != len(set(params)) or set(params) - {
+        "cursor",
+        "limit",
+        "batch_id",
+        "sync_epoch",
+    }:
+        raise ApiError("import_history_query_invalid", 422)
+    return history_page(
+        session, principal, epoch=sync_epoch, before=cursor, limit=limit, batch_id=batch_id
+    )
 
 
 @router.get(

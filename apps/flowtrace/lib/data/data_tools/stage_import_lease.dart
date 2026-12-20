@@ -41,6 +41,7 @@ final class StageImportLease {
         epoch: data.epoch,
         generation: data.generation,
         supportsGroupPull: data.supportsGroupPull,
+        supportsImportHistory: data.supportsImportHistory,
         request: data.request,
         download: data.download,
         isCurrent: () =>

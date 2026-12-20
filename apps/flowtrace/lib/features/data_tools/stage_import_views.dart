@@ -29,6 +29,8 @@ final class ImportRecordEntry {
     required this.time,
     required this.status,
     this.count,
+    this.keptCategories = 0,
+    this.remoteStatus,
     this.batchId,
     this.onTap,
     this.onUndo,
@@ -36,6 +38,8 @@ final class ImportRecordEntry {
   final String id, title, status;
   final DateTime time;
   final int? count;
+  final int keptCategories;
+  final String? remoteStatus;
   final String? batchId;
   final VoidCallback? onTap, onUndo;
 }
@@ -93,18 +97,20 @@ String stageMoney(Money money) =>
     '${MoneyFormat.symbol(money.currency)}${stageAmount(money)}';
 
 String stageRecordStatus(StageImportRecord record) =>
-    switch (record.remote?.status) {
-      null || 'uploading' || 'uploaded' || 'parsing' => '正在读取',
-      'parsed' => '待核对分类',
-      'previewing' || 'ready' => '待确认导入',
-      'applying' => '正在导入',
-      'applied' => '已导入',
-      'undoing' => '正在撤销',
-      'undone' => '已撤销',
-      'failed' => '没有读出来',
-      'cancelled' => '已放弃',
-      _ => '已过期',
-    };
+    importStatusLabel(record.remote?.status);
+
+String importStatusLabel(String? status) => switch (status) {
+  null || 'uploading' || 'uploaded' || 'parsing' => '正在读取',
+  'parsed' => '待核对分类',
+  'previewing' || 'ready' => '待确认导入',
+  'applying' => '正在导入',
+  'applied' => '已导入',
+  'undoing' => '正在撤销',
+  'undone' => '已撤销',
+  'failed' => '没有读出来',
+  'cancelled' => '已放弃',
+  _ => '已过期',
+};
 
 String _billLabel(Object? type) => switch (type) {
   'expense' => '支出',
@@ -363,6 +369,8 @@ class StageRecords extends StatelessWidget {
                 title: entry.title,
                 subtitle: [
                   stageTime(entry.time),
+                  if (entry.keptCategories > 0)
+                    '保留 ${entry.keptCategories} 个分类',
                   if (entry.count != null) '${entry.count} 笔',
                 ].join(' · '),
                 value: entry.status,
@@ -1328,38 +1336,46 @@ final class StageViews {
     ]);
   }
 
-  StageView _undone() => StageView([
-    Padding(
-      padding: ftPagePadding(context, top: FlowSpace.x12),
-      child: Column(
-        children: [
-          const FtLabel('已撤销'),
-          const SizedBox(height: 6),
-          Text(
-            '已移除这批新增账单',
-            textAlign: TextAlign.center,
-            style: FlowText.leadSmall.copyWith(color: t.ink),
-          ),
-          const SizedBox(height: FlowSpace.x2),
-          Text(
-            '重复跳过的账单和其他记录保持不变。',
-            textAlign: TextAlign.center,
-            style: FlowText.body.copyWith(color: t.ink2),
-          ),
-        ],
+  StageView _undone() {
+    final kept =
+        records
+            .where((entry) => entry.batchId == flow.selected?.batchId)
+            .firstOrNull
+            ?.keptCategories ??
+        0;
+    return StageView([
+      Padding(
+        padding: ftPagePadding(context, top: FlowSpace.x12),
+        child: Column(
+          children: [
+            const FtLabel('已撤销'),
+            const SizedBox(height: 6),
+            Text(
+              '已移除这批新增账单',
+              textAlign: TextAlign.center,
+              style: FlowText.leadSmall.copyWith(color: t.ink),
+            ),
+            const SizedBox(height: FlowSpace.x2),
+            Text(
+              kept > 0 ? '已保留 $kept 个后来使用或修改过的分类。' : '重复跳过的账单和其他记录保持不变。',
+              textAlign: TextAlign.center,
+              style: FlowText.body.copyWith(color: t.ink2),
+            ),
+          ],
+        ),
       ),
-    ),
-    _buttons(context, [
-      FtButton(
-        '选择其他文件',
-        key: const Key('import-restart'),
-        onPressed: flow.startOver,
-      ),
-      FtButton.quiet('返回', onPressed: onDone),
-    ]),
-    const SizedBox(height: FlowSpace.x6),
-    _records,
-  ]);
+      _buttons(context, [
+        FtButton(
+          '选择其他文件',
+          key: const Key('import-restart'),
+          onPressed: flow.startOver,
+        ),
+        FtButton.quiet('返回', onPressed: onDone),
+      ]),
+      const SizedBox(height: FlowSpace.x6),
+      _records,
+    ]);
+  }
 
   StageView _reconnect() {
     final blocked = flow.reconnectBlocked;

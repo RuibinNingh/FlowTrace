@@ -26,6 +26,17 @@ final class _StageDigestSink implements Sink<Digest> {
   void close() {}
 }
 
+String? _basename(String fileName) {
+  final name = fileName.split(RegExp(r'[/\\]')).last.trim();
+  if (name.isEmpty ||
+      name == '.' ||
+      name == '..' ||
+      RegExp(r'[:\x00-\x1f\x7f]').hasMatch(name)) {
+    return null;
+  }
+  return name;
+}
+
 /// Input history is immutable. Only the small, CAS-protected state changes.
 final class StageImportRecord {
   StageImportRecord(this.stored) {
@@ -44,16 +55,22 @@ final class StageImportRecord {
     }
     final create = createBody;
     dataToolsFrozenJson(create);
-    dataToolsKeys(create, {
-      'stage_id',
-      'client_id',
-      'sync_epoch',
-      'format',
-      'expected_bytes',
-      'source_sha256',
-      'mapping',
-    });
+    dataToolsKeys(
+      create,
+      {
+        'stage_id',
+        'client_id',
+        'sync_epoch',
+        'format',
+        'expected_bytes',
+        'source_sha256',
+        'mapping',
+      },
+      {'file_name'},
+    );
     if (create['stage_id'] != stageId ||
+        create.containsKey('file_name') &&
+            create['file_name'] != _basename(stored.fileName) ||
         create['client_id'] != stored.clientId ||
         create['sync_epoch'] != stored.epoch ||
         create['format'] != stored.format ||
@@ -247,6 +264,8 @@ final class StageImportStore {
       'client_id': lease.data.clientId,
       'sync_epoch': lease.data.epoch,
       'format': format.wire,
+      if (lease.supports('import-history-v1') && _basename(fileName) != null)
+        'file_name': _basename(fileName),
       'expected_bytes': source.length,
       'source_sha256': digest,
       'mapping': stageMapping(mapping),

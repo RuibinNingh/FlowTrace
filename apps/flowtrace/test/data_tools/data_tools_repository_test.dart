@@ -18,23 +18,26 @@ void main() {
   final sent = <String>[];
   Future<Map<String, Object?>> Function(String path, String? body)? receive;
 
-  DataToolsLease lease({int generation = 1}) => DataToolsLease(
-    space: fixture.space,
-    clientId: qid(90),
-    epoch: qEpoch,
-    generation: generation,
-    isCurrent: () => current,
-    request: (method, path, {body, bodyJson, bodyBytes, contentType}) async {
-      if (bodyJson != null) sent.add(bodyJson);
-      return receive!(
-        path,
-        bodyJson ?? (body == null ? null : jsonEncode(body)),
+  DataToolsLease lease({int generation = 1, bool combined = false}) =>
+      DataToolsLease(
+        supportsImportHistory: combined,
+        space: fixture.space,
+        clientId: qid(90),
+        epoch: qEpoch,
+        generation: generation,
+        isCurrent: () => current,
+        request:
+            (method, path, {body, bodyJson, bodyBytes, contentType}) async {
+              if (bodyJson != null) sent.add(bodyJson);
+              return receive!(
+                path,
+                bodyJson ?? (body == null ? null : jsonEncode(body)),
+              );
+            },
+        download:
+            (path, {method = 'GET', body, maxBytes = 10 * 1024 * 1024}) async =>
+                Uint8List(0),
       );
-    },
-    download:
-        (path, {method = 'GET', body, maxBytes = 10 * 1024 * 1024}) async =>
-            Uint8List(0),
-  );
 
   Map<String, Object?> previewFor(String raw) {
     final body = jsonDecode(raw) as Map;
@@ -114,6 +117,40 @@ void main() {
   });
   tearDown(() async {
     await fixture.db.close();
+  });
+
+  test('换设备后可查看分类保留数量，但不提供旧导入的撤销操作', () async {
+    receive = (path, body) async {
+      final uri = Uri.parse(path);
+      expect(uri.path, '/data-tools/import-history');
+      expect(uri.queryParameters['sync_epoch'], qEpoch);
+      return {
+        'batches': [
+          {
+            'batch_id': qid(43),
+            'stage_id': qid(44),
+            'format': 'qianji_csv',
+            'file_name': '午餐.csv',
+            'status': 'undone',
+            'source_namespace': 'file-import',
+            'created_at': '2026-12-20T00:00:00Z',
+            'created_count': 10,
+            'duplicate_count': 1,
+            'row_count': 11,
+            'kept_categories': 2,
+            'can_undo': false,
+          },
+        ],
+        'has_more': false,
+        'next_cursor': null,
+        'limit': 100,
+      };
+    };
+    final item = (await repository.history(lease(combined: true))).items.single;
+    expect(item.keptCategories, 2);
+    expect(item.fileName, '午餐.csv');
+    expect(item.canUndo, isFalse);
+    expect(item.rowCount, 11);
   });
 
   test(

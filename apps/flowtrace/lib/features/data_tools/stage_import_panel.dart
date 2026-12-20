@@ -327,11 +327,18 @@ class StageImportPanelState extends State<StageImportPanel>
   }
 
   List<ImportRecordEntry> get _records {
+    final extra = {
+      for (final entry in widget.extraRecords)
+        if (entry.batchId != null) entry.batchId!: entry,
+    };
     final stageBatches = <String>{};
     final entries = <ImportRecordEntry>[];
     for (final record in flow.records) {
       if (record.batchId != null) stageBatches.add(record.batchId!);
-      final status = record.remote?.status;
+      final other = extra[record.batchId];
+      final status = other?.remoteStatus == 'undone'
+          ? 'undone'
+          : record.remote?.status;
       final current = record.stageId == flow.selected?.stageId;
       final resumable =
           !current &&
@@ -342,8 +349,11 @@ class StageImportPanelState extends State<StageImportPanel>
           id: record.stageId,
           title: record.stored.fileName,
           time: record.stored.createdAt,
-          status: stageRecordStatus(record),
-          count: (record.remote?.rowCount ?? 0) > 0
+          status: importStatusLabel(status),
+          keptCategories: other?.keptCategories ?? 0,
+          count: other?.count != null && {'applied', 'undone'}.contains(status)
+              ? other?.count
+              : (record.remote?.rowCount ?? 0) > 0
               ? record.remote!.rowCount
               : null,
           batchId: record.batchId,

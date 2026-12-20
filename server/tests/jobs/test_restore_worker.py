@@ -131,6 +131,8 @@ def current_job(bundle, job_id):
 
 def registered_source(bundle):
     """New synthetic package/control fixture; no actual pg_restore is claimed."""
+    from alembic.migration import MigrationContext
+
     case, settings, payload, _, _ = bundle
     identifier = UUID(payload["backup_id"])
     root = settings.data_directory / "backups" / str(identifier)
@@ -151,7 +153,9 @@ def registered_source(bundle):
             "backup_id": str(identifier),
             "created_at": datetime.now(UTC).isoformat(),
             "server_version": "0.1.0",
-            "schema_versions": ["0016_backup_quarantine"],
+            "schema_versions": list(
+                MigrationContext.configure(session.connection()).get_current_heads()
+            ),
             "instance_id": str(source.instance_id),
             "sync_epoch": str(source.sync_epoch),
             "database": records[0],

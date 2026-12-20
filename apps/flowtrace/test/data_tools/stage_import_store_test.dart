@@ -224,14 +224,40 @@ Matcher failureCode(String code) =>
     isA<ApiFailure>().having((e) => e.code, 'code', code);
 
 void main() {
+  test('跨设备导入记录只提交文件名，旧服务不增加字段', () async {
+    final rig = StageRig();
+    await rig.init();
+    addTearDown(rig.close);
+    final legacy = await rig.stage(stageBytes(30));
+    expect(legacy.createBody.containsKey('file_name'), isFalse);
+    final lease = StageImportLease(
+      data: rig.lease.data,
+      supportsStages: true,
+      sessionId: rig.lease.sessionId,
+      upload: rig.lease.upload,
+      capabilities: const {'import-history-v1'},
+    );
+    final record = await rig.store.stage(
+      lease,
+      bytes: stageBytes(45),
+      format: ImportFileKind.qianjiCsv,
+      fileName: r'C:\private\午餐.csv',
+    );
+    expect(record.createBody['file_name'], '午餐.csv');
+    expect(record.stored.createBodyJson, isNot(contains('private')));
+  });
   test('普通CAS更新不能绕过显式reauth改binding', () async {
     final rig = StageRig();
     await rig.init();
     addTearDown(rig.close);
     final record = await rig.stage(stageBytes(30));
-    await expectLater(rig.store.update(rig.lease, record, {...record.state,
-      'binding': {...record.binding, 'session_id': qid(85)}}),
-      throwsA(failureCode('stage_reauthorization_required')));
+    await expectLater(
+      rig.store.update(rig.lease, record, {
+        ...record.state,
+        'binding': {...record.binding, 'session_id': qid(85)},
+      }),
+      throwsA(failureCode('stage_reauthorization_required')),
+    );
     final saved = (await rig.store.read(rig.fixture.space, rig.stageId))!;
     expect(saved.stored.stateJson, record.stored.stateJson);
     await rig.store.verifySource(saved);

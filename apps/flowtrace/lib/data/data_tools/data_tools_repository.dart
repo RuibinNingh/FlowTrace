@@ -42,11 +42,12 @@ final class DataToolsLease {
     required this.download,
     this.generation = 0,
     this.supportsGroupPull = false,
+    this.supportsImportHistory = false,
   });
   final DataSpace space;
   final String clientId, epoch;
   final int generation;
-  final bool supportsGroupPull;
+  final bool supportsGroupPull, supportsImportHistory;
   final bool Function() isCurrent;
   final DataToolsRequest request;
   final DataToolsDownload download;
@@ -69,6 +70,9 @@ final class DataToolsLease {
       epoch: epoch,
       generation: generation,
       supportsGroupPull: identity.serverIdentity!.supportsGroupPull,
+      supportsImportHistory: identity.serverIdentity!.supports(
+        'import-history-v1',
+      ),
       isCurrent: () =>
           identity.online &&
           !identity.busy &&
@@ -569,17 +573,21 @@ final class DataToolsRepository {
     if (limit < 1 || limit > 100 || (cursor != null && cursor.length > 256)) {
       throw ArgumentError('无效分页。');
     }
+    final combined = lease.supportsImportHistory && batchId == null;
     final path = Uri(
-      path: '/data-tools/imports/history',
+      path: combined
+          ? '/data-tools/import-history'
+          : '/data-tools/imports/history',
       queryParameters: {
         'limit': '$limit',
         'cursor': ?cursor,
+        if (combined) 'sync_epoch': lease.epoch,
         if (batchId != null) 'batch_id': dataToolsUuid(batchId),
       },
     ).toString();
     final response = await lease.request('GET', path);
     lease.check();
-    return DataImportHistoryPage.fromJson(response);
+    return DataImportHistoryPage.fromJson(response, combined: combined);
   });
 
   Future<DataImportHistoryItem?> remoteBatchStatus(

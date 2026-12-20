@@ -8,6 +8,8 @@
 
 ## 当前入口
 
+2026-12-20 数据库 0018_import_file_name 增加可选导入文件名，升级后提供 GET /api/v1/data-tools/import-history。恢复测试的合成清单读取实际迁移版本。
+
 2026-12-20 导入发布现可携带来源校验过的父子分类计划，使用标准账本命令、保存点预览与原子分组发布。分类证明随批次保存，撤销不依赖原件。
 
 2026-12-20 新增迁移 0017_import_stats。服务端能力 import-stage-summary-v1、import-requirement-stats-v1 支持只读整批汇总和来源引用统计，详见[数据工具](data-tools.md)。

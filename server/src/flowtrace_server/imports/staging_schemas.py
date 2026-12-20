@@ -95,6 +95,20 @@ class StageMapping(ClosedModel):
 
 
 class StageCreate(ClosedModel):
+    file_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=255,
+        pattern=r"^[^/\\:\x00-\x1f\x7f]+$",
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def valid_basename(self):
+        if self.file_name is not None and self.file_name.strip() in {"", ".", ".."}:
+            raise ValueError("invalid_import_file_name")
+        return self
+
     # New clients persist this UUID before sending create, then recover by GET.
     # None remains accepted for the earlier internal service callers.
     stage_id: Identifier | None = None
