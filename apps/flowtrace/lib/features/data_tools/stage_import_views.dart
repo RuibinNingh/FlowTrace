@@ -479,6 +479,10 @@ Widget _actionStack(Widget primary, Widget secondary) => Column(
 
 // -------------------------------------------------------------------- views
 
+String _newCategorySummary(List<String> names) => names.length > 3
+    ? '新建 ${names.length} 个分类'
+    : '新建分类${names.map((name) => '「$name」').join()}';
+
 /// Builds every step. Stateless: all state lives in [StageImportFlow] (and the
 /// panel keeps the preview filter).
 final class StageViews {
@@ -977,7 +981,7 @@ final class StageViews {
     final created = flow.createdCategoryNames;
     final line = [
       if (complete) stageDateRange(totals.firstDate, totals.lastDate),
-      if (created.isNotEmpty) '新建分类${created.map((name) => '「$name」').join()}',
+      if (created.isNotEmpty) _newCategorySummary(created),
       if (complete && totals.duplicates > 0 && !flow.allDuplicate)
         '${totals.duplicates} 笔重复，会跳过',
       '不会改动已有账单',
@@ -1290,7 +1294,7 @@ final class StageViews {
       if (summary?.expense != null) '支出 ${_money(summary!.expense!)}',
       if (summary?.income != null) '收入 ${_money(summary!.income!)}',
       if (summary != null && summary.created.isNotEmpty)
-        '新建分类${summary.created.map((n) => '「$n」').join()}',
+        _newCategorySummary(summary.created),
     ];
     return StageView([
       Padding(

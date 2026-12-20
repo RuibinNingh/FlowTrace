@@ -205,6 +205,69 @@ Future<void> _checkNewLoginForm(
 
 void main() {
   testWidgets(
+    'switching before login clears credentials and remembers the self-hosted address',
+    (tester) async {
+      final rig = (await tester.runAsync(_signedOutPage))!;
+      try {
+        await _openAccount(tester, rig, signedIn: false);
+        await tester.enterText(
+          find.byKey(const Key('auth-username')),
+          'tester',
+        );
+        await tester.enterText(
+          find.byKey(const Key('auth-password')),
+          'Synthetic-password-123',
+        );
+        await tester.tap(find.byKey(const Key('auth-server')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('官方服务器'));
+        await _until(
+          tester,
+          () => rig.app.space!.server.isOfficial && !rig.protocol.identity.busy,
+          reason: 'Home was not selected',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('官方服务器'), findsOneWidget);
+        for (final field in ['auth-username', 'auth-password']) {
+          expect(
+            tester
+                .widget<TextFormField>(find.byKey(Key(field)))
+                .controller!
+                .text,
+            isEmpty,
+          );
+        }
+        expect(rig.protocol.count('/auth/login'), 0);
+        await tester.tap(find.byKey(const Key('auth-server')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('server-address')), findsNothing);
+        await tester.tap(find.text('自建服务器'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('server-address')))
+              .controller!
+              .text,
+          address,
+        );
+        await tester.tap(find.byKey(const Key('save-server')));
+        await _until(
+          tester,
+          () =>
+              rig.app.space!.server.toString() == address &&
+              !rig.protocol.identity.busy,
+          reason: 'Custom server was not restored',
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('自建服务器 ·'), findsOneWidget);
+        expect(rig.protocol.count('/auth/login'), 0);
+      } finally {
+        await _disposePage(tester, rig);
+      }
+    },
+  );
+
+  testWidgets(
     'saved server address then immediate account route exposes editable form while snackbar is visible',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
@@ -231,6 +294,7 @@ void main() {
           find.byKey(const Key('server-address')),
           'http://127.0.0.1:18091',
         );
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.byKey(const Key('save-server')));
         await tester.tap(find.byKey(const Key('save-server')));
         await _until(
@@ -396,9 +460,7 @@ void main() {
         );
         expect(rig.protocol.identity.busy, isTrue);
         expect(
-          tester
-              .widget<FtButton>(find.byKey(const Key('sign-out')))
-              .onPressed,
+          tester.widget<FtButton>(find.byKey(const Key('sign-out'))).onPressed,
           isNull,
         );
         expect(find.byKey(const Key('auth-username')), findsNothing);
@@ -413,7 +475,10 @@ void main() {
         );
         final busyForm = tester.element(find.byType(Form));
         final busyCardFinder = find
-            .ancestor(of: find.byType(Form), matching: find.byKey(const Key('auth-form-card')))
+            .ancestor(
+              of: find.byType(Form),
+              matching: find.byKey(const Key('auth-form-card')),
+            )
             .first;
         final busyCard = tester.element(busyCardFinder);
         final busyCardRenderObject = tester.renderObject(busyCardFinder);
@@ -430,7 +495,10 @@ void main() {
         expect(transitions, contains((hasAccount: false, busy: true)));
         expect(transitions.last, (hasAccount: false, busy: false));
         final idleCardFinder = find
-            .ancestor(of: find.byType(Form), matching: find.byKey(const Key('auth-form-card')))
+            .ancestor(
+              of: find.byType(Form),
+              matching: find.byKey(const Key('auth-form-card')),
+            )
             .first;
         expect(tester.element(find.byType(Form)), same(busyForm));
         expect(

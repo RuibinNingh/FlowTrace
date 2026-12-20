@@ -377,6 +377,8 @@ final class AppController extends ChangeNotifier {
       space?.id == identity?.accountSpace?.id &&
       !switchingSpace;
 
+  String? lastCustomServer;
+
   Future<void> initialize() async {
     loading = true;
     startupError = null;
@@ -384,8 +386,12 @@ final class AppController extends ChangeNotifier {
     try {
       final address =
           await repository.readSetting('active_server') ??
-          'https://home.ruibin-ningh.top:18473';
-      space = DataSpace.provisional(ServerAddress.parse(address));
+          ServerAddress.officialUrl;
+      final server = ServerAddress.parse(address);
+      lastCustomServer = server.isOfficial
+          ? await repository.readSetting('last_custom_server')
+          : server.toString();
+      space = DataSpace.provisional(server);
       await repository.registerSpace(space!);
       await preferences.initialize();
       await protection.initialize();
@@ -430,15 +436,26 @@ final class AppController extends ChangeNotifier {
 
   Future<void> setServerAddress(String input) async {
     final address = ServerAddress.parse(input);
+    final previous = space?.server;
+    if (previous?.toString() == address.toString()) return;
+    final retained = !address.isOfficial
+        ? address.toString()
+        : previous?.isOfficial == false
+        ? previous.toString()
+        : lastCustomServer;
     ++_receiptGeneration;
     _receiptAuthority.add(null);
     final next = DataSpace.provisional(address);
     final nextDrafts = await database.atomicWrite(() async {
       await repository.registerSpace(next);
       final values = await repository.drafts(next);
+      if (retained != null) {
+        await repository.writeSetting('last_custom_server', retained);
+      }
       await repository.writeSetting('active_server', address.toString());
       return values;
     });
+    lastCustomServer = retained;
     space = next;
     drafts = _legacyDrafts(nextDrafts);
     connectionMessage = null;
@@ -548,6 +565,9 @@ final class AppController extends ChangeNotifier {
     } catch (_) {
       connectionMessage = '暂时无法连接服务器，草稿仍保存在本机。';
     } finally {
+      if (space?.server.toString() != current.server.toString()) {
+        connectionMessage = null;
+      }
       checkingConnection = false;
       _changed();
     }

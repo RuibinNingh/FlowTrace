@@ -161,6 +161,10 @@ void main() {
         expect(syncObject(jsonDecode(tagRow.dataJson))['payload'], {
           'name': 'device B',
           'color': '#2279d7',
+          'archived': false,
+          'group_id': null,
+          'kind': 'tag',
+          'sort_order': 0,
         });
         await repo1.saveEntityAndQueue(space1, tag('', 'delete', '3'));
         await pushOne();

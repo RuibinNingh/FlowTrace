@@ -4,6 +4,7 @@ import '../../ui/ui.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/network/api_failure.dart';
+import '../settings/server_picker.dart';
 import 'identity_controller.dart';
 
 class AccountPage extends StatefulWidget {
@@ -20,11 +21,65 @@ class _AccountPageState extends State<AccountPage> {
   final _invite = TextEditingController();
   bool _register = false;
   bool _submitting = false;
+  bool _choosingServer = false;
   String? _error;
   IdentityController get identity => widget.app.identity!;
 
+  String? _server;
+
+  @override
+  void initState() {
+    super.initState();
+    _server = identity.server?.toString();
+    identity.addListener(_clearOnServerChange);
+  }
+
+  void _clearOnServerChange() {
+    final next = identity.server?.toString();
+    if (_server == next) return;
+    _server = next;
+    _choosingServer = false;
+    _username.clear();
+    _password.clear();
+    _invite.clear();
+    _error = null;
+    _form.currentState?.reset();
+  }
+
+  Widget _serverForm() => Column(
+    key: const Key('auth-server-form'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: ftPagePadding(
+          context,
+          top: FlowSpace.x6,
+          bottom: FlowSpace.x4,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '选择服务器',
+                style: FlowText.lead.copyWith(color: context.ft.ink),
+              ),
+            ),
+            FtTextAction(
+              '返回登录',
+              onPressed: identity.busy
+                  ? null
+                  : () => setState(() => _choosingServer = false),
+            ),
+          ],
+        ),
+      ),
+      ServerPicker(controller: widget.app),
+    ],
+  );
+
   @override
   void dispose() {
+    identity.removeListener(_clearOnServerChange);
     _username.dispose();
     _password.dispose();
     _invite.dispose();
@@ -105,9 +160,7 @@ class _AccountPageState extends State<AccountPage> {
       return Scaffold(
         appBar: FtTopBar(title: account == null ? '登录' : '账号与登录设备'),
         body: ListView(
-          key: ValueKey(
-            (account?.sessionId ?? 'signed-out') + identity.status.name,
-          ),
+          key: ValueKey(account?.sessionId ?? 'signed-out'),
           padding: const EdgeInsets.only(bottom: FlowSpace.x12),
           children: [
             FtReadable(
@@ -228,7 +281,16 @@ class _AccountPageState extends State<AccountPage> {
                       ],
                     ),
                   ],
-                  if (!identity.online) _loginForm(disabled),
+                  if (!identity.online)
+                    if (_choosingServer)
+                      _serverForm()
+                    else
+                      Semantics(
+                        key: const Key('login-controls'),
+                        container: true,
+                        explicitChildNodes: true,
+                        child: _loginForm(disabled),
+                      ),
                   if (identity.online) ...[
                     const FtSectionHeader('可访问的账本'),
                     if (identity.books.isEmpty)
@@ -344,7 +406,27 @@ class _AccountPageState extends State<AccountPage> {
                     }),
             ),
           ),
-          const SizedBox(height: FlowSpace.x5),
+          const SizedBox(height: FlowSpace.x2),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  identity.server?.isOfficial == false
+                      ? '自建服务器 · ${identity.server}'
+                      : '官方服务器',
+                  style: FlowText.caption.copyWith(color: context.ft.ink2),
+                ),
+              ),
+              FtTextAction(
+                '切换服务器',
+                key: const Key('auth-server'),
+                onPressed: disabled
+                    ? null
+                    : () => setState(() => _choosingServer = true),
+              ),
+            ],
+          ),
+          const SizedBox(height: FlowSpace.x3),
           TextFormField(
             key: const Key('auth-username'),
             controller: _username,

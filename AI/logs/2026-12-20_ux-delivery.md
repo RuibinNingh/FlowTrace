@@ -52,6 +52,12 @@ I1/I2 按契约先行实施，新增 0017_import_stats，隔离库迁移与 test
 - 同步载荷、管理编辑和本地校验支持单个可见字素。保留旧请求、旧内容摘要和显式清除语义。核对管理、同步、账务、契约、服务端、客户端、记账和导入模块。
 - `pg.py unit pytest -q tests/sync/test_management.py tests/data_tools/test_stage_categories.py` 30 项通过。修正编辑器中误加的控制器后，Flutter 字标与管理测试 10 项通过。全客户端分析无问题，`flutter test --no-pub --reporter expanded` 1,078 通过，8 项需专门环境。
 
+### 回归隔离与服务器选择
+
+- b01353f 调整内置探针与业务路由顺序，保持探针原时限。同步暂存接口、图片来源测试期望及导出顺序。核对 server、configuration、contracts 和 jobs 模块，作业租约和处理约定无变化。
+- 首轮后端单库 1454 通过、44 失败、5 错误、5 跳过。改为每套运行环境使用新库，并将备份、恢复和迁移目标分开。工作区脚本 `server/.venv/Scripts/python.exe work/ux-delivery/regress.py` 按 18 套环境互斥覆盖 server/tests 全部 135 个测试文件，最终 1508 项全部通过（groups-3.log）。`pytest -q tests/contracts` 21 项及 113 子测试通过。Ruff 检查服务端代码和测试通过。
+- 根据用户补充，官方为 home，登录前和设置均可选自建，切换不转移凭据。正式 Web 首次启动时检查登录表单，改为页内选择避免弹层语义干扰。精简草稿空态、导入多分类提示。定向 Flutter 身份、偏好、根组件、导入和 UI 共 202 项通过，空态改动后再测 63 项通过，`flutter analyze --no-pub lib test` 清洁。真实 Flutter VM 两个会话失回执、冲突和墓碑检查通过（live-sync-3.log）。
+
 ## 未执行验证
 
 本任务不含线上配置变更、生产部署、真实账本操作或推送。分阶段验证随进度补记。

@@ -50,7 +50,7 @@ class DraftsPage extends StatelessWidget {
         ? '已登录'
         : identity.account != null
         ? '离线，联网后需要重新登录'
-        : '还没登录，备注只保存在这台设备上';
+        : '备注保存在本机，登录后可记账和同步';
     return Scaffold(
       appBar: FtTopBar(
         title: '随手备注',
@@ -72,24 +72,14 @@ class DraftsPage extends StatelessWidget {
               children: [
                 if (identity != null)
                   FtBanner(
-                    message: '${identity.account?.username ?? '未登录'} · $status',
+                    message: identity.account == null
+                        ? status!
+                        : '${identity.account!.username} · $status',
                     action: identity.online ? '管理账号' : '登录',
                     onAction: () => Navigator.pushNamed(context, '/account'),
                   ),
-                Padding(
-                  padding: ftPagePadding(context, top: 12, bottom: 4),
-                  child: Text(
-                    '想到就记，金额和分类以后再补。离线也能用。',
-                    style: FlowText.caption.copyWith(color: t.ink2),
-                  ),
-                ),
                 if (controller.drafts.isEmpty)
-                  FtEmpty(
-                    title: '还没有草稿',
-                    message: '点下方“写一条”，先记下来。',
-                    action: '写一条',
-                    onAction: () => _edit(context),
-                  )
+                  const FtEmpty(title: '还没有草稿', message: '想到就记，金额和分类以后再补。')
                 else ...[
                   FtSectionHeader(
                     '本机备注',

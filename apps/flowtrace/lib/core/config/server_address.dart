@@ -2,6 +2,10 @@
 final class ServerAddress {
   ServerAddress._(this.uri);
 
+  /// Used only for a new installation or an explicit switch back to Home.
+  static const officialUrl = 'https://home.ruibin-ningh.top:18473';
+  bool get isOfficial => toString() == officialUrl;
+
   factory ServerAddress.parse(String input) {
     final value = input.trim();
     final uri = Uri.tryParse(value);

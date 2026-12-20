@@ -10,6 +10,7 @@ import '../../ui/ui.dart';
 import '../protection/protection_controller.dart';
 import '../protection/protection_settings_page.dart';
 import '../shared/money_format.dart';
+import 'server_picker.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -26,24 +27,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late final TextEditingController _address;
-  String? _addressError;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _address = TextEditingController(
-      text: widget.controller.space?.server.toString(),
-    );
-  }
-
-  @override
-  void dispose() {
-    _address.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([
@@ -123,56 +106,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
         const FtSectionHeader('服务器'),
-        Padding(
-          padding: ftPagePadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '换成自己的服务器时填写。切换地址后，原地址下没记完的内容仍保留在这台设备上。',
-                style: FlowText.caption.copyWith(color: t.ink2),
-              ),
-              const SizedBox(height: FlowSpace.x4),
-              TextField(
-                key: const Key('server-address'),
-                controller: _address,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  labelText: '服务器地址',
-                  hintText: 'https://your-server.example',
-                  errorText: _addressError,
-                ),
-              ),
-              const SizedBox(height: FlowSpace.x3),
-              Wrap(
-                spacing: FlowSpace.x2,
-                runSpacing: FlowSpace.x2,
-                children: [
-                  FtButton(
-                    '保存地址',
-                    key: const Key('save-server'),
-                    busy: _saving,
-                    onPressed: _saveAddress,
-                  ),
-                  FtButton.quiet(
-                    widget.controller.checkingConnection ? '正在检查…' : '检查连接',
-                    onPressed: widget.controller.checkingConnection
-                        ? null
-                        : widget.controller.checkConnection,
-                  ),
-                ],
-              ),
-              if (widget.controller.connectionMessage != null) ...[
-                const SizedBox(height: FlowSpace.x3),
-                Text(
-                  widget.controller.connectionMessage!,
-                  style: FlowText.caption.copyWith(color: t.ink2),
-                ),
-              ],
-            ],
-          ),
-        ),
+        ServerPicker(controller: widget.controller),
         Padding(
           padding: const EdgeInsets.only(top: FlowSpace.x12),
           child: Text(
@@ -183,23 +117,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ],
     );
-  }
-
-  Future<void> _saveAddress() async {
-    setState(() {
-      _saving = true;
-      _addressError = null;
-    });
-    try {
-      await widget.controller.setServerAddress(_address.text);
-      if (mounted) showFtToast(context, '地址已保存，已切换到这个服务器。');
-    } on FormatException catch (error) {
-      if (mounted) setState(() => _addressError = error.message);
-    } catch (_) {
-      if (mounted) setState(() => _addressError = '保存失败，原来的设置没有改动。');
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
   }
 
   Future<void> _savePreferences(AppPreferences next) async {
