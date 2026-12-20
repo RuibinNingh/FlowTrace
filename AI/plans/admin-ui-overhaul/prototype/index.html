@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; font-src 'self' file:; style-src 'self' file:; script-src 'self' file:; form-action 'none'; base-uri 'none'">
+  <title>流迹管理 · 离线示例</title>
+  <link rel="icon" href="../../../../apps/flowtrace/web/icons/Icon-192.png">
+  <link rel="stylesheet" href="paper.css">
+  <script src="sample.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="operations.js" defer></script>
+  <script src="actions.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <div id="shell">
+    <aside class="rail">
+      <a class="brand" href="#overview"><img src="../../../../apps/flowtrace/web/icons/Icon-192.png" width="28" height="28" alt="">流迹<span>管理</span></a>
+      <div id="desktop"></div>
+    </aside>
+    <main id="main" tabindex="-1"></main>
+    <nav id="mobile" aria-label="底部导航"></nav>
+  </div>
+  <dialog aria-labelledby="sheet-title" id="sheet"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>这是离线交互示例，请开启 JavaScript 查看。无需登录。</noscript>
+</body>
+</html>

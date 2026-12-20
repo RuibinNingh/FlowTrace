@@ -1,27 +1,93 @@
-<!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>流迹管理</title><link rel="stylesheet" href="/admin/static/admin.css"></head>
-<body><div class="shell">
-<aside>
-  <a class="brand" href="/admin/overview">流迹<span>FLOWTRACE</span></a>
-  <div class="nav-caption">服务管理</div>
-  <nav aria-label="管理导航">
-    <a class="{{ 'active' if page=='overview' }}" href="/admin/overview">服务概况</a>
-    {% if can_service|default(true) %}
-    <a class="{{ 'active' if page in ['users','sessions','roles','reset_password'] }}" href="/admin/users">用户与会话</a>
-    <a class="{{ 'active' if page=='invites' }}" href="/admin/invites">注册邀请</a>
-    <a class="{{ 'active' if page=='audit' }}" href="/admin/audit">管理审计</a>
-    <a class="{{ 'active' if page in ['configuration','configuration_history','configuration_rollback','configuration_providers'] }}" href="/admin/configuration">服务配置</a>
+{% extends 'base.html' %}
+{% import 'components.html' as ui with context %}
+{% set is_users = page in ['users','sessions','roles','reset_password'] %}
+{% set is_jobs = page in ['jobs','job_control','workers'] %}
+{% set is_backup = page.startswith('backup') or page.startswith('restore') %}
+{% set wide = page in ['overview','users','jobs','workers','audit','configuration','configuration_history','backups','backup_retention'] %}
+{% set service = can_service|default(false) %}
+{% set self_roles = current_roles|default([]) %}
+{% set title_map = {'overview':'概况','users':'账号','invites':'邀请码','jobs':'任务','backups':'备份与恢复','audit':'操作记录','configuration':'服务设置','workers':'执行器'} %}
+{% block title %}{{ title_map.get(page,'管理') }} · 流迹{% endblock %}
+{% block content %}
+<a class="skip" href="#main">跳到正文</a>
+<div id="shell">
+  <aside class="rail">
+    {{ ui.brand() }}
+    <div id="desktop">
+      {% if service and page!='invites' %}
+        <a class="btn {{ 'primary' if page in ['overview','users','jobs','workers','audit','backups'] }}" href="/admin/invites#new" data-create>{{ ui.symbol('plus') }}生成邀请码</a>
+      {% endif %}
+      <nav aria-label="管理导航">
+        {{ ui.nav('overview','概况',page=='overview','服务概况') }}
+        {% if service %}
+          {{ ui.nav('users','账号',is_users,'用户与会话') }}
+          {{ ui.nav('invites','邀请码',page=='invites','注册邀请') }}
+        {% endif %}
+        <div class="nav-cap">服务</div>
+        {{ ui.nav('jobs','任务',is_jobs,'任务队列') }}
+        {{ ui.nav('backups','备份与恢复',is_backup,'备份管理') }}
+        {% if service %}
+          {{ ui.nav('audit','操作记录',page=='audit','管理审计') }}
+          {{ ui.nav('configuration','服务设置',page.startswith('configuration'),'服务配置') }}
+        {% endif %}
+      </nav>
+      <div class="rail-foot">
+        <details class="record" data-sheet="我的账号">
+          <summary class="row"><span class="copy"><span><span class="name">{{ admin_name|default('管理账号') }}</span>
+            <small class="sub">{{ role_labels['server_owner'] if 'server_owner' in self_roles else role_labels['service_admin'] if 'service_admin' in self_roles else role_labels['recovery_admin'] if 'recovery_admin' in self_roles }}</small>
+          </span>{{ ui.symbol('right') }}</span></summary>
+          <div class="sheet-body">{{ personal() }}</div>
+        </details>
+      </div>
+    </div>
+  </aside>
+  <main id="main" class="{{ 'overview' if page=='overview' else 'directory' if wide else 'narrow' }}" tabindex="-1">
+    <div class="tools">
+      {% if page=='overview' and service %}<a class="icon" href="/admin/users#search" aria-label="查找账号">{{ ui.symbol('search') }}</a>{% endif %}
+      <button class="icon enhanced" type="button" data-theme aria-label="切换深浅色">{{ ui.symbol('theme') }}</button>
+      {% if page in ['overview','workers','jobs','backups'] %}<a class="icon" href="" title="刷新" aria-label="刷新">{{ ui.symbol('refresh') }}</a>{% endif %}
+    </div>
+    {% include 'pages/' ~ page ~ '.html' %}
+  </main>
+  <nav id="mobile" aria-label="底部导航">
+    {{ ui.nav('overview','概况',page=='overview') }}
+    {% if service %}
+      {{ ui.nav('users','账号',is_users,'用户与会话') }}
+      <a class="plus" href="/admin/invites#new" data-create aria-label="生成邀请码"><span>{{ ui.symbol('plus') }}</span></a>
     {% endif %}
-    <a class="{{ 'active' if page in ['jobs','job_control','backup_verify'] }}" href="/admin/jobs">任务队列</a>
-    <a class="{{ 'active' if page=='workers' }}" href="/admin/workers">执行器状态</a>
-    <a class="{{ 'active' if page in ['backups','backup_download','backup_create','backup_retention','backup_retention_register','backup_retention_protection','backup_retention_preview','backup_quarantine','backup_quarantine_cancel','restores','restore_confirm','restore_status'] }}" href="/admin/backups">备份管理</a>
-    <a class="{{ 'active' if page=='password' }}" href="/admin/password">修改凭据</a>
-    <a class="{{ 'active' if page=='recovery' }}" href="/admin/recovery">本机恢复说明</a>
+    {{ ui.nav('jobs','任务',is_jobs,'任务队列') }}
+    {% if not service %}{{ ui.nav('backups','备份',is_backup,'备份管理') }}{% endif %}
+    <details class="more" data-sheet="更多">
+      <summary class="nav-link" {% if not (page=='overview' or is_users or is_jobs or (not service and is_backup)) %}aria-current="page"{% endif %}>更多</summary>
+      <div class="sheet-body">
+        {% if service %}
+          {{ ui.line('/admin/invites','邀请码',glyph='邀') }}
+          {{ ui.line('/admin/backups','备份与恢复',glyph='备') }}
+          {{ ui.line('/admin/audit','操作记录',glyph='记') }}
+          {{ ui.line('/admin/configuration','服务设置',glyph='设') }}
+        {% endif %}
+        {{ ui.line('/admin/workers','执行器状态',glyph='执') }}
+        {{ personal() }}
+      </div>
+    </details>
   </nav>
-  <form class="logout" method="post" action="/admin/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="subtle">退出登录</button></form>
-</aside>
-<main class="workspace">
-  <div class="topline">服务控制台<span class="status-dot">管理会话已验证</span></div>
-  {% include 'pages/' ~ page ~ '.html' %}
-</main></div></body></html>
+</div>
+<form id="logout" method="post" action="/admin/logout">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+</form>
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <div class="dialog-head">
+    <h2 id="sheet-title" tabindex="-1"></h2>
+    <button type="button" class="icon" aria-label="关闭" data-close>{{ ui.symbol('close') }}</button>
+  </div>
+  <div id="sheet-slot"></div>
+</dialog>
+{% endblock %}
+
+{% macro personal() %}
+  {{ ui.section(admin_name|default('管理账号')) }}
+  <p class="note">{% for role in self_roles|sort %}{{ role_labels[role] }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+  {{ ui.line('/admin/password','修改管理密码') }}
+  {{ ui.line('/admin/recovery','本机恢复说明') }}
+  <button class="btn full" form="logout" type="submit">退出登录</button>
+{% endmacro %}

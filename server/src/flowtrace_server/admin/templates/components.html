@@ -1,0 +1,120 @@
+{# 同一批控件用于概况、账号、邀请和运维列表。提交字段仍在各自表单中明确列出。 #}
+{% macro symbol(name) -%}
+  {% set paths = {
+    'plus': 'M12 5v14M5 12h14', 'right': 'm9 6 6 6-6 6', 'back': 'm15 6-6 6 6 6',
+    'close': 'm6 6 12 12M6 18 18 6', 'search': 'M17.5 10.5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 5 5',
+    'theme': 'M20.4 14.2a9 9 0 0 1-10.6-10.6 9 9 0 1 0 10.6 10.6Z',
+    'copy': 'M8 7h11a2 2 0 0 1 2 2v11H8ZM15 7V3H3v13h5',
+    'refresh': 'M20 11a8 8 0 1 0-2 6m2-12v6h-6',
+    'filter': 'M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z'
+  } %}
+  <svg aria-hidden="true" class="{{ 'chev' if name=='right' }}" viewBox="0 0 24 24"><path d="{{ paths[name] }}"/></svg>
+{%- endmacro %}
+
+{% macro brand() -%}
+  <a class="brand" href="/admin/overview"><img src="/admin/static/flowtrace.png" width="28" height="28" alt="">流迹<span>管理</span></a>
+{%- endmacro %}
+
+{% macro nav(key, text, active, accessible='') -%}
+  <a class="nav-link" href="/admin/{{ key }}" {% if accessible %}aria-label="{{ accessible }}"{% endif %} {% if active %}aria-current="page"{% endif %}>{{ text }}</a>
+{%- endmacro %}
+
+{% macro section(title, url='', action='', caption='') -%}
+  <div class="section">
+    <h2>{{ title }}{% if caption %}<small>{{ caption }}</small>{% endif %}</h2>
+    {% if url %}<a class="link" href="{{ url }}">{{ action }}{{ symbol('right') }}</a>
+    {% elif action %}<small>{{ action }}</small>{% endif %}
+  </div>
+{%- endmacro %}
+
+{% macro line(url, title, value='', sub='', glyph='', tone='') -%}
+  {% if url %}<a class="row" href="{{ url }}">{% else %}<div class="row">{% endif %}
+    {% if glyph %}<span class="glyph" aria-hidden="true">{{ glyph }}</span>{% endif %}
+    <span class="copy"><span><span class="name">{{ title }}</span>{% if sub %}<small class="sub">{{ sub }}</small>{% endif %}</span>
+    {% if value %}<span class="value {{ tone }}">{{ value }}</span>{% endif %}
+    {% if url %}{{ symbol('right') }}{% endif %}</span>
+  {% if url %}</a>{% else %}</div>{% endif %}
+{%- endmacro %}
+
+{% macro stamp(instant, full=false) -%}
+  <time datetime="{{ instant.isoformat() }}" title="{{ instant|utc_time(true) }}">{{ instant|utc_time if full else (instant|utc_time)[5:16]|replace('-', '/') }}</time>
+{%- endmacro %}
+
+{% macro account(user, summary) %}
+  {% set mine = user.id|string == current_admin_user_id|default('') %}
+  {% set managed = summary and summary.roles %}
+  {% set mutable = can_owner or (summary and not managed) %}
+  <details class="record" data-sheet="{{ user.username }}">
+    <summary class="row">
+      <span class="glyph {{ 'blue' if mine }}" aria-hidden="true">{{ user.username[0]|upper }}</span>
+      <span class="copy">
+        <span><span class="name">{{ user.username }}{% if mine %}<span class="tag">我</span>{% endif %}</span>
+        <span class="sub">{% if managed %}{{ role_labels['server_owner'] if 'server_owner' in summary.roles else role_labels['service_admin'] if 'service_admin' in summary.roles else role_labels['recovery_admin'] }}{% if summary.roles|length > 1 %} · {{ summary.roles|length }} 项权限{% endif %}{% else %}普通用户{% endif %}</span></span>
+        <span class="value">{% if not user.enabled %}<span class="red">已停用</span>{% elif summary and summary.last_sync %}{{ stamp(summary.last_sync) }}{% else %}尚未同步{% endif %}</span>
+        {{ symbol('right') }}
+      </span>
+    </summary>
+    <div class="sheet-body">
+      <dl class="info">
+        <div><dt>账号编号</dt><dd>{{ user.id }}</dd></div>
+        <div><dt>状态</dt><dd>{{ '已启用' if user.enabled else '已停用' }}</dd></div>
+        {% if managed %}<div><dt>管理角色</dt><dd>{% for role in summary.roles %}{{ role_labels[role] }}{{ ' · ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
+        <div><dt>注册时间</dt><dd>{{ stamp(user.created_at,true) }}</dd></div>
+        {% if summary %}
+          <div><dt>最近登录</dt><dd>{{ stamp(summary.last_login,true) if summary.last_login else '无记录' }}</dd></div>
+          <div><dt>最近同步</dt><dd>{{ stamp(summary.last_sync,true) if summary.last_sync else '无记录' }}</dd></div>
+          <div><dt>附件</dt><dd>就绪 {{ summary.ready_attachments }} 个 · {{ summary.ready_bytes }} 字节<small class="sub">上传预留 {{ summary.reserved_bytes }} 字节</small></dd></div>
+        {% endif %}
+      </dl>
+      <div class="between"><span>登录设备 · 有效会话 {{ summary.active_sessions if summary else '无摘要' }}</span><a class="text-link" aria-label="查看登录设备" href="/admin/users/{{ user.id }}/sessions">会话</a></div>
+      {% if can_owner %}{{ line('/admin/users/' ~ user.id ~ '/roles', '管理角色') }}{% endif %}
+      {% if mutable %}
+        {{ line('/admin/users/' ~ user.id ~ '/password', '重置密码') }}
+        <form method="post" action="/admin/users/{{ user.id }}/enabled">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="enabled" value="{{ 'false' if user.enabled else 'true' }}">
+          <button class="text-link {{ 'red' if user.enabled }}">{{ '停用账号' if user.enabled else '启用账号' }}</button>
+        </form>
+      {% elif managed %}<p class="note">更改管理员账号需要服务器所有者权限。</p>{% endif %}
+    </div>
+  </details>
+{% endmacro %}
+
+{% macro invitation_form(days) %}
+  <form class="invite-form" method="post" action="/admin/invites" data-once>
+    <p class="muted">一份邀请可注册一个账号，邀请码只在生成后显示一次。</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="field">有效天数（1 至 30 天）<input name="days" type="number" value="{{ days }}" min="1" max="30" required></label>
+    <div class="choices enhanced">{% for n in [1,7,30] %}<button type="button" data-days="{{ n }}" aria-pressed="{{ 'true' if n == days else 'false' }}">{{ n }} 天</button>{% endfor %}</div>
+    <p class="note" data-expiry aria-live="polite">从生成时起 {{ days }} 天内有效</p>
+    <button class="btn primary full">生成邀请码</button>
+  </form>
+{% endmacro %}
+
+{% macro invitation(item) %}
+  {% set state = '已撤销' if item.revoked_at else '已使用' if item.consumed_by else '已过期' if item.expires_at <= current_time else '可使用' %}
+  {% set ready = state == '可使用' %}
+  <details class="record" data-sheet="邀请详情" data-state="{{ state }}">
+    <summary class="row">
+      <span class="glyph {{ 'green' if ready }}" aria-hidden="true">邀</span>
+      <span class="copy"><span><span class="name">{{ stamp(item.expires_at) }} 到期</span><small class="sub">{{ stamp(item.created_at) }} 创建 · {{ (item.expires_at-item.created_at).days }} 天 · {{ (item.id|string)[:6] }}</small></span>
+      <span class="value {{ 'green' if ready }}">{{ state }}</span>{{ symbol('right') }}</span>
+    </summary>
+    <div class="sheet-body">
+      <dl class="info">
+        <div><dt>邀请编号</dt><dd>{{ item.id }}</dd></div>
+        <div><dt>创建时间</dt><dd>{{ stamp(item.created_at,true) }}</dd></div>
+        <div><dt>有效至</dt><dd>{{ stamp(item.expires_at,true) }}</dd></div>
+        <div><dt>状态</dt><dd>{{ state }}</dd></div>
+      </dl>
+      {% if ready %}
+        <p class="note">撤销后，原邀请码将立即失效，无法再次使用。</p>
+        <form method="post" action="/admin/invites/{{ item.id }}/revoke" data-once>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="checkbox"><input type="checkbox" required>我确认撤销这份邀请</label>
+          <button class="btn full red">撤销邀请</button>
+        </form>
+      {% endif %}
+    </div>
+  </details>
+{% endmacro %}

@@ -46,9 +46,20 @@ def page_number(value: str) -> int:
     return result
 
 
-def list_users(session: Session, *, query: str = "", state: str = "all", page: int = 1) -> dict:
+def list_users(
+    session: Session,
+    *,
+    query: str = "",
+    state: str = "all",
+    page: int = 1,
+    page_size: int = PAGE_SIZE,
+) -> dict:
     query = query.strip().lower()
-    if len(query) > 64 or state not in {"all", "enabled", "disabled"}:
+    if (
+        len(query) > 64
+        or state not in {"all", "enabled", "disabled"}
+        or not 1 <= page_size <= PAGE_SIZE
+    ):
         raise ApiError("admin_filter_invalid", 422)
     filters = []
     if query:
@@ -67,8 +78,8 @@ def list_users(session: Session, *, query: str = "", state: str = "all", page: i
             select(User)
             .where(*filters)
             .order_by(User.created_at, User.id)
-            .offset((page - 1) * PAGE_SIZE)
-            .limit(PAGE_SIZE)
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
     )
     ids = [user.id for user in users]
@@ -138,11 +149,11 @@ def list_users(session: Session, *, query: str = "", state: str = "all", page: i
         "summaries": summaries,
         "total": count,
         "page_number": page,
-        "page_size": PAGE_SIZE,
+        "page_size": page_size,
         "query": query,
         "state_filter": state,
         "has_previous": page > 1,
-        "has_next": page * PAGE_SIZE < count,
+        "has_next": page * page_size < count,
     }
 
 

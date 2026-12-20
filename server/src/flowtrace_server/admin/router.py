@@ -92,6 +92,32 @@ def utc_time(value: datetime, seconds: bool = False) -> str:
 
 templates.env.filters["utc_time"] = utc_time
 
+
+def iso_time(value: str | datetime | None, seconds: bool = False) -> str:
+    """Job and manifest summaries carry ISO timestamps, unlike ORM records."""
+    if not value:
+        return "时间未知"
+    try:
+        instant = value if isinstance(value, datetime) else datetime.fromisoformat(value)
+        return utc_time(instant, seconds)
+    except (TypeError, ValueError, OverflowError):
+        return "时间未知"
+
+
+templates.env.filters["iso_time"] = iso_time
+
+
+def display_bytes(size: int) -> str:
+    """Compact display only. Keep exact byte counts on details and forms."""
+    for suffix in ("B", "KiB", "MiB", "GiB"):
+        if size < 1024:
+            return f"{size:.1f}".removesuffix(".0") + f" {suffix}"
+        size /= 1024
+    return f"{size:.1f} TiB"
+
+
+templates.env.filters["display_bytes"] = display_bytes
+
 JOB_KIND_LABELS = {
     "recurring_occurrence": "周期发生项",
     "installment_occurrence": "分期发生项",
@@ -131,6 +157,9 @@ def administrator(request: Request, session: Session, *, portal: bool = False, o
         require_admin(session, principal, owner=owner)
     request.state.admin_roles = roles_for(session, principal.user_id)
     request.state.admin_user_id = str(principal.user_id)
+    request.state.admin_name = session.scalar(
+        select(User.username).where(User.id == principal.user_id)
+    )
     if request.method in {"GET", "HEAD"}:
         assert_active_principal(session, principal)
         session.commit()
@@ -147,12 +176,14 @@ def render(request: Request, page: str, *, response_status: int = 200, **data):
     return templates.TemplateResponse(
         request=request,
         name="panel.html",
+        headers={"Cache-Control": "private, no-store", "Referrer-Policy": "same-origin"},
         status_code=response_status,
         context={
             "page": page,
             "csrf_token": request.cookies.get("flowtrace_admin_csrf", ""),
             "current_time": now(),
             "current_roles": current_roles,
+            "admin_name": getattr(request.state, "admin_name", ""),
             "current_admin_user_id": getattr(request.state, "admin_user_id", None),
             "can_service": bool(current_roles.intersection({"server_owner", "service_admin"})),
             "can_owner": "server_owner" in current_roles,
@@ -506,9 +537,12 @@ def login_page(request: Request):
 async def login(request: Request, session: Session = Depends(get_session)):
     form = await verified_form(request)
     username, password = str(form.get("username", "")).lower(), str(form.get("password", ""))
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,63}", username) or not 12 <= len(password) <= 256:
-        raise ApiError("invalid_credentials", 401)
     try:
+        if (
+            not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,63}", username)
+            or not 12 <= len(password) <= 256
+        ):
+            raise ApiError("invalid_credentials", 401)
         user = verify_password(session, username, password, admin=True)
     except ApiError:
         return templates.TemplateResponse(
@@ -591,11 +625,32 @@ def overview(request: Request, session: Session = Depends(get_session)):
         )
     except OSError:
         attachments_state = "无法访问"
+    access = {}
+    if request.state.admin_roles.intersection({"service_admin", "server_owner"}):
+        # Portal access alone permits aggregate counts, never the account list.
+        require_admin(session, principal)
+        access = {
+            "directory": list_users(session, page_size=5),
+            "recent_invites": list(
+                session.scalars(
+                    select(Invite)
+                    .where(
+                        Invite.consumed_by.is_(None),
+                        Invite.revoked_at.is_(None),
+                        Invite.expires_at > now(),
+                    )
+                    .order_by(Invite.created_at.desc(), Invite.id)
+                    .limit(3)
+                )
+            ),
+            "default_days": read_runtime_configuration(session).values.invitation_default_days,
+        }
     return render(
         request,
         "overview",
+        **access,
         counts=counts,
-        username=session.get(User, principal.user_id).username,
+        username=request.state.admin_name,
         version=__version__,
         operational=overview_metadata(session),
         attachments_state=attachments_state,
@@ -1621,7 +1676,23 @@ async def user_enabled(user_id: UUID, request: Request, session: Session = Depen
         )
     if confirmed != str(user_id):
         raise ApiError("confirmation_invalid", 403)
-    set_user_enabled(session, principal, user_id, flag == "true")
+    try:
+        set_user_enabled(session, principal, user_id, flag == "true")
+    except ApiError as error:
+        if "text/html" not in request.headers.get("accept", "") or error.code not in {
+            "last_admin_protected",
+            "last_owner_protected",
+        }:
+            raise
+        session.rollback()
+        return render(
+            request,
+            "confirm",
+            response_status=error.status,
+            error=failure_message(error.code),
+            confirmation_title="无法停用账号",
+            back_url="/admin/users",
+        )
     session.commit()
     return RedirectResponse("/admin/users", status_code=303)
 
@@ -1636,6 +1707,7 @@ def user_sessions(user_id: UUID, request: Request, session: Session = Depends(ge
         request,
         "sessions",
         target=user,
+        target_is_admin=bool(roles_for(session, user_id)),
         sessions=list(
             session.scalars(
                 select(UserSession)
@@ -1711,12 +1783,13 @@ async def invitation(request: Request, session: Session = Depends(get_session)):
         days = int(str(form["days"])) if "days" in form else None
     except ValueError:
         raise ApiError("invite_duration_invalid", 422) from None
-    _, token = create_invite(session, principal, days)
+    created, token = create_invite(session, principal, days)
     session.commit()
     return render(
         request,
         "invites",
         token=token,
+        expires_at=created.expires_at,
         default_days=read_runtime_configuration(session).values.invitation_default_days,
         invites=list(session.scalars(select(Invite).order_by(Invite.created_at.desc()))),
     )
@@ -1759,9 +1832,20 @@ async def password_update(request: Request, session: Session = Depends(get_sessi
         or not 12 <= len(replacement) <= 256
         or replacement != repeated
     ):
+        if "text/html" in request.headers.get("accept", ""):
+            return render(
+                request,
+                "password",
+                response_status=422,
+                error=failure_message("password_input_invalid"),
+            )
         raise ApiError("password_input_invalid", 422)
     user = session.get(User, principal.user_id)
     if not PASSWORDS.verify(current, user.password_hash):
+        if "text/html" in request.headers.get("accept", ""):
+            return render(
+                request, "password", response_status=401, error="当前密码不正确，请重新输入。"
+            )
         raise ApiError("invalid_credentials", 401)
     user.password_hash = PASSWORDS.hash(replacement)
     for record in session.scalars(
@@ -1778,8 +1862,23 @@ async def password_update(request: Request, session: Session = Depends(get_sessi
 @router.get("/audit")
 def audit_page(request: Request, session: Session = Depends(get_session)):
     administrator(request, session)
-    filters = AuditFilters.parse(request.query_params)
-    data = list_audit(session, filters, page_number(request.query_params.get("page", "1")))
+    try:
+        filters = AuditFilters.parse(request.query_params)
+        data = list_audit(session, filters, page_number(request.query_params.get("page", "1")))
+    except ApiError as error:
+        if error.code != "admin_filter_invalid" or "text/html" not in request.headers.get(
+            "accept", ""
+        ):
+            raise
+        return render(
+            request,
+            "audit",
+            response_status=error.status,
+            filter_error="请使用完整的操作者编号、有效的动作名称，并确保起始时间早于结束时间。",
+            filter_values={
+                key: request.query_params.get(key, "")[:64] for key in ("actor", "action", "result")
+            },
+        )
     parameters = filters.parameters()
     return render(
         request,

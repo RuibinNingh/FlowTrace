@@ -1,1 +1,32 @@
-<header><div class="eyebrow">INVITATIONS</div><h1>注册邀请</h1><p class="muted">每份邀请可注册一个账号。令牌只在生成后展示一次。</p></header><section class="surface"><form class="inline-form" method="post" action="/admin/invites"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>有效天数<input name="days" type="number" value="{{ default_days|default(7) }}" min="1" max="30" required></label><button class="primary">生成邀请</button></form>{% if token %}<div class="notice"><strong>新邀请已生成</strong><code class="token" data-testid="invite-token">{{ token }}</code><small>请保存令牌，离开页面后无法再次查看。</small></div>{% endif %}</section><section class="surface table-wrap"><table><thead><tr><th>创建时间</th><th>有效至</th><th>状态</th><th>操作</th></tr></thead><tbody>{% for item in invites %}<tr><td>{{ item.created_at|utc_time }}</td><td>{{ item.expires_at|utc_time }}</td><td><span class="badge {{ 'off' if item.revoked_at or item.consumed_by or item.expires_at <= current_time else 'good' }}">{{ '已撤销' if item.revoked_at else '已使用' if item.consumed_by else '已过期' if item.expires_at <= current_time else '未使用' }}</span></td><td>{% if not item.revoked_at and not item.consumed_by and item.expires_at > current_time %}<form method="post" action="/admin/invites/{{ item.id }}/revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-link">撤销</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="empty">还没有注册邀请。</td></tr>{% endfor %}</tbody></table></section>
+<header><h1 aria-label="注册邀请">邀请码 <small>UTC</small></h1></header>
+{% if token %}
+  <section id="issued" aria-labelledby="issued-title">
+    <h2 id="issued-title" class="lead">邀请码已生成</h2>
+    <p>只显示这一次。请复制并妥善保存，离开后无法查看。</p>
+    <code class="code" data-testid="invite-token">{{ token }}</code>
+    {% if expires_at %}<p class="note">{{ ui.stamp(expires_at,true) }} 到期 · 仅可注册一个账号</p>{% endif %}
+    <div class="actions">
+      <button class="btn primary enhanced" type="button" data-copy>{{ ui.symbol('copy') }}复制邀请码</button>
+      <a class="btn" href="/admin/invites">完成</a>
+    </div>
+    <p class="note" role="status" data-copy-status></p>
+  </section>
+{% else %}
+  {% set active = invites|rejectattr('revoked_at')|rejectattr('consumed_by')|selectattr('expires_at','gt',current_time)|list %}
+  <div class="between">
+    <div><span class="eyebrow">还可使用</span><div class="number">{{ active|length }}<small>份</small></div></div>
+    <details id="new" class="create" data-sheet="生成邀请码">
+      <summary class="btn primary">{{ ui.symbol('plus') }}生成邀请码</summary>
+      <div class="sheet-body">{{ ui.invitation_form(default_days|default(7)) }}</div>
+    </details>
+  </div>
+{% endif %}
+<div class="filters enhanced" aria-label="邀请状态">
+  {% for name in ['全部','可使用','已使用','已过期','已撤销'] %}
+    <button class="chip" type="button" data-invite-filter="{{ name }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ name }}</button>
+  {% endfor %}
+</div>
+{{ ui.section('邀请记录',action='单次使用') }}
+{% for item in invites %}{{ ui.invitation(item) }}{% endfor %}
+<p class="empty" data-no-results {% if invites %}hidden{% endif %}>没有符合条件的邀请记录。</p>
+<p class="note">历史记录只保留邀请状态和时间。没有保存邀请码时，请撤销未使用的邀请，再重新生成。</p>

@@ -1,1 +1,24 @@
-<header><div class="eyebrow">DEVICES</div><h1>{{ target.username }} 的会话</h1><p class="muted">撤销会话后，该设备下次访问会重新登录。</p></header><section class="surface table-wrap"><table><thead><tr><th>设备</th><th>用途</th><th>到期时间</th><th>操作</th></tr></thead><tbody>{% for item in sessions %}<tr><td class="weight">{{ item.device_name }}</td><td>{{ '后台管理' if item.purpose=='admin' else '记账客户端' }}</td><td>{{ item.expires_at|utc_time }}</td><td>{% if item.revoked_at %}<span class="badge off">已撤销</span>{% else %}<form method="post" action="/admin/sessions/{{ item.id }}/revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="text-link">撤销会话</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="empty">暂无会话。</td></tr>{% endfor %}</tbody></table></section>
+<header><h1>{{ target.username }} 的会话</h1><p class="muted">让设备退出后，下次访问需要重新登录。</p></header>
+{{ ui.section('登录设备','/admin/users','全部账号') }}
+<table class="ledger"><caption class="sr-only">登录设备与用途</caption><tbody>
+  {% for item in sessions %}
+    {% set expired = item.expires_at <= current_time or (item.idle_expires_at is defined and item.idle_expires_at <= current_time) %}
+    <tr><td>
+      <div class="row">
+        <span class="glyph" aria-hidden="true">{{ '管' if item.purpose=='admin' else '账' }}</span>
+        <span class="copy"><span>
+          <span class="name">{{ item.device_name }}</span>
+          <small class="sub">{{ '后台管理' if item.purpose=='admin' else '记账客户端' }} · {{ ui.stamp(item.expires_at,true) }} 到期</small>
+        </span></span>
+        {% if item.revoked_at %}<small>已撤销</small>
+        {% elif expired %}<small>已过期</small>
+        {% elif can_owner or not target_is_admin %}
+          <form method="post" action="/admin/sessions/{{ item.id }}/revoke">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="text-link red" aria-label="撤销会话">退出设备</button>
+          </form>
+        {% else %}<small>仅查看</small>{% endif %}
+      </div>
+    </td></tr>
+  {% else %}<tr><td class="empty">暂无登录记录。</td></tr>{% endfor %}
+</tbody></table>

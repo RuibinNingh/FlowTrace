@@ -1,0 +1,187 @@
+/* 服务端页面。复用 admin.css 的令牌和行组件，表单默认支持无脚本提交。 */
+[hidden],html:not(.enhanced-ui) .enhanced{display:none!important}
+html{scroll-padding-bottom:96px}
+.sr-only,.choices input[type=radio]{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;min-height:0}
+summary{list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:active{opacity:.8}
+.record{border-bottom:1px solid var(--divider)}
+.record .copy{border:none}
+.record[open] .chev,.fold[open]>summary::after{transform:rotate(90deg)}
+.record[open]>.sheet-body,.create[open]>.sheet-body{padding:8px 0 20px}
+.fold{margin:12px 0}
+.fold>summary{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--muted);font-size:var(--sm)}
+.fold>summary::after{content:'›';font-size:18px;margin-left:4px}
+.nav-link[aria-current]::after{flex:none}
+#mobile>.more{position:relative;flex:1;min-width:0}
+#mobile .more[open]>.sheet-body{position:fixed;bottom:68px;left:0;right:0;background:var(--sheet);max-height:80dvh;overflow:auto;padding:12px 20px;box-shadow:var(--shadow)}
+.rail .record{border:none}
+.rail .record[open] .btn{width:100%;justify-content:center}
+#mobile .nav-link{justify-content:center}
+#mobile .more>summary{gap:0}
+.tools{display:flex;align-items:center;justify-content:flex-end;float:right;gap:0;margin:14px -10px 0 8px}
+#main>header{min-height:76px;margin:0 0 10px;padding:21px 0 12px}
+#main>header h1{margin-top:2px}
+#main>header h1 small{margin-left:6px}
+#main>header .eyebrow{display:none}
+#main>header>.muted{clear:both;padding-top:10px;max-width:66ch}
+#main>header .actions{margin-top:8px}
+#main>header+*,.clear{clear:both}
+main.directory{max-width:1010px}
+main.narrow{max-width:784px}
+main.login{padding-top:32px}
+.login .field{gap:8px;margin:0 0 20px}
+.login .lead{font-size:26px}
+.muted,.footnote,.field-hint,.table-detail,.pagination{color:var(--muted);font-size:var(--sm);font-weight:400}
+.footnote{margin:16px 0}
+.table-detail{display:block;margin-top:4px;line-height:1.55}
+.mono,.command,.token,.break-anywhere,td,th,dd,label,legend,.facts{overflow-wrap:anywhere;white-space:normal;min-width:0;max-width:100%}
+.mono,.command,.code{font-family:var(--font);font-variant-numeric:tabular-nums}
+.command{background:var(--soft);display:block;padding:16px;border-radius:var(--control);margin:16px 0}
+.code{display:block;font-size:18px;word-break:break-all}
+#issued{padding:0 0 18px;margin-bottom:24px;border-bottom:1px solid var(--line)}
+.create[open]{width:100%}
+.create .sheet-body{max-width:440px}
+.invite-form>.choices button{min-height:44px}
+.invite-form [data-expiry]:empty{margin:16px 0}
+[aria-busy=true] .primary{opacity:.6;cursor:wait}
+.info dt{flex-shrink:1;min-width:4em}
+dialog .check,dialog .checkbox{margin-bottom:12px}
+dialog .sheet-body>.section:first-child{margin-top:0}
+dialog>.dialog-head h2:focus{outline:none}
+.sheet-body button[form="logout"]{margin-top:22px}
+.between>*{min-width:0}
+.job-filters{gap:0 8px}
+.job-filters .quick-filter{margin:0}
+.record .sheet-body{max-width:640px}
+.header-links{display:flex;gap:8px 18px;flex-wrap:wrap}
+.surface article+article{border-top:1px solid var(--line);padding-top:18px;margin-top:24px}
+.record .info dt{flex-shrink:0}
+.ledger .row>form{flex:none}
+.ledger .row>form>.text-link{white-space:nowrap}
+#main .sheet-body .info{max-width:640px}
+.fold>.credential-form{margin-top:16px}
+.filters.quick-filter .chip[aria-current]:hover{color:var(--paper);background:var(--ink)}
+.sheet-body .row:last-child .copy{border-bottom-color:var(--divider)}
+.tools [data-theme][aria-pressed=true] svg{fill:var(--ink)}
+/* 核对页与记录详情 */
+.surface{margin-block:0 24px;min-width:0}
+.surface>h2{padding:10px 0 12px;border-bottom:1px solid var(--line);margin:0 0 12px}
+.surface>p+.actions,.surface>.button,.surface>.credential-form,.surface>p+.button{margin-top:16px}
+.surface>p+p{margin-top:10px}
+.surface+.surface{margin-top:24px}
+.surface:last-child{margin-bottom:0}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));column-gap:24px;row-gap:16px;margin:18px 0}
+.facts div{min-width:0}
+.facts dt{font-size:var(--sm);color:var(--muted);margin-bottom:4px}
+.facts dd{font-size:14px;font-weight:500}
+.notice{margin:12px 0;padding:14px 0;border-block:1px solid var(--line);color:var(--ok)}
+.notice.error,.error,.bad{color:var(--danger)}
+.alert a{text-decoration:underline}
+.notice strong,.notice small{display:block}
+.weight{font-weight:600}
+.badge{font-size:var(--sm);white-space:normal;font-weight:500}
+.good{color:var(--ok)}
+.off{color:var(--muted)}
+/* 表单 */
+.btn,.button,button.primary,button.secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-radius:var(--control);padding:10px 18px;font-weight:500;text-align:center;max-width:100%;overflow-wrap:anywhere}
+button.primary,.button.primary{background:var(--accent);color:var(--on);font-weight:600}
+button.secondary,.button.secondary{background:var(--soft);color:var(--ink)}
+button.primary.danger{background:var(--danger)}
+a.text-link,button.text-link{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--accent);font-size:14px;font-weight:500}
+a.text-link.red,button.text-link.red{color:var(--danger)}
+label:not(.search,.choices label){display:flex;flex-direction:column;gap:8px;font-size:14px}
+label.checkbox:not(.search){display:flex;align-items:center;flex-direction:row;gap:10px;min-height:44px;cursor:pointer}
+.checkbox input:disabled{cursor:default}
+.choices label{position:relative;flex:1;cursor:pointer}
+.choices label span{display:grid;place-items:center;white-space:nowrap;min-height:38px;padding:4px 12px;color:var(--muted);font-size:var(--sm);border-radius:8px}
+.choices input:checked+span{color:var(--ink);background:var(--sheet);font-weight:600}
+.choices input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
+fieldset{min-width:0;border:0;margin:0;padding:0}
+fieldset.choices{padding:4px}
+.credential-form,.configuration-grid fieldset{display:grid;gap:16px;max-width:540px;min-width:0}
+.credential-form>button{justify-self:start}
+.credential-form fieldset,.configuration-grid fieldset{border-top:1px solid var(--line);padding-top:12px}
+legend{font-size:14px;font-weight:600;padding:0 14px 0 0}
+.filter-form,.inline-form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px}
+.filter-form>label,.inline-form>label{flex:1 1 180px}
+.filter-form input,.inline-form input,.configuration-form input:not([type=checkbox]),.configuration-form select,.credential-form input:not([type=checkbox]){width:100%}
+.configuration-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px 28px;margin:16px 0}
+.configuration-form .actions,.surface>.actions{margin-block:16px}
+.configuration-form h3{margin:18px 0 0;color:var(--muted);font-size:14px}
+.field-hint{font-size:var(--label)}
+.field-hint.inactive{color:var(--danger)}
+:focus-visible{outline-offset:2px}
+/* 页面列表在窄屏改为字段名和值两列，保留同一份表单和编号。 */
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;table-layout:fixed}
+th,td{text-align:left;vertical-align:top;min-width:0}
+.ledger td{padding:0}
+.table-wrap table:not(.ledger){font-size:14px}
+.table-wrap th,.table-wrap td{padding:14px 10px;border-bottom:1px solid var(--line)}
+.table-wrap th{font-size:var(--sm);color:var(--muted);font-weight:500}
+.table-wrap :is(th,td):first-child{padding-left:0}
+.table-wrap :is(th,td):last-child{padding-right:0}
+.table-wrap .actions{gap:8px 16px}
+.table-wrap td .mono{font-size:var(--sm)}
+.table-wrap .checkbox span{min-width:0}
+.table-wrap .empty,.ledger .empty,.empty{padding:36px 12px;text-align:center;color:var(--muted)}
+.pagination{margin:20px 0;display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.pagination a{font-size:var(--sm)}
+:target{scroll-margin-top:24px}
+tr:target,.record:target{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.stack-row{display:grid;gap:6px;border-block-end:1px solid var(--line);padding:12px 0}
+.stack-row .row .copy{border:0}
+.job-filters{margin-bottom:0}
+.job-filters+.section{margin-top:10px}
+.job-filters .fold{margin:0}
+.job-filters .filters{align-items:center}
+summary.chip{cursor:pointer}
+.quick-filter{margin-bottom:8px}
+.quick-filter .chip{min-height:44px}
+.quick-filter [aria-current]{background:var(--ink);color:var(--paper)}
+.strip{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}
+@media(hover:hover){
+ button.primary:not(:disabled):hover,.button.primary:hover{background:color-mix(in srgb,var(--accent) 92%,var(--ink))}
+ .text-link:hover{text-decoration:underline;text-underline-offset:4px}
+ .record>summary:hover,.table-wrap tbody tr:hover,.button.secondary:hover,button.secondary:hover{background:var(--soft)}
+}
+@media(max-width:1099px){
+ .table-wrap table:not(.ledger),.table-wrap tbody,.table-wrap tr,.table-wrap td{display:block;width:100%}
+ .table-wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .table-wrap tr{padding:12px 0;border-bottom:1px solid var(--line)}
+ .table-wrap td{border:0;padding:5px 0}
+ .table-wrap td[data-label]{display:grid;grid-template-columns:minmax(70px,23%) minmax(0,1fr);align-items:baseline;column-gap:12px}
+ .table-wrap td[data-label]::before{content:attr(data-label);color:var(--muted);font-size:var(--sm);grid-row:1 / span 12}
+ .table-wrap td[data-label]>*{grid-column:2}
+ .table-wrap tr:last-child{border:0}
+}
+@media(max-width:879.98px){
+ .enhanced-ui #new:not([open])>summary{display:none}
+ #main>header{min-height:64px;margin-bottom:6px;padding:18px 0 10px}
+ #main>header h1 small{font-size:var(--label)}
+ #main .tools{margin-top:8px;margin-left:4px}
+ .choices label span{min-height:44px;padding-inline:8px}
+ .toolbar .choices{flex-wrap:nowrap}
+ .toolbar .btn{min-height:44px;padding-inline:12px;font-size:14px}
+ .filter-form .btn,.inline-form .btn,.credentials .btn{flex:1}
+ .actions{gap:10px 14px}
+ .pagination{gap:10px}
+ .filters .chip{min-height:44px}
+ .sheet-body .row .copy{flex-wrap:wrap}
+ form .actions>button.primary{flex:1 1 auto}
+}
+@media(max-width:520px){
+ .facts{grid-template-columns:1fr}
+ .facts>div{display:flex;justify-content:space-between;gap:14px}
+ .facts dt{flex:none;max-width:40%}
+ .facts dd{text-align:right}
+ .choices label span{padding-inline:6px}
+ .filter-form>label{flex-basis:100%}
+ .toolbar input{font-size:16px}
+ .toolbar .search{flex-basis:100%}
+ #main>header h1[aria-label="服务概况"] small{display:block;margin:4px 0 0}
+ #main>header h1{min-height:30px}
+}
+@media(prefers-color-scheme:dark){
+ html:not(.enhanced-ui):not([data-dark]){color-scheme:dark}
+}
