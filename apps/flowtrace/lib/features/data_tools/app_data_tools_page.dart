@@ -112,25 +112,30 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
     );
   }
 
-  /// Waits (bounded) for an automatic sync run to finish, so a pull right
-  /// after an import or undo does not fail with `sync_busy`.
-  Future<void> _syncIdle(StageImportLease lease) async {
-    for (var i = 0; i < 40 && app.syncEngine.busy; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
+  /// Wait for a concurrent automatic sync without treating a busy ledger
+  /// as a lost connection. Revalidate this route and identity on every wake.
+  Future<T> _afterSync<T>(SyncLease lease, Future<T> Function() action) async {
+    final timer = Stopwatch()..start();
+    while (app.syncEngine.busy && timer.elapsed < const Duration(seconds: 45)) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
       lease.check();
     }
+    lease.check();
+    return action();
   }
+
+  Future<void> _refreshLedger(SyncLease lease, {bool fresh = false}) =>
+      _afterSync(
+        lease,
+        () => app.syncEngine.pullLatest(lease, requireFreshGroup: fresh),
+      );
 
   Future<void> _stageChanged(StageImportLease lease) async {
     lease.check();
     if (!lease.data.supportsGroupPull) {
       throw const ApiFailure('group_capability_required', '当前服务器尚未支持完整导入刷新。');
     }
-    await _syncIdle(lease);
-    await app.syncEngine.pullLatest(
-      lease.toSyncLease(),
-      requireFreshGroup: true,
-    );
+    await _refreshLedger(lease.toSyncLease(), fresh: true);
     lease.check();
   }
 
@@ -259,7 +264,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
         await app.dataTools.refreshRemoteUndo(lease, batch.batchId);
       }
     }
-    await app.syncEngine.pullLatest(_sync(lease));
+    await _refreshLedger(_sync(lease));
     lease.check();
     final remaining = await DataToolsLocalRefresh(app.dataTools).reconcile(
       lease,
@@ -277,7 +282,8 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
     if (app.identity?.serverIdentity?.supportsStagedImports == true) {
       final config = AssetConfigRepository(
         AssetConfigStore(app.repository),
-        refreshPermissions: app.syncEngine.refreshScopes,
+        refreshPermissions: (sync) =>
+            _afterSync(sync, () => app.syncEngine.refreshScopes(sync)),
       );
       final snapshot = await config.refresh(
         _sync(lease),
@@ -378,7 +384,7 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
       lease.check();
       effectiveUndo = undo || current?.phase == 'undone';
     }
-    await app.syncEngine.pullLatest(_sync(lease));
+    await _refreshLedger(_sync(lease));
     lease.check();
     if (result == null) return;
     await DataToolsLocalRefresh(app.dataTools).acknowledge(

@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-12-20 本地 0.1.3+4 的普通 Web 包已封装，45 个资源逐项核对，未更新线上站点。
+
 2026-10-27普通main的Web0.1.2+3已生产更新，来源abb4688，release为`87a2eaf11e270bba7d9b731161c3500e1ccc3bba41bda6c991abc83bd5508725`，40运行资源加manifest/worker共42文件。先校验一致备份，再切新不可变目录；所有运行资源真实HTTPS取回hash正确，后端/身份/配置及Nginx保持。用户先保存编辑并使用应用内更新提示，不清空站点资料。合成导入及生产匿名页面实看与普通登录/真实账本导入分别留边界，见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。
 
 2026-10-25工作区favicon及192/512普通、maskable图标已换成“流线 F”，manifest的主题/背景色和HTML theme-color统一为`#3593FD`。maskable每侧增加8%背景边距，亮色标记实测最远半径约0.365图宽，位于0.4安全圆内；本地真实IAB已查看16–64px和圆形/圆角裁切。源码和导出说明见[图标说明](../../apps/flowtrace/assets/branding/README.md)。本包没有运行Flutter构建或seal，也没有修改任何已冻结Web包/生产资源；以下仍是现行生产版本。

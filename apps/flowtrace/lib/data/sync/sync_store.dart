@@ -1375,11 +1375,11 @@ final class SyncStore {
             .cast<String>()
             .where((id) => !scopes.contains(id))
             .toList();
-        await (db.update(
-          db.syncStates,
-        )..where((t) => t.spaceId.equals(space.id))).write(
-          SyncStatesCompanion(revokedScopesJson: Value(jsonEncode(revoked))),
-        );
+        final next = jsonEncode(revoked);
+        if (current.revokedScopesJson == next) return;
+        await (db.update(db.syncStates)
+              ..where((t) => t.spaceId.equals(space.id)))
+            .write(SyncStatesCompanion(revokedScopesJson: Value(next)));
       });
 
   Future<void> requireRebuild(DataSpace space, String reason) => db.atomicWrite(

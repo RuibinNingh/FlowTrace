@@ -307,6 +307,9 @@ class StageImportFlow extends ChangeNotifier {
   Timer? _pollTimer;
   DateTime? _pollSince;
   String? _pollStatus;
+  int _transientFailures = 0;
+  bool get canRetryStatus => _transientFailures > 0 && _selected != null;
+  Future<void> retryStatus() => _run(_tick);
 
   // ---------------------------------------------------------------- getters
 
@@ -1487,6 +1490,7 @@ class StageImportFlow extends ChangeNotifier {
     _sourceBooksPage = null;
     _imageBooks.clear();
     _jobs = null;
+    _transientFailures = 0;
     _previewRows.clear();
     _previewBySource.clear();
     _totals = StagePreviewTotals();
@@ -1509,7 +1513,10 @@ class StageImportFlow extends ChangeNotifier {
     final generation = _generation;
     _busy = true;
     _busyLabel = null;
-    if (!quiet) _message = null;
+    if (!quiet) {
+      _message = null;
+      _transientFailures = 0;
+    }
     _notify();
     StageImportLease? lease;
     try {
@@ -1521,10 +1528,32 @@ class StageImportFlow extends ChangeNotifier {
       _userScope = lease.data.space.userId;
       _loaded = true;
       await action(lease);
+      if (generation == _generation && _transientFailures > 0) {
+        _transientFailures = 0;
+        _message = null;
+      }
     } catch (error) {
       if (generation == _generation &&
           (lease == null || lease.data.isCurrent())) {
         _fail(error);
+        // An accepted job may outlive its HTTP response. Re-read the
+        // authoritative stage, never auto-submit an apply or undo.
+        if (_selected?.batchId != null &&
+            error is ApiFailure &&
+            (error.offline ||
+                (error.status ?? 0) >= 500 ||
+                const {
+                  'group_pending',
+                  'sync_busy',
+                  'stage_projection_pending',
+                }.contains(error.code))) {
+          _transientFailures++;
+          _message = _transientFailures < 4
+              ? '正在重新连接，稍后会自动更新进度。'
+              : '暂时无法更新进度，请检查网络后重试。';
+        } else {
+          _transientFailures = 0;
+        }
       }
     } finally {
       if (generation == _generation) {
@@ -1905,6 +1934,7 @@ class StageImportFlow extends ChangeNotifier {
         _disposed) {
       return false;
     }
+    if (_transientFailures != 0) return _transientFailures < 4;
     final status = record.remote?.status;
     return {
           'uploaded',
@@ -1942,7 +1972,12 @@ class StageImportFlow extends ChangeNotifier {
       _pollSince = DateTime.now();
     }
     final elapsed = DateTime.now().difference(_pollSince ?? DateTime.now());
-    _pollTimer = Timer(elapsed < fastWindow ? fastPoll : slowPoll, () {
+    final delay = _transientFailures > 0
+        ? Duration(seconds: 1 << (_transientFailures - 1))
+        : elapsed < fastWindow
+        ? fastPoll
+        : slowPoll;
+    _pollTimer = Timer(delay, () {
       _pollTimer = null;
       if (_busy) {
         _schedulePoll();

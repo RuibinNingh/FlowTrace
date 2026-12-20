@@ -8,12 +8,107 @@ import 'package:flowtrace/data/data_tools/data_tools_repository.dart';
 import 'package:flowtrace/data/local/app_database.dart';
 import 'package:flowtrace/data/local/local_repository.dart';
 import 'package:flowtrace/data/sync/snapshot_protocol.dart';
+import 'package:flowtrace/data/sync/group_store.dart';
 import 'package:flowtrace/data/sync/sync_engine.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
 
 import 'group_store_test.dart' show publication, copy, id;
 
 void main() {
+  for (final scenario in [
+    'current',
+    'new revision',
+    'role',
+    'permission',
+    'interrupted',
+    'forced import',
+  ]) {
+    test(
+      'only an unchanged, complete cut skips empty groups: $scenario',
+      () async {
+        final manifest = publication().manifest;
+        final space = DataSpace(
+          server: ServerAddress.parse('https://isolated.example'),
+          serverInstanceId: manifest.instanceId,
+          userId: manifest.userId,
+        );
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        final repo = LocalRepository(db);
+        final store = SyncStore(repo);
+        final engine = SyncEngine(store);
+        await repo.registerSpace(space);
+        await store.configure(space, manifest.clientId, manifest.epoch);
+        final head = {space.userId: '2'};
+        await store.applyPullPage(
+          space,
+          manifest.epoch,
+          [],
+          finalPage: true,
+          checkpoint: head,
+        );
+        final calls = <String>[];
+        var initial = true;
+        final lease = SyncLease(
+          space: space,
+          clientId: manifest.clientId,
+          epoch: manifest.epoch,
+          supportsGroupPull: true,
+          isCurrent: () => true,
+          request: (method, path, {body, bodyJson}) async {
+            calls.add(path);
+            if (path != '/sync/scopes') throw StateError('group requested');
+            return {
+              'sync_epoch': manifest.epoch,
+              'requires_rebuild': false,
+              'revoked_scope_ids': [],
+              'scopes': [
+                {
+                  'scope_id': space.userId,
+                  'kind': 'user',
+                  'role': !initial && scenario == 'role' ? 'viewer' : 'owner',
+                  'revision': !initial && scenario == 'new revision'
+                      ? '3'
+                      : '2',
+                  'permission_version': !initial && scenario == 'permission'
+                      ? '2'
+                      : '1',
+                },
+              ],
+            };
+          },
+        );
+        await engine.refreshScopes(lease);
+        initial = false;
+        calls.clear();
+        if (scenario == 'interrupted') {
+          await GroupPullStore(store).begin(
+            space,
+            id(8888),
+            clientId: manifest.clientId,
+            epoch: manifest.epoch,
+            cursors: head,
+            isCurrent: () => true,
+          );
+        }
+        if (scenario == 'current') {
+          final report = await engine.synchronize(lease);
+          expect(report.applied, 0);
+          expect(calls, ['/sync/scopes', '/sync/scopes']);
+        } else {
+          await expectLater(
+            scenario == 'forced import'
+                ? engine.pullLatest(lease, requireFreshGroup: true)
+                : engine.synchronize(lease),
+            throwsStateError,
+          );
+          expect(calls.first, '/sync/scopes');
+          expect(calls.last, startsWith('/sync/group-pulls'));
+        }
+      },
+    );
+  }
+
   for (final throughImport in [false, true]) {
     test(
       'negotiated pullLatest uses atomic groups from empty cursors and leaves frozen outbox untouched (import bridge: $throughImport)',

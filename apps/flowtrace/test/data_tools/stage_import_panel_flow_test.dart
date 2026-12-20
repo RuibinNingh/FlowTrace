@@ -271,6 +271,33 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+  testWidgets('预览请求已到达但回执超时，会自动读取结果且不重复提交', (tester) async {
+    final rig = MutationRig();
+    await rig.init();
+    addTearDown(rig.close);
+    final lease = delegateLease(rig.lease, (method, path, next) async {
+      final endpoint = Uri.parse(path).pathSegments.last;
+      if (endpoint == 'jobs') {
+        return {
+          'stage_id': rig.source.stageId,
+          'stage_version': 1,
+          'jobs': [jobMetadata('preview', 'succeeded', 76)],
+        };
+      }
+      final result = await next();
+      if (endpoint == 'preview') {
+        throw const ApiFailure('timeout', 'lost', offline: true);
+      }
+      return result;
+    });
+    await mount(tester, rig.source, lease);
+    await frames(tester, 40);
+    expect(rig.bodies['preview'], hasLength(1));
+    expect(rig.bodies['apply'], isNull);
+    expect(find.byKey(const Key('import-message')), findsNothing);
+    expect(find.byKey(const Key('import-apply')), findsOneWidget);
+  });
+
   testWidgets('预览自动生成；一次点击即导入（无确认框）；撤销必须确认', (tester) async {
     final rig = MutationRig();
     await rig.init();

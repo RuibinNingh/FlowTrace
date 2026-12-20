@@ -35,8 +35,11 @@ android {
             applicationIdSuffix = ".dev"
         }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // The previously distributed Alpha APK uses .dev. Retain its
+            // package identity only for an explicitly requested Alpha upgrade.
+            if (providers.environmentVariable("FLOWTRACE_ALPHA_UPGRADE").orNull == "true") {
+                applicationIdSuffix = ".dev"
+            }
             signingConfig = signingConfigs.getByName("debug")
         }
     }

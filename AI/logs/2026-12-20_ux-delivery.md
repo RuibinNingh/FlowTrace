@@ -2,7 +2,7 @@
 
 > **任务**
 > - 标识：ux-delivery
-> - 状态：进行中
+> - 状态：本地交付，未推送、未部署
 
 ## 背景
 
@@ -58,6 +58,13 @@ I1/I2 按契约先行实施，新增 0017_import_stats，隔离库迁移与 test
 - 首轮后端单库 1454 通过、44 失败、5 错误、5 跳过。改为每套运行环境使用新库，并将备份、恢复和迁移目标分开。工作区脚本 `server/.venv/Scripts/python.exe work/ux-delivery/regress.py` 按 18 套环境互斥覆盖 server/tests 全部 135 个测试文件，最终 1508 项全部通过（groups-3.log）。`pytest -q tests/contracts` 21 项及 113 子测试通过。Ruff 检查服务端代码和测试通过。
 - 根据用户补充，官方为 home，登录前和设置均可选自建，切换不转移凭据。正式 Web 首次启动时检查登录表单，改为页内选择避免弹层语义干扰。精简草稿空态、导入多分类提示。定向 Flutter 身份、偏好、根组件、导入和 UI 共 202 项通过，空态改动后再测 63 项通过，`flutter analyze --no-pub lib test` 清洁。真实 Flutter VM 两个会话失回执、冲突和墓碑检查通过（live-sync-3.log）。
 
+### 正式入口联调与 0.1.3+4 本地交付
+
+- 用户补充“没问题就交付吧 / Windows,APK,还有网页端”“快点 / 不需要验证太多”。沿用官方 home 与已保存自建地址，按要求缩短最终验证。
+- 真实回环 PostgreSQL、API 和 0.5 秒 worker 加 Chrome 普通入口观察到 105 行合成 Excel 导入完成、精确查看 105 笔，排除另记的 57 元，含 3 笔退款。双会话实测新增和删除后的撤销通过，变更通知 123–554 ms，保存到另一端可见约 9–15 秒，早期高负载约 29 秒。导入目录和后台同步争用已修复。后一次双会话旅程通过遮盖分类页，遇到一次分组 503 及状态请求超时，未走完整条旅程。新增超时后重新查询及手动重试。对应 Flutter 分组、权限、导入等 173 通过，修正一处无效非空断言。最后 `flutter test --no-pub test/data_tools/stage_import_panel_flow_test.dart` 13 项通过，含丢回执恢复且不重复提交。联调工具见 tests/e2e/ux-overhaul/live_service.py 和 live_journey.cjs，运行证据见 outputs/validation/ux-delivery。关闭本次隔离服务、模拟器与临时数据库。
+- `flutter build windows --release` 加 Package-FlowTrace.ps1，x64 未签名。Android 首版标识不符，改用构建进程环境开关 FLOWTRACE_ALPHA_UPGRADE=true 和 `flutter build apk --release`。aapt 与 apksigner 确认 .dev、code 4、ARM64 / ARMv7 / x86_64，沿用 0.1.2+3 调试证书。此前候选曾在 Android 14 模拟器启动。Web 用 `flutter build web --release --no-pub --pwa-strategy=none --no-web-resources-cdn` 和 seal_release.py，45 资源复核，构建有 Cupertino 字体提示。服务端 `python -m build --wheel --no-isolation`，检查含 0017、0018、模板和样式。未升级线上。
+- 三端及配套服务在 `outputs/releases/FlowTrace-0.1.3+4/`，SHA-256 详见 SHA256SUMS.txt。Windows 为 39044573924802916597a8a92ea15645661f632591529dd760b658d14a0541b0，APK 为 fa78764e6db95742690e71226077633ba739714a2cc6a4e3d0bd7f93e081bb30，Web ZIP 为 5f978029921b3b5d682887badd9f44f975d8fb967144e2df57256897e6f95693。
+
 ## 未执行验证
 
-本任务不含线上配置变更、生产部署、真实账本操作或推送。分阶段验证随进度补记。
+本任务不含线上配置变更、生产部署、真实账本操作或推送。最后修复后没有再跑全量客户端、完整双会话旅程或原生平台升级。Windows 未做最终启动检查，Android 未做真机验收。

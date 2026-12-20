@@ -1,8 +1,10 @@
 # 流迹 Flutter 客户端
 
-当前已接入 Android/Web/Windows 共用工程、本地 SQLite 草稿与迁移、资料空间隔离、邀请码注册和登录、设备会话、主题及手动同步入口。同步页面提供冲突选择和恢复备份核对；算法与真实验收见模块文档。正式记账和完整三平台体验继续按计划开发，本地草稿不会被算为账单。
+本地交付版本为 `0.1.3+4`，包含自动同步、导入预览和账单撤销。首次使用默认官方 home，可在登录前或设置里切换自建服务器。已保存的服务器和本机资料按原有边界保留。Windows x64、Web 和通用 Android APK 使用普通入口，详见[本地交付记录](../../AI/logs/2026-12-20_ux-delivery.md)。
 
-当前版本`0.1.2+3`，Web、Windows和Android ARM64 Debug已统一构建并发布到生产Web/下载入口，包含新版首页/导航/统计与图表，以及钱迹文件超限时自动转完整导入。默认服务器为`https://home.ruibin-ningh.top:18473`，仅没有保存`active_server`时使用；手动地址与独立资料空间保持。下载路径为`/downloads/0.1.2-3/`；APK沿用.dev包名/原Debug证书、versionCode3，Windows未签名。构建、隔离验证及生产备份/回退边界见[本包记录](../../AI/logs/2026-10-27_qianji-auto-import-production.md)。
+Android Alpha 升级包在当前 PowerShell 进程设置 `$env:FLOWTRACE_ALPHA_UPGRADE='true'` 后执行 `flutter build apk --release`，沿用已分发的 .dev 包名与原调试证书。未选择此属性时保留默认包名。仅用于 Alpha 分发，不能当作正式商店签名。
+
+此前的生产版本`0.1.2+3`，Web、Windows和Android ARM64 Debug已统一构建并发布到生产Web/下载入口，包含新版首页/导航/统计与图表，以及钱迹文件超限时自动转完整导入。默认服务器为`https://home.ruibin-ningh.top:18473`，仅没有保存`active_server`时使用；手动地址与独立资料空间保持。下载路径为`/downloads/0.1.2-3/`；APK沿用.dev包名/原Debug证书、versionCode3，Windows未签名。构建、隔离验证及生产备份/回退边界见[本包记录](../../AI/logs/2026-10-27_qianji-auto-import-production.md)。
 
 在本目录运行：
 

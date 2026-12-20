@@ -439,7 +439,13 @@ final class SyncEngine {
     }
   }
 
-  Future<Map<String, String>> _scopes(SyncLease lease) async {
+  Future<Map<String, String>> _scopes(SyncLease lease) async =>
+      (await _inspectScopes(lease)).permissions;
+
+  /// The server returns the current cut and permissions in one snapshot.
+  /// A change to the access set or role always needs a real pull.
+  Future<({Map<String, String> permissions, String? stableHead})>
+  _inspectScopes(SyncLease lease) async {
     final response = await lease.send('GET', '/sync/scopes');
     if (response['sync_epoch'] != lease.epoch) {
       await store.requireRebuild(lease.space, 'epoch_changed');
@@ -454,6 +460,7 @@ final class SyncEngine {
       throw const FormatException('Invalid scope response');
     }
     final versions = <String, String>{};
+    final revisions = <String, String>{};
     final scopeDetails = <Map<String, Object?>>[];
     for (final raw in rawScopes) {
       final scope = syncObject(raw);
@@ -463,7 +470,7 @@ final class SyncEngine {
           !{'owner', 'editor', 'viewer'}.contains(scope['role'])) {
         throw const FormatException('Invalid scope');
       }
-      syncRevision(scope['revision']);
+      revisions[id] = syncRevision(scope['revision']);
       versions[id] = syncRevision(scope['permission_version']);
       scopeDetails.add({
         'scope_id': id,
@@ -505,46 +512,91 @@ final class SyncEngine {
       lease.check();
       await onScopeRevoked?.call(lease.space, id);
     }
-    await store.restoreScopeAccess(lease.space, versions.keys.toSet());
-    lease.check();
-    await store.db.atomicWrite(() async {
-      for (final entry in versions.entries) {
-        if (oldVersions.containsKey(entry.key) &&
-            oldVersions[entry.key] != entry.value) {
-          await store.invalidateReceiptEvidenceForScope(lease.space, entry.key);
-        }
-      }
-      await store.repository.writeSetting(
-        'sync.scopes.${lease.space.id}',
-        canonicalSyncJson(versions),
-      );
-      await store.repository.writeSetting(
-        'sync.scope-details.${lease.space.id}',
-        canonicalSyncJson({
-          'version': 1,
-          'epoch': lease.epoch,
-          'scopes': scopeDetails,
-        }),
-      );
+    final wasRevoked = current != null && current.revokedScopesJson != '[]';
+    if (wasRevoked || revoked.isNotEmpty) {
+      await store.restoreScopeAccess(lease.space, versions.keys.toSet());
+    }
+    final detailsKey = 'sync.scope-details.${lease.space.id}';
+    final permissionsJson = canonicalSyncJson(versions);
+    final details = canonicalSyncJson({
+      'version': 1,
+      'epoch': lease.epoch,
+      'scopes': scopeDetails,
     });
+    final unchanged =
+        prior == permissionsJson &&
+        await store.repository.readSetting(detailsKey) == details;
+    lease.check();
+    if (!unchanged) {
+      await store.db.atomicWrite(() async {
+        lease.check();
+        for (final entry in versions.entries) {
+          if (oldVersions.containsKey(entry.key) &&
+              oldVersions[entry.key] != entry.value) {
+            await store.invalidateReceiptEvidenceForScope(
+              lease.space,
+              entry.key,
+            );
+          }
+        }
+        await store.repository.writeSetting(
+          'sync.scopes.${lease.space.id}',
+          permissionsJson,
+        );
+        await store.repository.writeSetting(detailsKey, details);
+        lease.check();
+      });
+    }
     if (response['requires_rebuild'] == true) {
       await store.requireRebuild(lease.space, 'resync_required');
       throw const ApiFailure('resync_required', '此设备需要重建同步资料，本机数据已保留。');
     }
-    return versions;
+    return (
+      permissions: versions,
+      stableHead: unchanged && revoked.isEmpty && cleanup.isEmpty && !wasRevoked
+          ? canonicalSyncJson(revisions)
+          : null,
+    );
+  }
+
+  /// Avoid building a remote group just to receive an empty delta. Never
+  /// bypass an unfinished transfer, deferred cleanup, or an import's forced
+  /// fresh group. A notification alone cannot establish this condition.
+  Future<void> _pullIfBehind(SyncLease lease, String? stableHead) async {
+    lease.check();
+    final current = await store.state(lease.space);
+    if (current != null &&
+        current.status == 'active' &&
+        current.epoch == lease.epoch &&
+        current.clientId == lease.clientId &&
+        stableHead != null &&
+        canonicalSyncJson(syncVector(jsonDecode(current.cursorsJson))) ==
+            stableHead &&
+        (await _groups.store.listActive(
+          lease.space,
+          clientId: lease.clientId,
+          epoch: lease.epoch,
+        )).isEmpty &&
+        (await _groups.store.listCleanup(lease.space)).isEmpty) {
+      lease.check();
+      return;
+    }
+    lease.check();
+    await _groupPull(lease);
   }
 
   Future<SyncReport> _run(SyncLease lease) async {
     lease.check();
     await store.configure(lease.space, lease.clientId, lease.epoch);
     try {
-      final scopes = await _scopes(lease);
+      final observed = await _inspectScopes(lease);
+      final scopes = observed.permissions;
       final current = await store.state(lease.space);
       if (current == null || current.status != 'active') {
         throw const ApiFailure('resync_required', '本机备份已保留，请先处理恢复。');
       }
       if (lease.supportsGroupPull) {
-        await _groupPull(lease);
+        await _pullIfBehind(lease, observed.stableHead);
       } else if (syncVector(jsonDecode(current.cursorsJson)).isEmpty) {
         await _snapshot(lease, scopes);
       } else {
@@ -682,8 +734,12 @@ final class SyncEngine {
           rethrow;
         }
       }
-      final fresh = await _scopes(lease);
-      await _authorizedPull(lease, fresh);
+      final fresh = await _inspectScopes(lease);
+      if (lease.supportsGroupPull) {
+        await _pullIfBehind(lease, fresh.stableHead);
+      } else {
+        await _authorizedPull(lease, fresh.permissions);
+      }
       return SyncReport(
         applied: applied,
         conflicts: (await store.conflicts(lease.space)).length,

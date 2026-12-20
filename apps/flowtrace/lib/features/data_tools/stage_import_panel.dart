@@ -458,7 +458,11 @@ class StageImportPanelState extends State<StageImportPanel>
                 key: const Key('import-message'),
                 message: flow.message!,
                 danger: true,
-                onClose: flow.dismissMessage,
+                action: flow.canRetryStatus ? '重试' : null,
+                onAction: flow.canRetryStatus && !flow.busy
+                    ? flow.retryStatus
+                    : null,
+                onClose: flow.canRetryStatus ? null : flow.dismissMessage,
               ),
             ),
           )
