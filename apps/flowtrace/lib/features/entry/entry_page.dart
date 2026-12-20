@@ -11,6 +11,8 @@ import '../../core/config/data_space.dart';
 import '../../core/money/currency_catalog.dart';
 import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../data/ledger/ledger_batch.dart';
+import '../shared/bill_undo.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../data/assets/asset_config_store.dart';
 import '../../data/ledger/ledger_validation.dart' show ordinaryFundAccountKinds;
@@ -710,8 +712,9 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       if (_isEditing && _editingBaseRevision == null) {
         throw const DomainError('draft.missing_revision');
       }
-      await widget.app.ledger.save(
-        widget.space,
+      final savedId = _entityId, space = widget.space, app = widget.app;
+      final operation = await app.ledger.save(
+        space,
         entityType: 'bill',
         scopeId: widget.bookId,
         entityId: _entityId,
@@ -724,6 +727,19 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       }
       if (!mounted || !_current) return;
       _dirty = false;
+      if (!_isEditing) {
+        showBillUndo(
+          context,
+          app,
+          space,
+          again ? '已记一笔，接着记下一笔' : '已记一笔',
+          (current) => LedgerBatchService(
+            app.ledger,
+          ).undoCreation(space, savedId, operation, isCurrent: current),
+        );
+      } else {
+        showFtToast(context, '修改已保存');
+      }
       if (again && !_isEditing) {
         setState(() {
           _entityId = const Uuid().v4();
@@ -735,7 +751,6 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
           _attachments = [];
           _dirty = false;
         });
-        showFtToast(context, '已记一笔，接着记下一笔');
       } else {
         _finished = true;
         setState(() => _allowPop = true);
@@ -1500,6 +1515,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
             key: const Key('entry-date'),
             icon: Icons.calendar_today_outlined,
             onTap: _busy ? null : _pickDay,
+            onLongPress: _busy ? null : _date,
           ),
           if (_showAssets && !_twoAccounts && _type != 'balance_adjustment')
             FtPillButton(

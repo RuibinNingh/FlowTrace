@@ -275,16 +275,24 @@ class FtTag extends StatelessWidget {
 
 /// 一行“标签”式的轻按钮（记一笔里的“今天”“微信零钱”“更多”）。
 class FtPillButton extends StatelessWidget {
-  const FtPillButton(this.label, {required this.onTap, this.icon, super.key});
+  const FtPillButton(
+    this.label, {
+    required this.onTap,
+    this.onLongPress,
+    this.icon,
+    super.key,
+  });
   final String label;
   final IconData? icon;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
     return InkWell(
       borderRadius: BorderRadius.circular(FlowRadius.pill),
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 14),

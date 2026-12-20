@@ -14,17 +14,23 @@
 
 管理、筛选、批量维护、移动、图片导出、保护与诊断已使用共享组件。原有 3 个样式例外全部移除。导入预览及完成页遵守金额遮盖，按新增目标编号打开本地搜索。
 
+记账、再记和详情删除提供短时撤销。撤销新增通过正常删除，撤销详情删除只取消尚未冻结的原操作。保留删除前确认，按设计规范第 5 节修正了组件手册的相反示例。日期长按打开日历。
+
 ## 影响文件
 
 原型 app.js、计划文档、客户端 test/receipts 和 lib/data/receipts（仅补花括号）。核对退款、客户端模块，业务规则未改。
 
 同步核对客户端、组件、管理、流水维护、诊断、偏好、数据工具及本地账务模块。改动在 apps/flowtrace/lib/features 对应目录、ui、data/ledger/ledger_query.dart 和对应测试，模块职责和 AI/README.md 路径不变。
 
+第二批核对本地账务、客户端同步、流水维护、记账、组件手册和模块。客户端入口不变。
+
 ## 已执行验证
 
 基线 flutter --no-version-check test --no-pub --reporter expanded。修正后 flutter --no-version-check test --no-pub test/receipts/receipt_history_repository_test.dart 17 通过。node --check 验证原型脚本。
 
 Chrome 可点击示例的管理、搜索等九处截图见 outputs/validation/ux-delivery/demo-*.png。flutter test --no-pub test/management test/ui test/protection test/diagnostics test/preferences 46 通过，修正页签误切换，改为分段切换。test/entry 下 search_preferences、search_page、book_move_page 与 test/ui 17 通过，批量核对时去掉被弹窗盖住的持续动画。test/data_tools 134 通过，新增遮盖文本、无障碍节点与新增非重复 ID 测试，修正测试句柄释放时机。上述范围 analyze 无问题。
+
+撤销定向 29 项通过。flutter test --no-pub test/ledger test/entry test/app test/sync 首轮 183 通过、日历补记提示 1 失败。原因是宽屏设置提示宽度时依赖主题提供浮动样式，已显式指定浮动。复测 test/entry/statistics_page_test.dart test/entry/search_preferences_test.dart test/ui test/data 205 通过，含详情删除后撤销回到原行。flutter analyze --no-pub lib test 通过。
 
 ## 未执行验证
 

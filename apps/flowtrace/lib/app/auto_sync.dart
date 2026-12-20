@@ -48,7 +48,15 @@ final class AutoSyncController extends ChangeNotifier
   bool needsRecovery = false;
   DateTime? lastSynced;
   int _failures = 0;
-  Timer? _timer, _periodic;
+  Timer? _timer, _periodic, _afterUndo;
+
+  /// A single-bill deletion is queued locally during the undo window.
+  void wakeAfterUndo(Duration delay) {
+    if (!_started || _disposed) return;
+    _afterUndo?.cancel();
+    _afterUndo = Timer(delay, () => _schedule(Duration.zero));
+  }
+
   Duration _timerDelay = Duration.zero;
   bool _started = false, _running = false, _again = false, _disposed = false;
   bool _wasRunnable = false;
@@ -198,6 +206,7 @@ final class AutoSyncController extends ChangeNotifier
     _disposed = true;
     _timer?.cancel();
     _periodic?.cancel();
+    _afterUndo?.cancel();
     if (_started) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

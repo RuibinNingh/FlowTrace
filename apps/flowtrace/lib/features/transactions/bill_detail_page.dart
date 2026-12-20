@@ -7,6 +7,8 @@ import '../../core/money/money.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../data/attachments/attachment_transfer.dart';
 import '../../data/ledger/ledger_batch.dart';
+import '../../data/local/local_repository.dart' show billUndoWindow;
+import '../shared/bill_undo.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../ui/ui.dart';
@@ -86,10 +88,22 @@ class _BillDetailPageState extends State<BillDetailPage> {
         danger: !copied,
       );
       if (!yes || !_current) return;
-      await service.confirm(widget.space, preview);
-      if (mounted && _current) {
-        showFtToast(context, copied ? '已复制一笔账单' : '已删除一笔账单');
-        if (!copied) Navigator.pop(context);
+      final app = widget.app, space = widget.space;
+      if (copied) {
+        await service.confirm(space, preview);
+        if (mounted && _current) showFtToast(context, '已复制一笔账单');
+      } else {
+        final ticket = await service.deleteWithUndo(space, preview);
+        app.autoSync.wakeAfterUndo(billUndoWindow);
+        if (!mounted || !_current) return;
+        showBillUndo(
+          context,
+          app,
+          space,
+          '已删除一笔账单',
+          (current) => service.undoDelete(space, ticket, isCurrent: current),
+        );
+        Navigator.pop(context);
       }
     } catch (_) {
       if (mounted && _current) {

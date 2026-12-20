@@ -263,6 +263,24 @@ final class SyncStore {
     for (final operation in allPending) {
       if (!{'queued', 'sending', 'retry'}.contains(operation.state)) continue;
       final intent = _object(operation.operationJson);
+      if (operation.entityType == 'bill' &&
+          intent['action'] == 'delete' &&
+          operation.state == 'queued' &&
+          operation.frozenRequestJson == null) {
+        final key = billUndoKey(space, operation.operationId);
+        final hold = await repository.readSetting(key);
+        if (hold != null) {
+          final remaining =
+              (int.tryParse(hold) ?? 0) - DateTime.now().millisecondsSinceEpoch;
+          // Keep the original queue order. A clock rollback must not strand it.
+          if (remaining > 0 && remaining <= billUndoWindow.inMilliseconds) {
+            return null;
+          }
+          await (db.delete(
+            db.appSettings,
+          )..where((s) => s.key.equals(key))).go();
+        }
+      }
       // A new local book has no server scope until its own create succeeds.
       // Its children may be saved offline in any order, but cannot send first.
       final creatingBook = creatingBooks[intent['scope_id']];

@@ -10,6 +10,8 @@
 
 ## 读取与角色
 
+2026-12-20 单笔删除先走既有预览与确认，同事务保存 6 秒的发送等待期限。撤销仅作废仍排队、未冻结、无后继的那一项，恢复同一实体和资金投影，优先采用较新的确认影子。创建撤销通过正常删除意图执行，不改已冻结的创建请求。两种撤销都重验权限、实体状态与当前身份。
+
 `LedgerRepository(LocalRepository)` 不创建另一个数据库，不进行网络请求。`read` 通过 `AppDatabase.readSnapshot` 在同一 SQLite 快照读取当前空间的 localEntities、serverShadows、pendingOperations、syncStates 和相关 appSettings；调用者已有事务时复用该快照，不另开读 savepoint。`watch` 观察这五类表，事务提交后重新获取一致视图。`LedgerQuery` 当前支持 bookId、includeArchived、includeDeleted，日期和搜索由页面或后续查询层完成。
 
 `LedgerView` 提供账本、分类、标签、账户、账单、余额映射、epoch、同步状态及待处理数量。`budgets` 返回空间内未删除预算，由调用者按 scopeId 和完整周期筛选。`find` 使用完整空间内实体集合，避免页面过滤后误认为引用不存在。配置按 `(sort_order, entity_id)` 稳定排序；归档父分类和分组使子项有效归档，但不改写子项自身标志。

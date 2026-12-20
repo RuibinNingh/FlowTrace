@@ -139,6 +139,10 @@ void main() {
         ))!,
         isEmpty,
       );
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect((await app.ledger.read(app.space!)).bills, isEmpty);
+      expect(find.text('已撤销'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       app.dispose();
@@ -157,7 +161,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('餐饮'));
-    for (final keys in [<String>[], ['0']]) {
+    for (final keys in [
+      <String>[],
+      ['0'],
+    ]) {
       for (final key in keys) {
         await tester.tap(find.byKey(Key('entry-key-$key')));
       }

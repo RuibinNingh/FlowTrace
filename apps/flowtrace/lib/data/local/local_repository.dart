@@ -149,6 +149,12 @@ final class QueuedCommand {
   }
 }
 
+/// Only the expiry is shared between tabs. The undo handle stays in memory;
+/// closing the app cannot lose an accepted deletion or leak the previous data.
+String billUndoKey(DataSpace space, String operationId) =>
+    'ledger.undo.v1.${space.id}.$operationId';
+const billUndoWindow = Duration(seconds: 6);
+
 final class LocalRepository {
   LocalRepository(this.database);
 

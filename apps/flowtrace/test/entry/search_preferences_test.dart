@@ -100,6 +100,34 @@ Future<void> _close(WidgetTester tester, AppController app) async {
 }
 
 void main() {
+  testWidgets('delete and undo from detail restores the same search row', (
+    tester,
+  ) async {
+    final app = (await tester.runAsync(_fixture))!;
+    final key = find.byKey(const ValueKey('search-bill-$_bill'));
+    try {
+      await _mount(tester, app);
+      await tester.tap(key);
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('bill-detail-delete'));
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除账单'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BillDetailPage), findsNothing);
+      expect(key, findsNothing);
+      expect(find.text('已删除一笔账单'), findsOneWidget);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(find.text('已撤销'), findsOneWidget);
+      expect(key, findsOneWidget);
+      expect((await app.ledger.read(app.space!)).bills.single.id, _bill);
+    } finally {
+      await _close(tester, app);
+    }
+  });
+
   testWidgets(
     'search detail move and an open batch preview obey live exact display and privacy without a ledger write',
     (tester) async {

@@ -363,6 +363,8 @@ void showFtToast(
     ..showSnackBar(
       SnackBar(
         content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        persist: false,
         duration: const Duration(milliseconds: 3200),
         width: wide ? 420 : null,
         action: action == null

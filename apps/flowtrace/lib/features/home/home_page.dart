@@ -236,7 +236,7 @@ class _HomePageState extends State<HomePage> {
         draft?.bookId ?? _bookId ?? _quickEntryView?.books.firstOrNull?.id;
     if (id == null || !_current) return;
     _quickEntryConsumed = true;
-    final saved = await Navigator.push<bool>(
+    await Navigator.push<bool>(
       context,
       MaterialPageRoute<bool>(
         builder: (_) => EntryPage(
@@ -248,12 +248,6 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
-    if (saved == true && mounted && _current) {
-      showFtToast(
-        context,
-        existing == null ? '已记一笔，联网时会自动同步' : '修改已保存',
-      );
-    }
   }
 
   Future<void> _import() async {

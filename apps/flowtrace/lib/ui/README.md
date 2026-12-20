@@ -151,7 +151,7 @@ if (await showFtConfirm(context,
     confirm: '撤销导入')) { ... }
 ```
 
-可逆的操作（记一笔、删除一笔）**不要**弹确认框：直接执行，然后 `showFtToast(context, '已删除一笔账单', action: '撤销', onAction: _restore)`。
+记一笔直接保存。详情页删除一笔先确认，保存和删除完成后都用 `showBillUndo`（`features/shared/bill_undo.dart`）提供短时撤销。不要绕过账务层自己恢复一份副本。日期用 `FtPillButton`，短按弹出常用选项，长按直接打开日历。
 
 ### 4.6 设置项
 

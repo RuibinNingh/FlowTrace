@@ -10,6 +10,7 @@ import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/postings.dart';
 import '../../domain/ledger/timezone_rules.dart';
 import '../local/app_database.dart';
+import '../local/local_repository.dart';
 import '../sync/snapshot_protocol.dart';
 import '../sync/tombstone_proof.dart';
 import 'ledger_projection.dart';
@@ -122,6 +123,20 @@ final class BillBatchException implements Exception {
   @override
   String toString() =>
       'BillBatchException(${issues.values.toSet().join(', ')})';
+}
+
+/// Snapshot for a single, still unsent delete. This is never serialized.
+final class BillDeleteUndo {
+  const BillDeleteUndo._(
+    this._before,
+    this._operationId,
+    this._epoch,
+    this._expires,
+  );
+  final StoredEntity _before;
+  final String _operationId;
+  final String? _epoch;
+  final int _expires;
 }
 
 final class LedgerBatchService {
@@ -426,6 +441,143 @@ final class LedgerBatchService {
       sourceForTarget: sourceForTarget,
       unchanged: unchanged,
     );
+  });
+
+  /// Confirm using the existing permission and revision checks. Delay only
+  /// freezing this single request, never the local ledger or its balance.
+  Future<BillDeleteUndo> deleteWithUndo(
+    DataSpace space,
+    BillBatchPreview preview,
+  ) => _db.atomicWrite(() async {
+    if (preview.items.length != 1 ||
+        preview.items.single.action != BillBatchAction.delete) {
+      throw const DomainError('undo.single_delete_required');
+    }
+    final id = preview.items.single.billId;
+    final before = (await _projection(space)).local[id];
+    if (before == null || before.deleted) {
+      throw const DomainError('undo.changed');
+    }
+    final result = await confirm(space, preview);
+    final op = result.operationIds[id]!;
+    final expires = DateTime.now().add(billUndoWindow).millisecondsSinceEpoch;
+    await repository.repository.writeSetting(
+      billUndoKey(space, op),
+      '$expires',
+    );
+    return BillDeleteUndo._(before, op, preview.epoch, expires);
+  });
+
+  /// Undo by cancelling the exact queued intent and restoring its projection.
+  /// Neither a new entity ID nor a request claiming to un-delete a tombstone
+  /// is allowed. nextPush uses the same write lock, including in another tab.
+  Future<void> undoDelete(
+    DataSpace space,
+    BillDeleteUndo undo, {
+    required bool Function() isCurrent,
+  }) => _db.atomicWrite(() async {
+    final before = undo._before, id = before.entityId;
+    final p = await _projection(space);
+    final op = p.operations(id).lastOrNull;
+    final row = p.local[id];
+    final key = billUndoKey(space, undo._operationId);
+    if (!isCurrent() ||
+        before.spaceId != space.id ||
+        p.rows.syncState?.epoch != undo._epoch ||
+        !p.canWrite('bill', before.scopeId) ||
+        op == null ||
+        op.operationId != undo._operationId ||
+        op.state != 'queued' ||
+        op.attemptCount != 0 ||
+        op.frozenRequestJson != null ||
+        row == null ||
+        !row.deleted ||
+        row.scopeId != before.scopeId ||
+        DateTime.now().millisecondsSinceEpoch >= undo._expires ||
+        await repository.repository.readSetting(key) != '${undo._expires}') {
+      throw const DomainError('undo.changed');
+    }
+    final shadow = p.shadow(before.scopeId, 'bill', id);
+    final earlier = p
+        .operations(id)
+        .where((o) => o.sequence < op.sequence && o.state != 'applied');
+    if (shadow?.deleted == true ||
+        earlier.any((o) => o.state == 'blocked' || o.state == 'rejected') ||
+        p.rows.operations.any(
+          (o) =>
+              o.sequence > op.sequence &&
+              o.state != 'discarded' &&
+              (o.predecessorId == op.operationId ||
+                  ledgerObject(jsonDecode(o.operationJson))['depends_on'] ==
+                      op.operationId),
+        )) {
+      throw const DomainError('undo.changed');
+    }
+    // If a previous edit was acknowledged while the toast was showing,
+    // prefer its current confirmed projection over the pre-ACK local copy.
+    final confirmed = earlier.isEmpty ? shadow : null;
+    await (_db.update(_db.pendingOperations)..where(
+          (t) =>
+              t.spaceId.equals(space.id) & t.operationId.equals(op.operationId),
+        ))
+        .write(const PendingOperationsCompanion(state: Value('discarded')));
+    await (_db.update(_db.localEntities)..where(
+          (t) =>
+              t.spaceId.equals(space.id) &
+              t.entityType.equals('bill') &
+              t.entityId.equals(id),
+        ))
+        .write(
+          LocalEntitiesCompanion(
+            dataJson: Value(confirmed?.dataJson ?? before.dataJson),
+            deleted: const Value(false),
+            serverRevision: Value(confirmed?.revision ?? row.serverRevision),
+            updatedAt: Value(DateTime.now().toUtc()),
+          ),
+        );
+    await (_db.delete(_db.appSettings)..where(
+          (s) =>
+              s.key.equals(key) |
+              s.key.equals('ledger.postings.v1.${space.id}.${op.operationId}'),
+        ))
+        .go();
+    if (!isCurrent()) throw const DomainError('identity_changed');
+  });
+
+  /// Re-check the exact creation, even after an ACK. Subsequent local or
+  /// remote edits must never be deleted by an old save toast.
+  Future<void> undoCreation(
+    DataSpace space,
+    String id,
+    String operationId, {
+    required bool Function() isCurrent,
+  }) => _db.atomicWrite(() async {
+    final p = await _projection(space);
+    final op = p.operations(id).lastOrNull, row = p.local[id];
+    if (!isCurrent() ||
+        op == null ||
+        op.operationId != operationId ||
+        op.entityType != 'bill' ||
+        ledgerObject(jsonDecode(op.operationJson))['action'] != 'create' ||
+        row == null ||
+        row.deleted ||
+        !p.canWrite('bill', row.scopeId) ||
+        (op.state == 'applied' &&
+            (op.appliedRevision != row.serverRevision ||
+                p.shadow(row.scopeId, 'bill', id)?.revision !=
+                    op.appliedRevision))) {
+      throw const DomainError('undo.changed');
+    }
+    final plan = await preview(
+      space,
+      ids: [id],
+      action: BillBatchAction.delete,
+    );
+    if (!isCurrent() || !plan.canConfirm) {
+      throw const DomainError('undo.changed');
+    }
+    await confirm(space, plan);
+    if (!isCurrent()) throw const DomainError('identity_changed');
   });
 
   Future<BillBatchResult> confirm(
