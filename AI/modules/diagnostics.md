@@ -6,6 +6,8 @@
 > - 必跑测试：标准 `python -m pytest tests/test_diagnostic_policy.py tests/test_diagnostics.py tests/configuration/test_diagnostic_collection.py tests/test_attachments.py`；含Windows spawn时禁止无main guard的`pytest.main`包装器；页面另用独立浏览器。
 > - 相关：[服务端](server.md)、[后台](admin.md)、[附件](attachments.md)、[日志设计依据](../../.agents/skills/repo-collaboration-logging/references/runtime-logging.md)。
 
+**2026-12-20 续作** 客户端诊断页用本地时间列出事件，界面不显示请求和操作编号，复制时仍按原脱敏规则生成诊断。
+
 ## 当前记录与容量
 
 2026-10-24生产已将OS硬开关与数据库运行开关同时开启，私有目录/文件0700/0600；实际HTTPS错误解析的请求ID与后台导出一致，敏感哨兵、文件名、密码和令牌均未进入导出。新增`import_parse_checked`记录固定格式、错误码、物理行/字段、数量、stage/request UUID；HTTP 200中的解析失败也记录，异步解析可能早于外层事务commit，不能当作金融提交回执。客户端数据工具纳入原有有界诊断环，界面显示具体安全原因和关联ID。

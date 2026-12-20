@@ -85,6 +85,7 @@ class FtLedgerRow extends StatefulWidget {
     this.trailing,
     this.onTap,
     this.onSecondaryTapDown,
+    this.onLongPress,
     this.highlight = false,
     this.divider = true,
     super.key,
@@ -100,6 +101,7 @@ class FtLedgerRow extends StatefulWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
   final GestureTapDownCallback? onSecondaryTapDown;
+  final VoidCallback? onLongPress;
   final bool highlight;
 
   /// 行底部是否画细线（从字标右侧开始）。
@@ -221,6 +223,7 @@ class _FtLedgerRowState extends State<FtLedgerRow>
         onSecondaryTapDown: widget.onSecondaryTapDown,
         child: InkWell(
           onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
           child: DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(

@@ -191,9 +191,8 @@ class FtFilterChip extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: FlowMotion.of(context, FlowMotion.fast),
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
+          constraints: const BoxConstraints(minHeight: 32),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? t.ink : null,
             border: Border.all(color: selected ? t.ink : t.line),
@@ -209,7 +208,7 @@ class FtFilterChip extends StatelessWidget {
                     style: TextStyle(
                       color: selected
                           ? Color.lerp(t.ground, t.ink, .35)
-                          : t.ink3,
+                          : t.ink2,
                     ),
                   ),
               ],
@@ -310,6 +309,78 @@ class FtPillButton extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 账本和标签的用户颜色。这里只展示保存的颜色，不用它替代界面的语义色。
+class FtColorSwatch extends StatelessWidget {
+  const FtColorSwatch(
+    this.value, {
+    this.selected = false,
+    this.onTap,
+    super.key,
+  });
+  final String? value;
+  final bool selected;
+  final VoidCallback? onTap;
+  static const palette = [
+    '#2279D7',
+    '#F2A4CB',
+    '#DD0087',
+    '#FF8800',
+    '#D72626',
+    '#00A89C',
+    '#07879A',
+    '#277523',
+    '#005973',
+    '#326CE5',
+    '#6827D9',
+    '#8E4938',
+    '#748694',
+    '#844A88',
+    '#77815C',
+    '#51544B',
+    '#455A64',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = value ?? '';
+    final color = RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(raw)
+        ? Color(int.parse(raw.substring(1), radix: 16) | 0xFF000000)
+        : context.ft.accent;
+    final selectable = onTap != null;
+    return Semantics(
+      label: selectable ? '选择颜色$raw' : null,
+      selected: selectable ? selected : null,
+      button: selectable,
+      child: InkResponse(
+        onTap: onTap,
+        child: SizedBox.square(
+          dimension: selectable ? 44 : 32,
+          child: Center(
+            child: Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: color,
+                border: Border.all(color: context.ft.line),
+              ),
+              child: selected
+                  ? Icon(
+                      Icons.check_rounded,
+                      size: 18,
+                      color: color.computeLuminance() > .179
+                          ? Colors.black
+                          : Colors.white,
+                    )
+                  : null,
+            ),
+          ),
         ),
       ),
     );

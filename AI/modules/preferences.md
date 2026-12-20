@@ -6,6 +6,8 @@
 > - 必跑测试：`test/preferences/`、`test/protection/`、根widget与`test/data/update_preparation_test.dart`；真实Web/Windows前后台/多标签和完整输入需另验。
 > - 相关：[客户端](client.md)、[记账](entry.md)、[Web](web.md)、[Windows](windows.md)、[实施计划](../plans/flowtrace/p5-p7-implementation.md)。
 
+**2026-12-20 续作** 保护设置页和锁定界面使用共享组件，保留密码验证、失败冷却和草稿恢复。隐藏金额同时覆盖导入行、月小计、整批合计及完成页。
+
 ## 当前接线
 
 2026-12-20设置页改用组件库`FtGroup`/`FtSwitchItem`/`FtChoiceItem`（选择项点按弹出选择层代替下拉框），文案改为用户语言；全部偏好Key、恢复默认/重新读取路径保持。“收支颜色”默认改为支出墨色、收入绿色（`expenseRed`枚举值未改名，仅显示含义变化），`incomeRed`仍显示收入红、支出绿。“首页卡片”开关对应新首页的大数字、预算条和宽屏右侧概览。以下为此前快照。

@@ -40,6 +40,8 @@ class StageImportPanel extends StatefulWidget {
     this.uploadImage,
     this.chooseImage,
     this.createResources,
+    this.hideAmounts = false,
+    this.onViewBills,
     this.extraRecords = const [],
     this.onMoreRecords,
     this.onUnsupported,
@@ -58,6 +60,8 @@ class StageImportPanel extends StatefulWidget {
   uploadImage;
   final Future<XFile?> Function()? chooseImage;
   final StageImportCreateResources? createResources;
+  final bool hideAmounts;
+  final ValueChanged<Set<String>>? onViewBills;
 
   /// Older (non-staged) imports, merged into “导入记录”.
   final List<ImportRecordEntry> extraRecords;
@@ -192,7 +196,23 @@ class StageImportPanelState extends State<StageImportPanel>
     }
   }
 
-  void _done() {
+  Future<void> _done() async {
+    if (flow.step == StageImportStep.done && widget.onViewBills != null) {
+      final owner = widget.authorityKey();
+      final ids = await flow.importedBillIds();
+      if (!mounted ||
+          ids == null ||
+          owner == null ||
+          owner != widget.authorityKey()) {
+        return;
+      }
+      if (ids.isEmpty) {
+        showFtToast(context, '这次没有新增账单');
+        return;
+      }
+      widget.onViewBills!(ids);
+      return;
+    }
     final done = widget.onDone;
     if (done != null) {
       done();
@@ -404,6 +424,7 @@ class StageImportPanelState extends State<StageImportPanel>
       onUndo: _undo,
       onDiscard: _discard,
       onDone: _done,
+      hideAmounts: widget.hideAmounts,
       onMoreRecords: widget.onMoreRecords,
     ).build();
     return Column(

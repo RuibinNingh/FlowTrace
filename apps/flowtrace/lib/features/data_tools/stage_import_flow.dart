@@ -1088,6 +1088,57 @@ class StageImportFlow extends ChangeNotifier {
     await _refreshJobs(lease);
   });
 
+  /// The server rewrites source IDs. Only the confirmed target IDs identify
+  /// this batch. Never substitute a date range, which may include other bills.
+  Future<Set<String>?> importedBillIds() async {
+    final record = _selected;
+    if (record == null || step != StageImportStep.done || _busy) return null;
+    final generation = _generation;
+    Set<String>? result;
+    await _run((lease) async {
+      final ids = <String>{};
+      void collect(Iterable<StageImportPreviewRow> rows) {
+        for (final row in rows) {
+          if (row.status != 'new' || row.row?.entityType != 'bill') continue;
+          final target = row.value['target_entity_id'];
+          if (target is! String) throw const FormatException('缺少账单编号');
+          ids.add(target);
+        }
+      }
+
+      var after = 0;
+      String? cursor;
+      if (_previewVersion == record.version) {
+        collect(_previewRows);
+        after = _previewRows.lastOrNull?.position ?? 0;
+        cursor = _previewCursor;
+      }
+      while (after < record.remote!.rowCount) {
+        final page = await commands.rows(
+          lease,
+          record.stageId,
+          version: record.version,
+          after: after,
+          cursor: cursor,
+        );
+        lease.check();
+        if (generation != _generation || _selected?.stageId != record.stageId) {
+          return;
+        }
+        collect(page.rows);
+        after = page.rows.last.position;
+        cursor = page.nextCursor;
+      }
+      lease.check();
+      result = Set.unmodifiable(ids);
+    });
+    return generation == _generation &&
+            _selected?.stageId == record.stageId &&
+            step == StageImportStep.done
+        ? result
+        : null;
+  }
+
   /// Call only after the user confirmed (undo deletes data).
   Future<void> undo([StageImportRecord? target]) => _run((lease) async {
     _requireNetwork();

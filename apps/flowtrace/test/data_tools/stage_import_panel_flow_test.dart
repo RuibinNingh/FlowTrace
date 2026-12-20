@@ -98,6 +98,8 @@ void main() {
     Future<XFile?> Function()? chooseImage,
     List<StageImportResourceOption> resources = const [],
     StageImportCreateResources? createResources,
+    bool hideAmounts = false,
+    ValueChanged<Set<String>>? onViewBills,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1100, 1500));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -107,6 +109,8 @@ void main() {
         home: Scaffold(
           body: StageImportPanel(
             key: key,
+            hideAmounts: hideAmounts,
+            onViewBills: onViewBills,
             store: source.store,
             captureLease: () => lease,
             authority: authority,
@@ -141,6 +145,96 @@ void main() {
 
   FtButton button(WidgetTester tester, String key) =>
       tester.widget<FtButton>(find.byKey(Key(key)));
+
+  testWidgets('隐藏完整预览、月小计及完成金额，仅跳到服务端分配的新增账单', (tester) async {
+    final rig = MutationRig();
+    await rig.init();
+    addTearDown(rig.close);
+    final semantics = tester.ensureSemantics();
+    Set<String>? seen;
+    final jobs = <String, Map<String, Object?>>{};
+    final lease = delegateLease(rig.lease, (method, path, next) async {
+      final endpoint = Uri.parse(path).pathSegments.last;
+      if (endpoint == 'jobs') {
+        return {
+          'stage_id': rig.source.stageId,
+          'stage_version': 1,
+          'jobs': jobs.values.toList(),
+        };
+      }
+      if (endpoint == 'rows') {
+        return {
+          'stage_id': rig.source.stageId,
+          'stage_version': 1,
+          'has_more': false,
+          'next_cursor': null,
+          'rows': [
+            for (var i = 1; i <= 2; i++)
+              {
+                'position': i,
+                'source_line': i + 1,
+                'source_id': qid(120 + i),
+                'target_entity_id': qid(130 + i),
+                'status': i == 1 ? 'new' : 'duplicate',
+                'warning': null,
+                'errors': [],
+                'row': {
+                  'entity_type': 'bill',
+                  'scope_id': qid(2),
+                  'source_id': qid(120 + i),
+                  'payload': {
+                    'money': {
+                      'currency': 'CNY',
+                      'currency_scale': 2,
+                      'amount_minor': '98765',
+                    },
+                    'business_date': '2026-12-01',
+                    'bill_type': 'expense',
+                    'note': '合成餐饮',
+                  },
+                },
+              },
+          ],
+        };
+      }
+      final result = await next();
+      if (endpoint == rig.source.stageId) return {...result, 'row_count': 2};
+      if (method == 'POST' && {'preview', 'apply'}.contains(endpoint)) {
+        jobs[endpoint] = jobMetadata(
+          endpoint,
+          'succeeded',
+          endpoint == 'preview' ? 76 : 77,
+        );
+      }
+      return result;
+    });
+    await mount(
+      tester,
+      rig.source,
+      lease,
+      refresh: (_) async {},
+      hideAmounts: true,
+      onViewBills: (ids) => seen = ids,
+    );
+    void private() {
+      expect(find.textContaining('987.65', findRichText: true), findsNothing);
+      expect(
+        tester.getSemantics(find.byType(Scaffold)).toStringDeep(),
+        isNot(contains('987.65')),
+      );
+      expect(find.textContaining('••••', findRichText: true), findsWidgets);
+    }
+
+    expect(find.text('导入 1 笔'), findsOneWidget);
+    private();
+    await tapKey(tester, const Key('import-apply'));
+    expect(find.text('已导入 1 笔'), findsOneWidget);
+    private();
+    await tapKey(tester, const Key('import-view-bills'));
+    semantics.dispose();
+    expect(seen, {qid(131)});
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('预览自动生成；一次点击即导入（无确认框）；撤销必须确认', (tester) async {
     final rig = MutationRig();
@@ -183,7 +277,7 @@ void main() {
     expect(rig.bodies['preview'], hasLength(1));
     expect(rig.bodies['apply'], isNull);
     expect(find.text('将导入'), findsOneWidget);
-    expect(find.text('导入后随时可以一键撤销'), findsOneWidget);
+    expect(find.text('导入后可以在导入记录里撤销'), findsOneWidget);
     expect(button(tester, 'import-apply').onPressed, isNotNull);
     expectPlainLanguage(tester);
 

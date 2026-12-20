@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../ui/ui.dart';
+
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../core/network/api_failure.dart';
@@ -121,9 +123,9 @@ class _BillImageExportPageState extends State<BillImageExportPage> {
     builder: (context, _) => PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('批量导出图片')),
+        appBar: const FtTopBar(title: '批量导出图片'),
         body: !_current
-            ? const Center(child: Text('资料空间已切换。'))
+            ? const Center(child: Text('账号已切换，请返回后重新打开。'))
             : StreamBuilder<LedgerView>(
                 stream: _stream,
                 builder: (context, snapshot) {
@@ -140,18 +142,24 @@ class _BillImageExportPageState extends State<BillImageExportPage> {
                   final preview = _preview;
                   return Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 700),
+                      constraints: const BoxConstraints(
+                        maxWidth: FlowLayout.readable,
+                      ),
                       child: ListView(
-                        padding: const EdgeInsets.all(24),
+                        padding: ftPagePadding(
+                          context,
+                          top: FlowSpace.x5,
+                          bottom: FlowSpace.x8,
+                        ),
                         children: [
-                          const Icon(Icons.folder_zip_outlined, size: 64),
-                          const SizedBox(height: 24),
+                          Text('导出所选账单的原图', style: FlowText.leadSmall),
+                          const SizedBox(height: FlowSpace.x3),
                           Text(
-                            '导出所选账单的原图',
-                            style: Theme.of(context).textTheme.headlineSmall,
+                            '压缩包内按序号命名，重复图片只保留一份。',
+                            style: FlowText.caption.copyWith(
+                              color: context.ft.ink2,
+                            ),
                           ),
-                          const SizedBox(height: 12),
-                          const Text('重复引用只保存一次，ZIP内使用序号图片名。原图内容保持原样。'),
                           const SizedBox(height: 16),
                           if (_loading) const LinearProgressIndicator(),
                           if (preview != null) ...[
@@ -185,7 +193,9 @@ class _BillImageExportPageState extends State<BillImageExportPage> {
                               child: Text(_message!),
                             ),
                           const SizedBox(height: 16),
-                          FilledButton.icon(
+                          FtButton(
+                            '选择位置并导出ZIP',
+                            busy: _busy,
                             key: const Key('confirm-image-export'),
                             onPressed:
                                 _busy ||
@@ -194,13 +204,12 @@ class _BillImageExportPageState extends State<BillImageExportPage> {
                                     widget.app.identity?.online != true
                                 ? null
                                 : _export,
-                            icon: const Icon(Icons.download_outlined),
-                            label: Text(_busy ? '正在核对并导出…' : '选择位置并导出ZIP'),
+                            icon: Icons.download_outlined,
                           ),
                           const SizedBox(height: 8),
-                          OutlinedButton(
+                          FtButton.quiet(
+                            '重新预览',
                             onPressed: _busy || _loading ? null : _load,
-                            child: const Text('重新预览'),
                           ),
                           if (widget.app.identity?.online != true)
                             const Text('请联网登录后导出图片。'),

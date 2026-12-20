@@ -15,6 +15,7 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
   String _kind = 'expense';
   String _filter = 'all';
   bool _busy = false;
+  String _color = FtColorSwatch.palette.first;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +56,20 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
               swatch('accent', t.accent),
               swatch('income', t.income),
               swatch('danger', t.danger),
+            ],
+          ),
+        ),
+        const FtSectionHeader('账本颜色', caption: 'FtColorSwatch'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: Wrap(
+            children: [
+              for (final color in FtColorSwatch.palette)
+                FtColorSwatch(
+                  color,
+                  selected: _color == color,
+                  onTap: () => setState(() => _color = color),
+                ),
             ],
           ),
         ),

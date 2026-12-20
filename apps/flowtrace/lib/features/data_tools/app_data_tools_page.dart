@@ -17,6 +17,7 @@ import '../../ui/ui.dart';
 import '../management/management_editor.dart' show managementColors;
 import '../management/management_templates.dart';
 import 'data_tools_page.dart';
+import '../search/search_page.dart';
 import 'stage_import_panel.dart';
 
 /// Ordinary app wiring. Remote receipts do not fabricate local ledger entities;
@@ -422,6 +423,18 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
             onMutation: _changed,
             authority: app,
             authorityKey: _authorityKey,
+            hideAmounts: app.preferences.value.hideAmounts,
+            onViewBills: (ids) {
+              final space = app.space;
+              if (!mounted || space == null || _authorityKey() == null) return;
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      SearchPage(app: app, space: space, withinIds: ids),
+                ),
+              );
+            },
             stageStore: app.stageImports,
             captureStageLease: _captureStage,
             refreshStageProjection: _stageChanged,

@@ -7,6 +7,8 @@
 > - 必跑测试：工程内 `flutter analyze --no-pub`、`flutter test --no-pub`；变更平台层时补对应原生/浏览器验证，命令及本轮真实状态见下文。
 > - 相关：[计划恢复](../plans/flowtrace/progress.md)、[平台预研](../plans/flowtrace/platform-validation.md)、[客户端同步](client-sync.md)、[UI映射](../../contracts/ui-map.md)、[测试分层](../../tests/README.md)。
 
+**2026-12-20 续作** 账本和分类、搜索、批量维护、移动、导出图片、诊断和应用保护已切换至共享组件。见[续作记录](../logs/2026-12-20_ux-delivery.md)。
+
 ## 当前行为
 
 2026-12-20界面改由[组件库](ui-kit.md)统一：`lib/ui/`令牌、主题和组件，Manrope数字/拉丁字体，组件陈列`/ui-gallery`，守门测试禁止页面硬编码样式。外壳、流水、我的、记一笔、账单详情、设置、同步与备份、随手备注、账号页已重做；自动同步见[客户端同步](client-sync.md)。其余页面暂只继承新主题。以下为此前快照。

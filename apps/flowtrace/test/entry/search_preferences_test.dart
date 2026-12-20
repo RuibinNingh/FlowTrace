@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowtrace/ui/ui.dart';
 import 'package:flowtrace/app/app_controller.dart';
 import 'package:flowtrace/core/money/money.dart';
 import 'package:flowtrace/data/ledger/ledger_query.dart';
@@ -113,11 +114,11 @@ void main() {
           app.space!,
         )).map((row) => row.operationJson).toList();
         await _mount(tester, app);
-        final row = tester.widget<ListTile>(
+        final row = tester.widget<FtLedgerRow>(
           find.byKey(const ValueKey('search-bill-$_bill')),
         );
-        expect((row.title as Text).data, '合成隐私晚餐');
-        expect((row.subtitle as Text).data, '2026-11-15 · 餐饮 / 晚餐');
+        expect(row.title, '合成隐私晚餐');
+        expect(row.subtitle, '2026-11-15 · 餐饮 / 晚餐');
         expect(row.leading, isNull);
         expect(
           tester

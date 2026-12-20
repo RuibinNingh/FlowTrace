@@ -6,6 +6,8 @@
 必跑测试：`flutter --no-version-check test --no-pub test/ledger test/receipts/receipt_tracking_data_test.dart`、`flutter --no-version-check analyze --no-pub lib/data/ledger lib/domain/ledger/postings.dart test/ledger test/receipts/receipt_tracking_data_test.dart`；变更共用分录后补领域测试。
 相关材料：[客户端同步](client-sync.md)、[领域金额](ledger.md)、[报表](reporting.md)、[管理补充](../../contracts/management-v1.md)、[查询批量](../../contracts/query-batch-v1.md)、[账务契约](../../contracts/ledger-rules.md)、[同步契约](../../contracts/sync-v1.md)。
 
+**2026-12-20 续作** queryBills 的可选 withinIds 按已授权本地账单的 ID 限定范围，先取交集再筛选和汇总，空集合不会放大为全账本。
+
 ## 读取与角色
 
 `LedgerRepository(LocalRepository)` 不创建另一个数据库，不进行网络请求。`read` 通过 `AppDatabase.readSnapshot` 在同一 SQLite 快照读取当前空间的 localEntities、serverShadows、pendingOperations、syncStates 和相关 appSettings；调用者已有事务时复用该快照，不另开读 savepoint。`watch` 观察这五类表，事务提交后重新获取一致视图。`LedgerQuery` 当前支持 bookId、includeArchived、includeDeleted，日期和搜索由页面或后续查询层完成。

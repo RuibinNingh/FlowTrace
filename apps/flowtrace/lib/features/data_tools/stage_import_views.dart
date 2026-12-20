@@ -140,7 +140,7 @@ class StageLead extends StatelessWidget {
     return Padding(
       padding: ftPagePadding(context, top: FlowSpace.x6, bottom: FlowSpace.x4),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (label != null) ...[
             FtLabel(label!),
@@ -486,6 +486,7 @@ final class StageViews {
     required this.onUndo,
     required this.onDiscard,
     required this.onDone,
+    this.hideAmounts = false,
     this.onMoreRecords,
   });
   final BuildContext context;
@@ -495,6 +496,7 @@ final class StageViews {
   final ValueChanged<String> onFilter;
   final VoidCallback onChoose, onPickBook, onCopyProblems, onUndo, onDiscard;
   final VoidCallback onDone;
+  final bool hideAmounts;
   final VoidCallback? onMoreRecords;
   final void Function(StageMappingRow row) onPickTarget;
   final void Function(StageImportRequirement item) onPickImageBook;
@@ -928,6 +930,9 @@ final class StageViews {
     );
   }
 
+  String _money(Money amount) => hideAmounts ? '••••' : stageMoney(amount);
+  String _amount(Money amount) => hideAmounts ? '••••' : stageAmount(amount);
+
   StageView _preview() {
     final remote = flow.remote!;
     final totals = flow.totals;
@@ -1003,11 +1008,11 @@ final class StageViews {
               FtKeyValues([
                 FtKeyValue(
                   '支出',
-                  totals.expense == null ? '—' : stageMoney(totals.expense!),
+                  totals.expense == null ? '—' : _money(totals.expense!),
                 ),
                 FtKeyValue(
                   '收入',
-                  totals.income == null ? '—' : stageMoney(totals.income!),
+                  totals.income == null ? '—' : _money(totals.income!),
                   tone: FtTone.income,
                 ),
                 FtKeyValue(
@@ -1113,7 +1118,7 @@ final class StageViews {
                 busy: applying || flow.busyLabel != null,
                 onPressed: flow.canApply ? flow.apply : null,
               ),
-        caption: allDuplicate ? null : '导入后随时可以一键撤销',
+        caption: allDuplicate ? null : '导入后可以在导入记录里撤销',
       ),
     );
   }
@@ -1142,12 +1147,12 @@ final class StageViews {
           income = income == null ? money : income.plus(money);
         }
       } catch (_) {
-        // Mixed currencies: the header simply omits the sum.
+        return FtDayHeader(title: title, caption: '${rows.length} 笔');
       }
     }
     final trailing = [
-      if (expense != null) '支出 ${stageAmount(expense)}',
-      if (income != null) '收入 ${stageAmount(income)}',
+      if (expense != null) '支出 ${_amount(expense)}',
+      if (income != null) '收入 ${_amount(income)}',
     ].join('　');
     return FtDayHeader(
       title: title,
@@ -1236,7 +1241,7 @@ final class StageViews {
       trailing: money == null
           ? null
           : FtAmount(
-              '$sign${stageAmount(money)}',
+              hideAmounts ? '••••' : '$sign${_amount(money)}',
               tone: item.status == 'duplicate' ? FtTone.muted : tone,
             ),
     );
@@ -1246,8 +1251,8 @@ final class StageViews {
     final record = flow.selected!;
     final summary = flow.summary;
     final parts = [
-      if (summary?.expense != null) '支出 ${stageMoney(summary!.expense!)}',
-      if (summary?.income != null) '收入 ${stageMoney(summary!.income!)}',
+      if (summary?.expense != null) '支出 ${_money(summary!.expense!)}',
+      if (summary?.income != null) '收入 ${_money(summary!.income!)}',
       if (summary != null && summary.created.isNotEmpty)
         '新建分类${summary.created.map((n) => '「$n」').join()}',
     ];
@@ -1283,7 +1288,7 @@ final class StageViews {
         FtButton(
           '查看这些账单',
           key: const Key('import-view-bills'),
-          onPressed: onDone,
+          onPressed: flow.busy ? null : onDone,
         ),
         FtButton.quiet(
           '撤销这次导入',

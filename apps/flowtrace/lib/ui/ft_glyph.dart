@@ -48,11 +48,11 @@ class FtGlyph extends StatelessWidget {
   static String glyphFor(String name, [String? glyph]) {
     final custom = glyph?.trim();
     if (custom != null && custom.isNotEmpty) {
-      return String.fromCharCodes(custom.runes.take(1));
+      return custom.characters.first;
     }
     final trimmed = name.trim();
     if (trimmed.isEmpty) return '·';
-    return String.fromCharCodes(trimmed.runes.take(1));
+    return trimmed.characters.first;
   }
 
   @override

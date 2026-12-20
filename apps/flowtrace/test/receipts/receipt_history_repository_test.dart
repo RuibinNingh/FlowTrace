@@ -271,7 +271,7 @@ void main() {
   test('delayed acquired snapshot cannot reappear after a still-current authority notification', () async {
     await f.close();
     final pause = _PauseCommit();
-    await seed(QueryFixture(executor: pause.intercept(NativeDatabase.memory())));
+    await seed(QueryFixture(executor: NativeDatabase.memory().interceptWith(pause)));
     await source(); await receipt();
     final first = Completer<void>(), firstCaptured = Completer<void>();
     final second = Completer<void>(), secondCaptured = Completer<void>();

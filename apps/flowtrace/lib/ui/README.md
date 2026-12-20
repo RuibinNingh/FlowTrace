@@ -58,6 +58,7 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtLedgerRow` + `FtGlyph` + `FtAmount` | 账单行、导入预览行、任何“左字标 / 中标题 / 右金额”的行 |
 | `FtSectionHeader` | 小节标题，右侧可放说明或“全部统计”这类文字操作 |
 | `FtGroup` + `FtListItem` | 设置页、菜单列表；`feature: true` 是大行主入口 |
+| `FtColorSwatch` | 账本与标签的用户颜色，提供标准色表与选择标记 |
 | `FtSwitchItem` | 设置里的开关行（整行可点） |
 | `FtChoiceItem<T>` | 代替下拉框的单选行：右侧显示当前值，点按弹出选择层 |
 | `FtButton` / `.quiet` / `.text` / `.danger` | 按钮；`busy: true` 显示转圈，`expand: true` 占满宽 |

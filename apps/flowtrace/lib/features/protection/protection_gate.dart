@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../ui/ui.dart';
+
 import 'protection_controller.dart';
 
 /// Place outside the Navigator (MaterialApp.builder). Its child remains mounted
@@ -116,7 +118,7 @@ class _UnlockViewState extends State<_UnlockView> {
         controller.retryAfter.inSeconds +
         (controller.retryAfter.inMilliseconds % 1000 == 0 ? 0 : 1);
     return Material(
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: context.ft.ground,
       child: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -130,19 +132,16 @@ class _UnlockViewState extends State<_UnlockView> {
                   Icon(
                     Icons.lock_outline_rounded,
                     size: 52,
-                    color: Theme.of(context).colorScheme.primary,
+                    color: context.ft.accent,
                   ),
                   const SizedBox(height: 20),
                   Text(
                     '流迹已锁定',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: FlowText.lead,
                   ),
                   const SizedBox(height: 10),
-                  const Text(
-                    '输入本机保护密码继续。此密码与服务器登录密码独立。',
-                    textAlign: TextAlign.center,
-                  ),
+                  const Text('请输入这台设备的保护密码。', textAlign: TextAlign.center),
                   const SizedBox(height: 24),
                   if (controller.ready &&
                       controller.enabled &&
@@ -162,18 +161,13 @@ class _UnlockViewState extends State<_UnlockView> {
                       onSubmitted: (_) => _unlock(),
                     ),
                     const SizedBox(height: 16),
-                    FilledButton(
+                    FtButton(
+                      cooldown > 0 ? '$cooldown秒后重试' : '解锁',
+                      busy: controller.busy,
                       key: const Key('protection-unlock'),
                       onPressed: controller.busy || cooldown > 0
                           ? null
                           : _unlock,
-                      child: Text(
-                        controller.busy
-                            ? '正在验证…'
-                            : cooldown > 0
-                            ? '$cooldown秒后重试'
-                            : '解锁',
-                      ),
                     ),
                   ],
                   if (controller.error != null) ...[
@@ -181,9 +175,7 @@ class _UnlockViewState extends State<_UnlockView> {
                     Text(
                       controller.error!,
                       key: const Key('protection-error'),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      style: TextStyle(color: context.ft.danger),
                     ),
                   ],
                   if (controller.draftWarning != null) ...[
@@ -194,17 +186,17 @@ class _UnlockViewState extends State<_UnlockView> {
                       !controller.enabled ||
                       !controller.available) ...[
                     const SizedBox(height: 16),
-                    OutlinedButton(
+                    FtButton.quiet(
+                      '重新读取保护设置',
                       key: const Key('protection-retry-load'),
                       onPressed: controller.busy ? null : controller.initialize,
-                      child: const Text('重新读取保护设置'),
                     ),
                   ],
                   const SizedBox(height: 24),
-                  const Text(
-                    '本机锁只遮盖应用界面，不替代系统用户安全或数据加密。忘记密码时请保留本地资料，联系维护者恢复；清除站点或应用数据会丢失未同步内容。',
+                  Text(
+                    '本机锁只遮挡屏幕，不加密账单。忘记密码请联系维护者。清除应用或网站数据会丢失未同步的账单。',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12),
+                    style: FlowText.caption.copyWith(color: context.ft.ink2),
                   ),
                 ],
               ),

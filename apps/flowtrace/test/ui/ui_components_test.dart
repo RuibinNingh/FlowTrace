@@ -29,6 +29,32 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets(
+    'user swatches have a readable selection and preserve the stored value',
+    (tester) async {
+      var selected = false;
+      await _pump(
+        tester,
+        Row(
+          children: [
+            FtColorSwatch(
+              '#F2A4CB',
+              selected: true,
+              onTap: () => selected = true,
+            ),
+            const FtColorSwatch('bad'),
+          ],
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.check_rounded));
+      expect(selected, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  test('glyph uses a whole grapheme', () {
+    expect(FtGlyph.glyphFor('👩‍🍳餐饮'), '👩‍🍳');
+    expect(FtGlyph.glyphFor('工资', 'e\u0301'), 'e\u0301');
+  });
   testWidgets('action bar accepts an expanded button on wide screens', (
     tester,
   ) async {

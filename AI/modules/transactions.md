@@ -7,6 +7,8 @@
 > - 必跑测试：`test/ledger/`查询/批量专项、`test/entry/search_page_test.dart`、`search_preferences_test.dart`、`book_move_page_test.dart`及整工程分析；Android主路径另验。
 > - 相关：[本地账务](ledger-data.md)、[记账编辑器](entry.md)、[同步](client-sync.md)、[P3任务](../plans/flowtrace/tasks.md)。
 
+**2026-12-20 续作** 搜索结果改用字标和账单行，长按选择多笔。组合筛选在宽屏居中显示，批量修改、跨账本移动、图片导出使用统一顶栏和操作区。来自导入页的 withinIds 是查询的外层范围，用户清空条件也不会选到其他账单。
+
 ## 当前实现
 
 2026-12-20账单详情页（`features/transactions/bill_detail_page.dart`）改用组件库：大字形、分类、带符号大号金额，细线信息行；编辑/复制/删除沿用原预览→确认流程，确认框与提示改用`showFtConfirm`/`showFtToast`。搜索、批量和移动页仅继承新主题，布局尚未按新规范重做。以下为此前快照。

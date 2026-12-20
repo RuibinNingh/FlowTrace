@@ -79,6 +79,8 @@ final class DataToolsPage extends StatefulWidget {
     this.captureStageLease,
     this.refreshStageProjection,
     this.createResources,
+    this.hideAmounts = false,
+    this.onViewBills,
     this.initialTab = 0,
   });
   final DataToolsRepository repository;
@@ -95,6 +97,8 @@ final class DataToolsPage extends StatefulWidget {
   final FutureOr<StageImportLease> Function()? captureStageLease;
   final Future<void> Function(StageImportLease)? refreshStageProjection;
   final StageImportCreateResources? createResources;
+  final bool hideAmounts;
+  final ValueChanged<Set<String>>? onViewBills;
 
   /// 0 = 导入, 1 = 导出.
   final int initialTab;
@@ -922,7 +926,11 @@ class DataToolsPageState extends State<DataToolsPage> {
       ].join(' · '),
       trailing: amount == null
           ? null
-          : FtAmount('${amount.currency} ${amount.display()}'),
+          : FtAmount(
+              widget.hideAmounts
+                  ? '••••'
+                  : '${amount.currency} ${amount.display()}',
+            ),
     );
   }
 
@@ -941,6 +949,8 @@ class DataToolsPageState extends State<DataToolsPage> {
 
   Widget _stageImport() => StageImportPanel(
     key: _stagePanel,
+    hideAmounts: widget.hideAmounts,
+    onViewBills: widget.onViewBills,
     store: widget.stageStore!,
     captureLease: widget.captureStageLease!,
     authority: widget.authority,

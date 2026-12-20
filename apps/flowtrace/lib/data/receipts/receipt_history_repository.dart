@@ -226,7 +226,9 @@ final class ReceiptHistoryRepository {
           for (var i = 0; i < page.length; i++) {
             final payload = _payload(page[i], query.scopeId), read = batch.reads[i];
             if (query.filter == ReceiptTrackingFilter.openOnly && read.canonicalState != null &&
-              read.canonicalState!.remainingAllocatableMinor == BigInt.zero) continue;
+              read.canonicalState!.remainingAllocatableMinor == BigInt.zero) {
+              continue;
+            }
             items.add(ReceiptTrackingItem(sourceId: page[i].read<String>('entity_id'),
               scopeId: query.scopeId, businessDate: payload['business_date'] as String, read: read));
           }

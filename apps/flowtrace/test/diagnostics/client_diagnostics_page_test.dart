@@ -53,7 +53,8 @@ void main() {
         );
         await tester.tap(find.byTooltip('刷新'));
         await tester.pumpAndSettle();
-        expect(find.text('已核验同步回执'), findsOneWidget);
+        expect(find.text('同步结果已确认'), findsOneWidget);
+        expect(find.textContaining('10000000-0000-4000'), findsNothing);
         expect(copied, isNull);
         await tester.tap(find.text('复制脱敏诊断'));
         await tester.pumpAndSettle();
@@ -78,7 +79,7 @@ void main() {
             ),
           ),
         );
-        expect(find.text('已核验同步回执'), findsNothing);
+        expect(find.text('同步结果已确认'), findsNothing);
         await tester.pumpAndSettle();
         expect(find.text('暂无本机诊断记录'), findsOneWidget);
       } finally {

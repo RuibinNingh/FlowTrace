@@ -9,4 +9,4 @@
 
 当前维护 [流迹完整开发计划](flowtrace/plan.md)，恢复入口为 [流迹计划进度](flowtrace/progress.md)。2026-10-21 已获开发授权，按依赖实施中；规划与开发的实际证据分别保存在 [任务日志目录](../logs/)。
 
-2026-12-20 新增 [交互体验与钱迹导入优化计划](ux-overhaul/plan.md)，恢复入口为 [其进度](ux-overhaul/progress.md)；用户需求、UI 设计规范和可点击示例也放在该目录；目前示例 v1 等待用户反馈，Flutter 尚未实施。
+2026-12-20 新增 [交互体验与钱迹导入优化计划](ux-overhaul/plan.md)，恢复入口为 [其进度](ux-overhaul/progress.md)；用户需求、UI 设计规范和可点击示例也放在该目录；示例 v1 已确认，Flutter 主流程已落地，正在补齐剩余页面、后端联调与三端验收。

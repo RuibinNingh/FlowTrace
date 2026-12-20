@@ -6,6 +6,8 @@
 > - 必跑测试：`server/tests/data_tools/`、`server/tests/test_maintenance.py`、客户端`test/data_tools/`与附件/同步相关目标；真实备份需全新且不同的source/restore测试库和受控pg_dump/pg_restore。
 > - 相关：[服务端](server.md)、[附件](attachments.md)、[同步](sync.md)、[stage契约](../../contracts/import-stages-v1.md)、[恢复验证](../../tests/e2e/import_restore/README.md)、[实施计划](../plans/flowtrace/p5-p7-implementation.md)。
 
+**2026-12-20 续作** 导入明细、合计、完成页及旧小批量入口遵守本机隐藏金额设置。“查看这些账单”只取本批 new 类型账单的 target_entity_id，未读完时依授权读取余下各页，再打开本地搜索。旧会话、失效文件和不完整的编号不回退为同日全部流水。
+
 ## 当前行为
 
 2026-12-20钱迹导入按[UI设计规范](../plans/ux-overhaul/design-spec.md) §5.8 重做（`features/data_tools/stage_import_flow.dart`无界面控制器 + `stage_import_views.dart`步骤视图，`stage_import_panel.dart`为外壳）：页面名“导入与导出”，导入/导出两个页签，旧“操作历史”并入“导入记录”。三步“选择文件 → 核对分类 → 确认导入”加完成页；上传、读取、预览、导入后同步全部自动推进，轮询前约10秒500ms、之后1–2秒、页面不可见时停止。未匹配的分类默认“新建同名分类”（D1）：确认时用客户端预先生成的ID经`ledger.saveBatch`写入，同步并确认服务端已接受（不再待同步/冲突/删除）后才保存映射，45秒未确认或被拒则保留选择并提示。预览页一次点击即导入（D2，无二次确认），撤销仍确认。技术操作收进“⋯”（换一个文件 / 复制诊断信息 / 放弃这次导入）；登录变化时只显示一句说明和“继续这次导入”。服务端API、契约、权限、预览哈希、原子发布、去重与撤销规则未变；不支持stage的旧服务器仍走≤50行流程。验证：`test/data_tools`+`test/ui` 139项通过；隔离浏览器旅程`tests/e2e/ux-overhaul/import_journey.cjs`（合成105条、真实Python解析器、模拟stage/job）3次点击完成导入、主流程无技术词、导入按钮前无apply请求、撤销先确认。浏览器验收首轮发现“上传后停在正在读取”的轮询收敛缺陷（解析完成的那次轮询被上传步骤占用，之后不再轮询），已修正。缺口：每个分类的笔数/金额需后端I2；预览金额未遵守“隐藏金额”；撤销保留新建分类；“查看这些账单”只关闭页面。以下为此前快照。

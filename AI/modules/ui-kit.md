@@ -10,9 +10,9 @@
 
 2026-12-20 建立。`FlowTokens`（`ThemeExtension`）提供亮/暗两套颜色；`FlowText`、`FlowSpace`、`FlowRadius`、`FlowMotion`、`FlowLayout`（880 宽屏断点）提供字体、间距、圆角、时长和布局常量。`AppTheme.build` 由令牌显式生成 `ColorScheme` 和全部常用 Material 控件主题，所以尚未迁移的旧页面也自动换成新底色、按钮、输入框、对话框和弹层样式。数字和拉丁字母使用内置 Manrope（OFL，来源与 hash 见 `assets/fonts/README.md`），中文回落到内置 Noto Sans CJK SC Regular；中文粗体依赖引擎合成，未另带 Medium 字重。
 
-组件（均从 `lib/ui/ui.dart` 导出）：页面骨架 `FtPage`/`FtTopBar`/`FtReadable`/`FtActionBar`/`FtHeroBlock`；数字 `FtHeroNumber`/`FtLabel`/`FtAmount`/`FtKeyValues`；列表 `FtDayHeader`/`FtLedgerRow`/`FtSectionHeader`/`FtGroup`/`FtListItem`；字标 `FtGlyph`；控件 `FtButton`/`FtTextAction`/`FtSegmented`/`FtFilterChip`/`FtChipRow`/`FtPillButton`/`FtTag`；数据 `FtMeter`/`FtRankItem`/`FtBarChart`；反馈 `FtEmpty`/`FtBanner`/`FtStepBar`/`FtProgressList`/`FtSyncBadge`/`showFtToast`；弹层 `showFtSheet`/`FtSheetHeader`/`FtPickItem`/`FtPickGroup`/`showFtConfirm`。每个组件的用途、配方和禁止事项写在 `lib/ui/README.md`，那是给人和 AI 的操作手册。
+组件（均从 `lib/ui/ui.dart` 导出）：页面骨架 `FtPage`/`FtTopBar`/`FtReadable`/`FtActionBar`/`FtHeroBlock`；数字 `FtHeroNumber`/`FtLabel`/`FtAmount`/`FtKeyValues`；列表 `FtDayHeader`/`FtLedgerRow`/`FtSectionHeader`/`FtGroup`/`FtListItem`/`FtSwitchItem`/`FtChoiceItem`；字标 `FtGlyph`（按完整字形取首字）、账本或标签颜色 `FtColorSwatch`；控件 `FtButton`/`FtTextAction`/`FtSegmented`/`FtFilterChip`/`FtChipRow`/`FtPillButton`/`FtTag`；数据 `FtMeter`/`FtRankItem`/`FtBarChart`；反馈 `FtEmpty`/`FtBanner`/`FtStepBar`/`FtProgressList`/`FtSyncBadge`/`showFtToast`；弹层 `showFtSheet`/`FtSheetHeader`/`FtPickItem`/`FtPickGroup`/`showFtConfirm`。每个组件的用途、配方和禁止事项写在 `lib/ui/README.md`，那是给人和 AI 的操作手册。
 
-`test/ui/ui_guardrails_test.dart` 扫描 `lib/features/`：新增 `Color(0x…)`、`Colors.xxx`（transparent 除外）、数字 `fontSize:`、`BoxShadow`、`LinearGradient` 会失败；尚未迁移的旧文件在 `_legacy` 表里按数量棘轮，只能减少。另检查 `lib/ui/ft_*.dart` 都从 `ui.dart` 导出、每个 `Ft*` 类都写进 README。
+`test/ui/ui_guardrails_test.dart` 扫描 `lib/features/`：新增 `Color(0x…)`、`Colors.xxx`（transparent 除外）、数字 `fontSize:`、`BoxShadow`、`LinearGradient` 会失败；旧页面例外表已清空并移除。另检查 `lib/ui/ft_*.dart` 都从 `ui.dart` 导出、每个 `Ft*` 类都写进 README。
 
 `/ui-gallery` 陈列全部令牌与组件，入口“我的 → 帮助与反馈 → 界面组件”。
 

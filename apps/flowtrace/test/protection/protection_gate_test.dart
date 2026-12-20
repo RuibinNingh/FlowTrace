@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowtrace/ui/ui.dart';
 import 'package:flowtrace/features/protection/password_deriver_api.dart';
 import 'package:flowtrace/features/protection/protection_controller.dart';
 import 'package:flowtrace/features/protection/protection_gate.dart';
@@ -164,7 +165,7 @@ void main() {
       );
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('protection-unlock')))
+            .widget<FtButton>(find.byKey(const Key('protection-unlock')))
             .onPressed,
         isNull,
       );
@@ -172,7 +173,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('protection-unlock')))
+            .widget<FtButton>(find.byKey(const Key('protection-unlock')))
             .onPressed,
         isNotNull,
       );

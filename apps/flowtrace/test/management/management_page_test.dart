@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowtrace/ui/ui.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flowtrace/core/config/data_space.dart';
 import 'package:flowtrace/core/config/server_address.dart';
@@ -415,7 +416,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await _tap(tester, '添加分类');
-      await tester.tap(find.widgetWithText(SwitchListTile, '批量添加'));
+      await tester.tap(find.widgetWithText(FtSwitchItem, '批量添加'));
       await tester.pumpAndSettle();
       await tester.enterText(_field('分类名称'), '批量甲\n批量乙');
       await _tap(tester, '保存');

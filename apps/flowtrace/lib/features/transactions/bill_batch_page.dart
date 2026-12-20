@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../ui/ui.dart';
+
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../core/money/money.dart';
@@ -130,7 +132,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
                           child: Center(child: CircularProgressIndicator()),
                         )
                       : !visible
-                      ? const Text('记录或资料空间已变化，请关闭并重新选择。')
+                      ? const Text('账单或账号已变化，请关闭后重新选择。')
                       : SingleChildScrollView(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -140,7 +142,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
                                 _action == BillBatchAction.copy
                                     ? '将按原账本、金额和时间新增所选账单，影响余额。'
                                     : _action == BillBatchAction.delete
-                                    ? '将删除所选账单；联网后同步到其他设备。'
+                                    ? '将删除所选账单，联网后同步到其他设备。'
                                     : '本次仅修改下列字段。未选择的字段保持不变。',
                               ),
                               const SizedBox(height: 16),
@@ -214,7 +216,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
                                   ),
                                 ),
                               if (preview.issues.isNotEmpty)
-                                const Text('存在不能处理的记录，本次不会写入半批结果。请返回调整选择。'),
+                                const Text('部分账单无法处理，所有账单均未改动。请返回调整选择。'),
                             ],
                           ),
                         ),
@@ -240,18 +242,15 @@ class _BillBatchPageState extends State<BillBatchPage> {
       if (confirmed != true || !_current) return;
       final result = await service.confirm(widget.space, preview);
       if (mounted && _current) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '已处理${result.operationIds.length}笔，${result.unchangedIds.length}笔无需修改，待联网同步。',
-            ),
-          ),
+        showFtToast(
+          context,
+          '已处理 ${result.operationIds.length} 笔，${result.unchangedIds.length} 笔无需修改',
         );
         Navigator.pop(context, true);
       }
     } catch (_) {
       if (mounted && _current) {
-        setState(() => _error = '未完成批量处理，请核对日期/时间格式、所选记录及权限；输入保留。');
+        setState(() => _error = '输入已保留，请核对日期、时间和账单权限后重试。');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -291,9 +290,9 @@ class _BillBatchPageState extends State<BillBatchPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(title: Text('维护${widget.ids.length}笔账单')),
+      appBar: FtTopBar(title: '批量维护 · ${widget.ids.length} 笔'),
       body: !_current
-          ? const Center(child: Text('资料空间已切换。'))
+          ? const Center(child: Text('账号已切换，请返回后重新打开。'))
           : StreamBuilder<LedgerView>(
               stream: _stream,
               builder: (context, snapshot) {
@@ -309,28 +308,38 @@ class _BillBatchPageState extends State<BillBatchPage> {
                   child: Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
+                      constraints: const BoxConstraints(
+                        maxWidth: FlowLayout.readable,
+                      ),
                       child: ListView(
-                        padding: const EdgeInsets.all(20),
+                        padding: ftPagePadding(
+                          context,
+                          top: FlowSpace.x4,
+                          bottom: FlowSpace.x8,
+                        ),
                         children: [
-                          DropdownButtonFormField<BillBatchAction>(
-                            initialValue: _action,
-                            decoration: const InputDecoration(labelText: '操作'),
-                            items: const [
-                              DropdownMenuItem(
-                                value: BillBatchAction.update,
-                                child: Text('修改可见信息'),
-                              ),
-                              DropdownMenuItem(
-                                value: BillBatchAction.copy,
-                                child: Text('复制账单'),
-                              ),
-                              DropdownMenuItem(
-                                value: BillBatchAction.delete,
-                                child: Text('删除账单'),
-                              ),
-                            ],
-                            onChanged: (v) => setState(() => _action = v!),
+                          Center(
+                            child: FtSegmented<BillBatchAction>(
+                              selected: _action,
+                              segments: const [
+                                (BillBatchAction.update, '修改'),
+                                (BillBatchAction.copy, '复制'),
+                                (BillBatchAction.delete, '删除'),
+                              ],
+                              onChanged: (v) => setState(() => _action = v),
+                            ),
+                          ),
+                          const SizedBox(height: FlowSpace.x4),
+                          Text(
+                            switch (_action) {
+                              BillBatchAction.update => '只改你选择的项目，其他内容照旧。',
+                              BillBatchAction.copy =>
+                                '每笔会按原账本、金额和时间新增一份，余额也会变化。',
+                              BillBatchAction.delete => '删除后会同步到其他设备，请先核对账单。',
+                            },
+                            style: FlowText.caption.copyWith(
+                              color: context.ft.ink2,
+                            ),
                           ),
                           const SizedBox(height: 20),
                           if (_action == BillBatchAction.update) ...[
@@ -385,13 +394,13 @@ class _BillBatchPageState extends State<BillBatchPage> {
                                         !t.effectiveArchived &&
                                         t.payload['kind'] != 'group',
                                   ))
-                                    FilterChip(
-                                      label: Text(t.name),
+                                    FtFilterChip(
+                                      t.name,
                                       selected: _tags.contains(t.id),
-                                      onSelected: (yes) => setState(() {
-                                        yes
-                                            ? _tags.add(t.id)
-                                            : _tags.remove(t.id);
+                                      onTap: () => setState(() {
+                                        if (!_tags.remove(t.id)) {
+                                          _tags.add(t.id);
+                                        }
                                       }),
                                     ),
                                 ],
@@ -420,27 +429,22 @@ class _BillBatchPageState extends State<BillBatchPage> {
                             _flag('收支统计', _statistics, (v) => _statistics = v),
                             const SizedBox(height: 16),
                             _flag('预算', _budget, (v) => _budget = v),
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: const Text('移除所选账单的图片'),
-                              subtitle: const Text('本机原件保留。'),
+                            FtSwitchItem(
+                              title: '移除所选账单的图片',
+                              subtitle: '保留本机原图',
                               value: _removeAttachments,
                               onChanged: (v) =>
-                                  setState(() => _removeAttachments = v!),
+                                  setState(() => _removeAttachments = v),
                             ),
                           ],
                           const SizedBox(height: 24),
                           if (_error != null)
-                            Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          FilledButton(
+                            FtBanner(message: _error!, danger: true),
+                          FtButton(
+                            '预览作用范围',
                             key: const Key('preview-bill-batch'),
                             onPressed: _busy ? null : _preview,
-                            child: Text(_busy ? '正在核对…' : '预览作用范围'),
+                            expand: true,
                           ),
                         ],
                       ),

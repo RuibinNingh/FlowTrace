@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flowtrace/ui/ui.dart';
 import 'package:flowtrace/app/app_controller.dart';
 import 'package:flowtrace/features/transactions/bill_book_move_page.dart';
 
@@ -127,7 +128,7 @@ void main() {
       );
       expect(
         tester
-            .widget<FilledButton>(find.byKey(const Key('review-book-move')))
+            .widget<FtButton>(find.byKey(const Key('review-book-move')))
             .onPressed,
         isNull,
       );

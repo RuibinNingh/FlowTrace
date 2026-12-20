@@ -129,7 +129,11 @@ final class BillQueryResult {
   Set<String> get unavailableIds => Set.unmodifiable(issues.keys);
 }
 
-BillQueryResult queryBills(LedgerView view, {BillFilter? filter}) {
+BillQueryResult queryBills(
+  LedgerView view, {
+  BillFilter? filter,
+  Set<String>? withinIds,
+}) {
   final query = filter ?? BillFilter();
   final matches = <LedgerEntity>[], issues = <String, String>{};
   bool selected(LedgerEntity bill, Money amount) {
@@ -261,6 +265,7 @@ BillQueryResult queryBills(LedgerView view, {BillFilter? filter}) {
   }
 
   for (final bill in view.bills.where((bill) => !bill.deleted)) {
+    if (withinIds != null && !withinIds.contains(bill.id)) continue;
     try {
       final amount = Money.fromJson(bill.payload['money'], positive: true);
       if (currencyScales[amount.currency] != amount.currencyScale) {

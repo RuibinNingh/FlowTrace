@@ -227,6 +227,7 @@
     /* ---------- 渲染 ---------- */
     screenKey() {
       const s = this.s;
+      if (s.page && s.page !== 'import') return s.page;
       if (s.page === 'import') return 'import:' + (s.imp.step === 'importing' ? 'preview' : s.imp.step);
       return s.tab + ':' + (s.tab === 'home' ? s.month + ':' + s.homeView : s.tab === 'stats' ? s.month : '');
     }
@@ -240,7 +241,7 @@
       const key = this.screenKey();
       const same = key === this.lastKey;
       const scroll = this.main.scrollTop;
-      const html = s.page === 'import' ? this.renderImport() : this[{ home: 'renderHome', stats: 'renderStats', assets: 'renderAssets', me: 'renderMe' }[s.tab]]();
+      const html = s.page === 'import' ? this.renderImport() : s.page ? this.renderTools() : this[{ home: 'renderHome', stats: 'renderStats', assets: 'renderAssets', me: 'renderMe' }[s.tab]]();
       this.main.innerHTML = `<div class="ft-screen${same ? ' no-anim' : ''}${this.goingBack && !same ? ' is-back' : ''}">${html}</div>`;
       this.main.scrollTop = same ? scroll : 0;
       this.goingBack = false;
@@ -312,7 +313,7 @@
           <span class="ft-spacer"></span>
           <span class="ft-mobile-only">${this.syncBadge()}</span>
           <button class="ft-icon-btn" data-act="view" aria-label="${cal ? '列表' : '日历'}">${icon(cal ? 'list' : 'calendar')}</button>
-          <button class="ft-icon-btn" data-act="todo" data-arg="搜索">${icon('search')}</button>
+          <button class="ft-icon-btn" data-act="tool" data-arg="搜索账单" aria-label="搜索账单">${icon('search')}</button>
         </header>`;
       const banner = s.banner
         ? `<div class="ft-banner"><span>刚从钱迹导入 ${s.banner.count} 笔账单</span>
@@ -655,15 +656,58 @@
           ${item('导出账单', 'Excel')}
         </div>
         <div class="ft-section-title">账本</div>
-        <div class="ft-group">${item('当前账本', '日常生活')}${item('分类与标签', s.cats.length + ' 个分类')}${item('预算', '每月 ' + yuan(D.budget).replace('.00', ''))}</div>
+        <div class="ft-group">${item('当前账本', '日常生活', 'tool', '账本')}${item('分类与标签', s.cats.length + ' 个分类', 'tool', '分类')}${item('预算', '每月 ' + yuan(D.budget).replace('.00', ''))}</div>
         <div class="ft-section-title">通用</div>
-        <div class="ft-group">${item('外观', '跟随系统')}${item('币种', '人民币')}${item('同步与备份', '已同步')}${item('帮助与反馈', '')}</div>
+        <div class="ft-group">${item('外观', '跟随系统')}${item('币种', '人民币')}${item('同步与备份', '已同步')}${item('应用保护', '本机', 'tool')}${item('帮助与反馈', '', 'tool')}</div>
         <div style="height:40px"></div></div>`;
     }
 
     /* =================================================================
        导入
        ================================================================= */
+    renderTools() {
+      const s = this.s, page = s.page;
+      const row = (title, value, next, glyph = '') =>
+        `<button class="ft-item" data-act="${next ? 'tool' : 'demo'}" data-arg="${next || '示例 · ' + esc(title)}">
+        ${glyph ? `<span class="ft-tile">${esc(glyph)}</span>` : ''}
+        <span class="ft-item-main">${esc(title)}</span><span class="ft-item-value">${esc(value)}</span>${icon('right', 18)}</button>`;
+      const section = text => `<div class="ft-section-title">${text}</div>`;
+      const books = ['账本', '分类', '标签'];
+      const choose = (a) => `<div class="ft-seg">${a.map(x => `<button data-act="tool" data-arg="${x}" class="${page === x ? 'is-active' : ''}">${x}</button>`).join('')}</div>`;
+      const group = rows => `<div class="ft-group">${rows}</div>`;
+      const input = (label, value = '') => `<label class="ft-picker-search"><input aria-label="${label}" placeholder="${label}" value="${value}"></label>`;
+      let body, action;
+      if (books.includes(page)) {
+        body = section('日常生活') + group(choose(books)) + section(page === '分类' ? '支出 · 长按排序' : page === '账本' ? '我的账本' : '常用标签');
+        body += group(page === '账本' ? row('日常生活', '当前账本', '编辑账本', '日') + row('旅行', '人民币', '编辑账本', '旅') :
+          page === '标签' ? row('出差', '工作', '编辑标签', '差') + row('周末', '', '编辑标签', '周') :
+          s.cats.filter(c => c.kind === 'expense').map(c => row(c.name, '', '编辑分类', c.glyph)).join(''));
+        action = '添加' + page;
+      } else if (page === '搜索账单') {
+        body = `<label class="ft-picker-search">${icon('search',18)}<input data-role="search-ledger" placeholder="搜索分类、备注或日期"></label>` +
+          group(row('批量操作', '选择账单', '批量操作')) + `<div data-results>${this.ledger(s.txs)}</div>`;
+      } else if (page === '批量操作' || page === '移动到账本') {
+        body = section('已选择 2 笔') + group(page === '批量操作' ? row('修改分类', '不变', '编辑分类') + row('移动到账本', '', '移动到账本') + row('导出图片', 'ZIP') :
+          row('目标账本', '旅行') + row('分类对应', '沿用同名分类')) + section('核对账单') + this.ledger(s.txs.slice(0, 2));
+        action = '预览更改';
+      } else if (page === '帮助与反馈') {
+        body = section('本机') + group(row('运行诊断', '已开启', '运行诊断') + row('应用保护', '未开启', '应用保护'));
+      } else if (page === '运行诊断') {
+        body = section('记录范围') + group(row('本机诊断', '已开启') + row('保存时间', '7 天')) + section('仅包含排查问题需要的信息');
+        action = '导出诊断记录';
+      } else if (page === '应用保护') {
+        body = section('只对这台设备生效') + group(row('自动锁定', '5 分钟')) + section('设置解锁密码') + input('输入密码') + input('再次输入');
+        action = '开启保护';
+      } else {
+        body = section('名称') + input('名称') + (page.endsWith('分类') ? section('字标') + input('默认取名称首字') + group(row('上级分类', '无')) : '');
+        action = '保存';
+      }
+      const back = page.startsWith('编辑') ? page.slice(2) : page === '移动到账本' ? '批量操作' : page === '批量操作' ? '搜索账单' : null;
+      return `<header class="ft-top has-back"><button class="ft-icon-btn" data-act="${back ? 'tool' : 'back'}" data-arg="${back || ''}" aria-label="返回">${icon('back')}</button>
+        <span class="ft-top-title">${books.includes(page) ? '账本与分类' : esc(page)}</span></header>
+        <div class="ft-narrow">${body}${action ? `<div style="padding:var(--pad)"><button class="ft-btn is-primary is-block" data-act="${books.includes(page) ? 'tool' : 'demo'}" data-arg="${books.includes(page) ? action : '示例 · ' + action}">${action}</button></div>` : ''}</div>`;
+    }
+
     renderImport() {
       const s = this.s;
       const imp = s.imp;
@@ -1213,6 +1257,11 @@
     onInput(e) {
       const role = e.target.dataset.role;
       if (role === 'note' && this.entry) this.entry.note = e.target.value;
+      if (role === 'search-ledger') {
+        const q = e.target.value.trim();
+        const items = this.s.txs.filter(t => [this.cat(t.category)?.name, t.note, t.date].join(' ').includes(q));
+        this.main.querySelector('[data-results]').innerHTML = this.ledger(items) || '<div class="ft-section-title">没有找到匹配的账单</div>';
+      }
       if (role === 'picker-q') {
         const key = this.s.overlay.key;
         const m = this.s.imp.mapping.find((x) => x.key === key);
@@ -1295,6 +1344,10 @@
         case 'toast-action':
           this.toastHost.innerHTML = '';
           return this.toastFn && this.toastFn();
+        case 'tool':
+          return this.set({ page: arg, overlay: null });
+        case 'demo':
+          return this.toast(arg);
         case 'todo':
           return this.toast(`示例未包含：${arg}`);
         case 'copy':

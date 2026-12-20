@@ -4,21 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// 守门测试：页面代码只能从 `lib/ui/` 取样式。
 ///
-/// 规则见 `lib/ui/README.md` §五。旧页面里还没迁移的写法记录在 [_legacy]
-/// 里，数量只能减少不能增加（棘轮）。迁移完一个文件后把它从表里删掉。
+/// 规则见 `lib/ui/README.md` §五。所有页面都遵守同一规则。
 const _patterns = {
   'Color(0x': r'Color\(0x',
   'Colors.*': r'(?<![A-Za-z])Colors\.(?!transparent)\w+',
   'fontSize: <number>': r'fontSize:\s*\d',
   'BoxShadow': r'BoxShadow\(',
   'LinearGradient': r'LinearGradient\(',
-};
-
-/// 文件 → 允许的旧写法总数（2026-12-20 迁移起点）。
-const _legacy = <String, int>{
-  'lib/features/management/management_editor.dart': 1,
-  'lib/features/management/management_page.dart': 1,
-  'lib/features/protection/protection_gate.dart': 1,
 };
 
 int _count(String text) {
@@ -40,7 +32,7 @@ void main() {
         final path = file.path.replaceAll(r'\', '/');
         final text = file.readAsStringSync();
         final count = _count(text);
-        final allowed = _legacy[path] ?? 0;
+        const allowed = 0;
         if (count > allowed) {
           final details = [
             for (final entry in _patterns.entries)
@@ -60,16 +52,14 @@ void main() {
     },
   );
 
-  test('legacy allowances only shrink', () {
-    for (final entry in _legacy.entries) {
-      final file = File(entry.key);
-      if (!file.existsSync()) continue;
-      expect(
-        _count(file.readAsStringSync()),
-        lessThanOrEqualTo(entry.value),
-        reason: '${entry.key} 的旧写法数量增加了',
-      );
-    }
+  test('style guard catches all forbidden families', () {
+    expect(
+      _count(
+        'Color(0xFFFFFFFF) Colors.black fontSize: 16 BoxShadow( LinearGradient(',
+      ),
+      5,
+    );
+    expect(_count('FlowText.body.copyWith(color: context.ft.ink)'), 0);
   });
 
   test('ui kit is exported from one barrel and documented', () {

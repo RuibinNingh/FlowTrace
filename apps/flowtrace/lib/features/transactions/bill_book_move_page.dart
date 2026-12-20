@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../ui/ui.dart';
+
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../core/money/money.dart';
@@ -370,7 +372,7 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
     }
   }
 
-  Widget _billCard(LedgerView view, LedgerEntity bill) {
+  Widget _billFields(LedgerView view, LedgerEntity bill) {
     final choice = _mappings.putIfAbsent(bill.id, _Mapping.new),
         payload = bill.payload;
     final source = view.find('book', bill.scopeId)?.name ?? '来源账本';
@@ -381,20 +383,23 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
     final oldTags = (payload['tag_ids'] as List)
         .map((id) => view.find('tag', id as String)?.name ?? '历史标签')
         .join('、');
-    return Card(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.ft.line)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(vertical: FlowSpace.x5),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               '${payload['business_date']} · $source',
-              style: Theme.of(context).textTheme.titleMedium,
+              style: FlowText.bodyStrong,
             ),
             const SizedBox(height: 6),
             Text(
               '${widget.app.preferences.value.formatMoney(Money.fromJson(payload['money']))} ${Money.fromJson(payload['money']).currency} · ${payload['note']}',
-              style: TextStyle(
+              style: FlowText.amount.copyWith(
                 color: payload['bill_type'] == 'expense'
                     ? widget.app.preferences.value.expenseColor
                     : payload['bill_type'] == 'income'
@@ -450,7 +455,7 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
                   _issue(issue),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  style: FlowText.caption.copyWith(color: context.ft.danger),
                 ),
               ),
           ],
@@ -465,9 +470,9 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
     builder: (context, _) => PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: const Text('移动到账本')),
+        appBar: const FtTopBar(title: '移动到账本'),
         body: !_current
-            ? const Center(child: Text('资料空间已切换。'))
+            ? const Center(child: Text('账号已切换，请返回后重新打开。'))
             : StreamBuilder<LedgerView>(
                 stream: _stream,
                 builder: (context, snapshot) {
@@ -505,18 +510,22 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                   return Align(
                     alignment: Alignment.topCenter,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 800),
+                      constraints: const BoxConstraints(
+                        maxWidth: FlowLayout.readable,
+                      ),
                       child: ListView(
-                        padding: const EdgeInsets.all(20),
+                        padding: ftPagePadding(
+                          context,
+                          top: FlowSpace.x4,
+                          bottom: FlowSpace.x8,
+                        ),
                         children: [
                           Text(
                             '将${bills.length}笔账单移入另一个账本',
-                            style: Theme.of(context).textTheme.headlineSmall,
+                            style: FlowText.leadSmall,
                           ),
                           const SizedBox(height: 12),
-                          const Text(
-                            '金额、资金账户和原日期保持。请逐笔指定目标分类和标签，或明确清空；不会自动按同名匹配。',
-                          ),
+                          const Text('金额、账户和日期保持不变。请逐笔选择新分类和标签，或清空它们。'),
                           const SizedBox(height: 20),
                           DropdownButtonFormField<String>(
                             key: ValueKey('move-target-$_target'),
@@ -553,7 +562,7 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                             ),
                           const SizedBox(height: 16),
                           if (_target != null) ...[
-                            for (final bill in bills) _billCard(view, bill),
+                            for (final bill in bills) _billFields(view, bill),
                           ],
                           if (!allowed) const Text('账单含冲突、隐藏资金或当前只读权限，请先同步核对。'),
                           if (_message != null)
@@ -562,7 +571,11 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                               child: Text(_message!),
                             ),
                           const SizedBox(height: 16),
-                          FilledButton(
+                          FtButton(
+                            '核对移动方案',
+                            kind: preview == null
+                                ? FtButtonKind.primary
+                                : FtButtonKind.quiet,
                             key: const Key('review-book-move'),
                             onPressed:
                                 _busy ||
@@ -571,7 +584,6 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                                     widget.app.canSync != true
                                 ? null
                                 : () => _review(view),
-                            child: const Text('核对移动方案'),
                           ),
                           if (preview != null) ...[
                             const SizedBox(height: 20),
@@ -579,11 +591,13 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                               '核对结果：${preview.items.length}笔 · ${preview.imageCount}张图片副本',
                             ),
                             const SizedBox(height: 8),
-                            const Text(
-                              '准备只上传目标图片副本；返回取消时账单保持原处。最终确认后才在本机移动，服务端同步逐笔确认；完整统计将在同步后更新。',
-                            ),
+                            const Text('下一步只准备图片，确认后才会移动账单。同步完成后更新统计。'),
                             const SizedBox(height: 12),
-                            OutlinedButton(
+                            FtButton(
+                              _prepared == null ? '准备图片并复核账单' : '重新复核',
+                              kind: _prepared == null
+                                  ? FtButtonKind.primary
+                                  : FtButtonKind.quiet,
                               key: const Key('prepare-book-move'),
                               onPressed:
                                   _busy ||
@@ -592,11 +606,6 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                                       !preview.canPrepare
                                   ? null
                                   : _prepare,
-                              child: Text(
-                                _prepared == null
-                                    ? '准备图片并复核账单'
-                                    : '图片和账单已核对，可重新复核',
-                              ),
                             ),
                             if (_busy)
                               Padding(
@@ -608,17 +617,18 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                                 ),
                               ),
                             const SizedBox(height: 8),
-                            FilledButton(
-                              key: const Key('confirm-book-move'),
-                              onPressed:
-                                  _busy ||
-                                      !allowed ||
-                                      !ready ||
-                                      _prepared == null
-                                  ? null
-                                  : _confirm,
-                              child: const Text('确认移动到本机并待同步'),
-                            ),
+                            if (_prepared != null)
+                              FtButton(
+                                '确认移动',
+                                key: const Key('confirm-book-move'),
+                                onPressed:
+                                    _busy ||
+                                        !allowed ||
+                                        !ready ||
+                                        _prepared == null
+                                    ? null
+                                    : _confirm,
+                              ),
                           ],
                           if (!widget.app.canSync)
                             const Padding(

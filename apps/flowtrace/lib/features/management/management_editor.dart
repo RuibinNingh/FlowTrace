@@ -5,28 +5,11 @@ import '../../core/money/currency_catalog.dart';
 import '../../core/network/api_failure.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/timezone_rules.dart';
+import '../../ui/ui.dart';
 import '../entry/entry_icons.dart';
 import 'management_templates.dart';
 
-const managementColors = [
-  '#2279D7',
-  '#F2A4CB',
-  '#DD0087',
-  '#FF8800',
-  '#D72626',
-  '#00A89C',
-  '#07879A',
-  '#277523',
-  '#005973',
-  '#326CE5',
-  '#6827D9',
-  '#8E4938',
-  '#748694',
-  '#844A88',
-  '#77815C',
-  '#51544B',
-  '#455A64',
-];
+const managementColors = FtColorSwatch.palette;
 
 String managementMessage(Object error) {
   if (error is ApiFailure) return error.message;
@@ -238,27 +221,10 @@ class _ManagementEditorState extends State<ManagementEditor> {
         runSpacing: 8,
         children: [
           for (final color in managementColors)
-            Semantics(
-              label: '选择颜色$color',
-              button: true,
-              selected: _color.text.toUpperCase() == color.toUpperCase(),
-              child: InkWell(
-                onTap: _busy ? null : () => setState(() => _color.text = color),
-                borderRadius: BorderRadius.circular(24),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(
-                      int.parse(color.substring(1), radix: 16) | 0xFF000000,
-                    ),
-                  ),
-                  child: _color.text.toUpperCase() == color.toUpperCase()
-                      ? const Icon(Icons.check, color: Colors.white)
-                      : null,
-                ),
-              ),
+            FtColorSwatch(
+              color,
+              selected: _color.text.toUpperCase() == color,
+              onTap: _busy ? null : () => setState(() => _color.text = color),
             ),
         ],
       ),
@@ -287,7 +253,7 @@ class _ManagementEditorState extends State<ManagementEditor> {
           padding: const EdgeInsets.only(bottom: 16),
           child: Text(
             _error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+            style: FlowText.caption.copyWith(color: context.ft.danger),
           ),
         ),
       TextFormField(
@@ -308,10 +274,9 @@ class _ManagementEditorState extends State<ManagementEditor> {
         validator: _nameError,
       ),
       if (widget.type == 'category' && widget.isNew)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('批量添加'),
-          subtitle: const Text('每行一个名称，整批先保存在本机，再逐项同步。'),
+        FtSwitchItem(
+          title: '批量添加',
+          subtitle: '一行写一个名称。',
           value: _batch,
           onChanged: _busy ? null : (v) => setState(() => _batch = v),
         ),
@@ -404,10 +369,9 @@ class _ManagementEditorState extends State<ManagementEditor> {
             }
           },
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('显示资产记账入口'),
-          subtitle: const Text('只改变入口显示，不改变私人资产权限或余额。'),
+        FtSwitchItem(
+          title: '显示资产记账入口',
+          subtitle: '只影响入口显示，资产权限与余额保持不变。',
           value: _showAssets,
           onChanged: _busy ? null : (v) => setState(() => _showAssets = v),
         ),
@@ -440,7 +404,8 @@ class _ManagementEditorState extends State<ManagementEditor> {
       ],
       if (widget.type != 'tag') ...[
         const SizedBox(height: 16),
-        OutlinedButton.icon(
+        FtButton.quiet(
+          '选择图标',
           onPressed: _busy
               ? null
               : () async {
@@ -449,45 +414,39 @@ class _ManagementEditorState extends State<ManagementEditor> {
                     setState(() => _icon = value);
                   }
                 },
-          icon: Icon(EntryIcons.of(_icon)),
-          label: const Text('选择图标'),
+          icon: EntryIcons.of(_icon),
         ),
       ],
       if (widget.type != 'category') ...[
         const SizedBox(height: 20),
         _colorField(),
       ],
-      const SizedBox(height: 24),
-      FilledButton(
-        onPressed: _busy ? null : _submit,
-        child: Text(_busy ? '正在保存…' : '保存'),
-      ),
-      const SizedBox(height: 24),
     ],
   );
 
   Widget _page() => !widget.isCurrent()
-      ? Scaffold(
-          appBar: AppBar(title: const Text('资料已切换')),
-          body: const Center(child: Text('账号或服务器已切换，请返回重新打开。')),
+      ? const FtPage(
+          title: '资料已切换',
+          children: [FtEmpty(title: '账号或服务器已切换，请返回重新打开。')],
         )
       : PopScope(
           canPop: !_busy,
-          child: Scaffold(
-            appBar: AppBar(title: Text(widget.title)),
-            body: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: Form(
-                  key: _form,
-                  child: ListView(
-                    padding: const EdgeInsets.all(20),
-                    children: [_fields()],
-                  ),
-                ),
+          child: FtPage(
+            title: widget.title,
+            bottom: FtActionBar(
+              button: FtButton(
+                '保存',
+                expand: true,
+                busy: _busy,
+                onPressed: _submit,
               ),
             ),
+            children: [
+              Padding(
+                padding: ftPagePadding(context, top: FlowSpace.x4),
+                child: Form(key: _form, child: _fields()),
+              ),
+            ],
           ),
         );
 

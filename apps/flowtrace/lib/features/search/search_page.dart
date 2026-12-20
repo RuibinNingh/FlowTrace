@@ -8,11 +8,25 @@ import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
-import '../entry/entry_icons.dart';
+import '../../ui/ui.dart';
 import '../transactions/bill_detail_page.dart';
 import '../transactions/bill_batch_page.dart';
 import '../transactions/bill_image_export_page.dart';
 import '../transactions/bill_book_move_page.dart';
+
+String _typeName(Object? type) => switch (type) {
+  'income' => '收入',
+  'expense' => '支出',
+  'refund' => '退款',
+  'reimbursement' => '报销',
+  'balance_adjustment' => '余额调整',
+  'transfer' => '转账',
+  'loan_lend' => '借出',
+  'loan_borrow' => '借入',
+  'loan_collect' => '收回',
+  'loan_repay' => '还款',
+  _ => '未分类',
+};
 
 class SearchPage extends StatefulWidget {
   const SearchPage({
@@ -20,12 +34,17 @@ class SearchPage extends StatefulWidget {
     required this.space,
     this.initialBookId,
     this.initialFilter,
+    this.withinIds,
     super.key,
   });
   final AppController app;
   final DataSpace space;
   final String? initialBookId;
   final BillFilter? initialFilter;
+
+  /// A batch is a hard boundary: changing the keyword or resetting filters
+  /// must never select unrelated bills, even from the same date.
+  final Set<String>? withinIds;
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
@@ -61,10 +80,10 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _filters(LedgerView view) async {
-    final value = await showModalBottomSheet<BillFilter>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
+    final value = await showFtSheet<BillFilter>(
+      context,
+      scrollable: false,
+      maxWidth: 580,
       builder: (_) => _FilterEditor(
         app: widget.app,
         space: widget.space,
@@ -85,9 +104,9 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
     builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('搜索账单')),
+      appBar: FtTopBar(title: widget.withinIds == null ? '搜索账单' : '这次导入的账单'),
       body: !_current
-          ? const Center(child: Text('资料空间已切换，请返回当前账本。'))
+          ? const Center(child: Text('账号已切换，请返回当前账本。'))
           : StreamBuilder<LedgerView>(
               stream: _stream,
               builder: (context, snapshot) {
@@ -98,285 +117,292 @@ class _SearchPageState extends State<SearchPage> {
                 if (view == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                final result = queryBills(view, filter: _filter);
+                final result = queryBills(
+                  view,
+                  filter: _filter,
+                  withinIds: widget.withinIds,
+                );
                 _selected.retainAll(result.idSet);
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 900),
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  key: const Key('bill-search-keyword'),
-                                  controller: _keyword,
-                                  decoration: const InputDecoration(
-                                    prefixIcon: Icon(Icons.search),
-                                    labelText: '备注、分类、标签或金额',
-                                  ),
-                                  onChanged: (value) => setState(() {
-                                    _filter = BillFilter(
-                                      fromDate: _filter.fromDate,
-                                      endDateExclusive:
-                                          _filter.endDateExclusive,
-                                      bookIds: _filter.bookIds,
-                                      keyword: value,
-                                      categoryIds: _filter.categoryIds,
-                                      includeDescendants:
-                                          _filter.includeDescendants,
-                                      tagIds: _filter.tagIds,
-                                      allTags: _filter.allTags,
-                                      currency: _filter.currency,
-                                      minAmount: _filter.minAmount,
-                                      maxAmount: _filter.maxAmount,
-                                      hasAttachments: _filter.hasAttachments,
-                                      hasTags: _filter.hasTags,
-                                      hasAccount: _filter.hasAccount,
-                                      sources: _filter.sources,
-                                      types: _filter.types,
-                                      excludeFromStatistics:
-                                          _filter.excludeFromStatistics,
-                                      excludeFromBudget:
-                                          _filter.excludeFromBudget,
-                                    );
-                                    _selected.clear();
-                                  }),
+                return FtReadable(
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: ftPagePadding(
+                          context,
+                          top: FlowSpace.x3,
+                          bottom: FlowSpace.x2,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                key: const Key('bill-search-keyword'),
+                                controller: _keyword,
+                                decoration: const InputDecoration(
+                                  prefixIcon: Icon(Icons.search),
+                                  labelText: '备注、分类、标签或金额',
                                 ),
+                                onChanged: (value) => setState(() {
+                                  _filter = BillFilter(
+                                    fromDate: _filter.fromDate,
+                                    endDateExclusive: _filter.endDateExclusive,
+                                    bookIds: _filter.bookIds,
+                                    keyword: value,
+                                    categoryIds: _filter.categoryIds,
+                                    includeDescendants:
+                                        _filter.includeDescendants,
+                                    tagIds: _filter.tagIds,
+                                    allTags: _filter.allTags,
+                                    currency: _filter.currency,
+                                    minAmount: _filter.minAmount,
+                                    maxAmount: _filter.maxAmount,
+                                    hasAttachments: _filter.hasAttachments,
+                                    hasTags: _filter.hasTags,
+                                    hasAccount: _filter.hasAccount,
+                                    sources: _filter.sources,
+                                    types: _filter.types,
+                                    excludeFromStatistics:
+                                        _filter.excludeFromStatistics,
+                                    excludeFromBudget:
+                                        _filter.excludeFromBudget,
+                                  );
+                                  _selected.clear();
+                                }),
                               ),
-                              const SizedBox(width: 8),
-                              IconButton(
-                                tooltip: '组合筛选',
-                                onPressed: () => _filters(view),
-                                icon: const Icon(Icons.filter_alt_outlined),
-                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: '组合筛选',
+                              onPressed: () => _filters(view),
+                              icon: const Icon(Icons.filter_alt_outlined),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FtSectionHeader(
+                        '共 ${result.bills.length} 笔',
+                        caption: _selected.isEmpty
+                            ? '长按选择多笔'
+                            : '已选 ${_selected.length} 笔',
+                        padding: ftPagePadding(
+                          context,
+                          top: FlowSpace.x2,
+                          bottom: FlowSpace.x2,
+                        ),
+                      ),
+                      if (result.issues.isNotEmpty)
+                        const FtBanner(message: '部分账单信息不完整，未计入合计。'),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height * .12,
+                        ),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            children: [
+                              for (final entry
+                                  in result.totalsByCurrency.entries)
+                                Padding(
+                                  padding: ftPagePadding(
+                                    context,
+                                    bottom: FlowSpace.x1,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      '${entry.key} 合计 ${_preferences.hideAmounts
+                                          ? '••••'
+                                          : entry.value.nominalAmount == null
+                                          ? '不可用'
+                                          : _preferences.formatMoney(entry.value.nominalAmount!)} · 含转账',
+                                      style: FlowText.caption.copyWith(
+                                        color: context.ft.ink2,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '${result.bills.length}笔匹配 · 本机可访问范围',
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                          ),
-                        ),
-                        if (result.issues.isNotEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Text('部分记录资料不完整，已单独标记，未当作零金额。'),
-                          ),
-                        for (final entry in result.totalsByCurrency.entries)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 4,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '${entry.key} 名义金额合计 ${_preferences.hideAmounts
-                                    ? '••••'
-                                    : entry.value.nominalAmount == null
-                                    ? '不可用'
-                                    : _preferences.formatMoney(entry.value.nominalAmount!)} · 包含转账，不代表净收支',
-                                style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: FlowSpace.x2),
+                      if (_selected.isNotEmpty)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: ftPagePadding(context, bottom: FlowSpace.x2),
+                          child: Row(
+                            children: [
+                              FtTextAction(
+                                '选择全部匹配',
+                                onPressed: () => setState(
+                                  () => _selected.addAll(result.ids),
+                                ),
                               ),
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-                        if (_selected.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Wrap(
-                              spacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text('已选${_selected.length}笔'),
-                                TextButton(
-                                  onPressed: () => setState(
-                                    () => _selected.addAll(result.ids),
-                                  ),
-                                  child: const Text('选择全部匹配'),
-                                ),
-                                TextButton(
-                                  onPressed: () => setState(_selected.clear),
-                                  child: const Text('取消选择'),
-                                ),
-                                FilledButton(
-                                  onPressed: () async {
-                                    await Navigator.push(
-                                      context,
-                                      MaterialPageRoute<bool>(
-                                        builder: (_) => BillBatchPage(
-                                          app: widget.app,
-                                          space: widget.space,
-                                          ids: Set.unmodifiable(_selected),
-                                        ),
-                                      ),
-                                    );
-                                    if (_current) setState(_selected.clear);
-                                  },
-                                  child: const Text('批量维护'),
-                                ),
-                                OutlinedButton.icon(
-                                  key: const Key('move-selected-bills'),
-                                  onPressed: () async {
-                                    final saved = await Navigator.push<bool>(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => BillBookMovePage(
-                                          app: widget.app,
-                                          space: widget.space,
-                                          ids: Set.unmodifiable(_selected),
-                                        ),
-                                      ),
-                                    );
-                                    if (_current && saved == true) {
-                                      setState(_selected.clear);
-                                    }
-                                  },
-                                  icon: const Icon(
-                                    Icons.drive_file_move_outlined,
-                                  ),
-                                  label: const Text('移动到账本'),
-                                ),
-                                OutlinedButton.icon(
-                                  key: const Key('export-selected-images'),
-                                  onPressed: () => Navigator.push(
+                              FtButton.text(
+                                '取消选择',
+                                onPressed: () => setState(_selected.clear),
+                              ),
+                              FtButton(
+                                '批量维护',
+                                onPressed: () async {
+                                  await Navigator.push(
                                     context,
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => BillImageExportPage(
+                                    MaterialPageRoute<bool>(
+                                      builder: (_) => BillBatchPage(
                                         app: widget.app,
                                         space: widget.space,
                                         ids: Set.unmodifiable(_selected),
                                       ),
                                     ),
-                                  ),
-                                  icon: const Icon(Icons.download_outlined),
-                                  label: const Text('导出图片'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        Expanded(
-                          child: ListView.builder(
-                            itemCount: result.bills.length,
-                            itemBuilder: (context, index) {
-                              final bill = result.bills[index],
-                                  payload = bill.payload;
-                              final amount = Money.fromJson(payload['money']);
-                              final category = payload['category_id'] == null
-                                  ? null
-                                  : view.find(
-                                      'category',
-                                      payload['category_id'] as String,
-                                    );
-                              final presentation = BillPresentation.create(
-                                preferences: _preferences,
-                                category:
-                                    category?.name ?? '${payload['bill_type']}',
-                                note: payload['note'] as String? ?? '',
-                                parentCategory:
-                                    category?.payload['parent_id'] is String
-                                    ? view
-                                          .find(
-                                            'category',
-                                            category!.payload['parent_id']
-                                                as String,
-                                          )
-                                          ?.name
-                                    : null,
-                              );
-                              final amountText = Text(
-                                '${amount.currency} ${_preferences.formatMoney(amount)}',
-                                style: TextStyle(
-                                  color: payload['bill_type'] == 'expense'
-                                      ? _preferences.expenseColor
-                                      : payload['bill_type'] == 'income'
-                                      ? _preferences.incomeColor
-                                      : null,
-                                ),
-                              );
-                              final stackedAmount =
-                                  MediaQuery.sizeOf(context).width < 600 ||
-                                  MediaQuery.textScalerOf(context).scale(14) >
-                                      20;
-                              return ListTile(
-                                leading: _selected.isEmpty
-                                    ? !_preferences.showCategoryIcons
-                                          ? null
-                                          : Icon(
-                                              EntryIcons.of(
-                                                category?.payload['icon'],
-                                              ),
-                                            )
-                                    : Checkbox(
-                                        value: _selected.contains(bill.id),
-                                        onChanged: (yes) => setState(() {
-                                          yes == true
-                                              ? _selected.add(bill.id)
-                                              : _selected.remove(bill.id);
-                                        }),
-                                      ),
-                                onLongPress: () =>
-                                    setState(() => _selected.add(bill.id)),
-                                key: ValueKey('search-bill-${bill.id}'),
-                                title: Text(presentation.title),
-                                subtitle: stackedAmount
-                                    ? Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            '${payload['business_date']}${presentation.subtitle == null ? '' : ' · ${presentation.subtitle}'}',
-                                          ),
-                                          amountText,
-                                        ],
-                                      )
-                                    : Text(
-                                        '${payload['business_date']}${presentation.subtitle == null ? '' : ' · ${presentation.subtitle}'}',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                trailing: stackedAmount ? null : amountText,
-                                onTap: () {
-                                  if (_selected.isNotEmpty) {
-                                    setState(() {
-                                      _selected.contains(bill.id)
-                                          ? _selected.remove(bill.id)
-                                          : _selected.add(bill.id);
-                                    });
-                                    return;
-                                  }
-                                  Navigator.push(
+                                  );
+                                  if (_current) setState(_selected.clear);
+                                },
+                              ),
+                              const SizedBox(width: FlowSpace.x2),
+                              FtButton.quiet(
+                                '移动到账本',
+                                key: const Key('move-selected-bills'),
+                                onPressed: () async {
+                                  final saved = await Navigator.push<bool>(
                                     context,
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => BillDetailPage(
+                                    MaterialPageRoute(
+                                      builder: (_) => BillBookMovePage(
                                         app: widget.app,
                                         space: widget.space,
-                                        entityId: bill.id,
+                                        ids: Set.unmodifiable(_selected),
                                       ),
                                     ),
                                   );
+                                  if (_current && saved == true) {
+                                    setState(_selected.clear);
+                                  }
                                 },
-                              );
-                            },
+                                icon: Icons.drive_file_move_outlined,
+                              ),
+                              const SizedBox(width: FlowSpace.x2),
+                              FtButton.quiet(
+                                '导出图片',
+                                key: const Key('export-selected-images'),
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => BillImageExportPage(
+                                      app: widget.app,
+                                      space: widget.space,
+                                      ids: Set.unmodifiable(_selected),
+                                    ),
+                                  ),
+                                ),
+                                icon: Icons.download_outlined,
+                              ),
+                            ],
                           ),
                         ),
-                        if (result.bills.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Text('没有匹配的账单，试试调整筛选条件。'),
-                          ),
-                      ],
-                    ),
+                      Expanded(
+                        child: result.bills.isEmpty
+                            ? const SingleChildScrollView(
+                                child: FtEmpty(title: '没有匹配的账单，试试调整筛选条件。'),
+                              )
+                            : ListView.builder(
+                                itemCount: result.bills.length,
+                                itemBuilder: (context, index) {
+                                  final bill = result.bills[index],
+                                      payload = bill.payload;
+                                  final amount = Money.fromJson(
+                                    payload['money'],
+                                  );
+                                  final category =
+                                      payload['category_id'] == null
+                                      ? null
+                                      : view.find(
+                                          'category',
+                                          payload['category_id'] as String,
+                                        );
+                                  final presentation = BillPresentation.create(
+                                    preferences: _preferences,
+                                    category:
+                                        category?.name ??
+                                        _typeName(payload['bill_type']),
+                                    note: payload['note'] as String? ?? '',
+                                    parentCategory:
+                                        category?.payload['parent_id'] is String
+                                        ? view
+                                              .find(
+                                                'category',
+                                                category!.payload['parent_id']
+                                                    as String,
+                                              )
+                                              ?.name
+                                        : null,
+                                  );
+                                  final amountText = Text(
+                                    '${amount.currency} ${_preferences.formatMoney(amount)}',
+                                    style: FlowText.amount.copyWith(
+                                      color: payload['bill_type'] == 'expense'
+                                          ? _preferences.expenseColor
+                                          : payload['bill_type'] == 'income'
+                                          ? _preferences.incomeColor
+                                          : null,
+                                    ),
+                                  );
+                                  return FtLedgerRow(
+                                    leading: _selected.isEmpty
+                                        ? !_preferences.showCategoryIcons
+                                              ? null
+                                              : FtGlyph.of(
+                                                  category?.name ??
+                                                      _typeName(
+                                                        payload['bill_type'],
+                                                      ),
+                                                  glyph:
+                                                      category?.payload['glyph']
+                                                          as String?,
+                                                  tone:
+                                                      payload['bill_type'] ==
+                                                          'income'
+                                                      ? FtGlyphTone.income
+                                                      : FtGlyphTone.neutral,
+                                                )
+                                        : Checkbox(
+                                            value: _selected.contains(bill.id),
+                                            onChanged: (yes) => setState(() {
+                                              yes == true
+                                                  ? _selected.add(bill.id)
+                                                  : _selected.remove(bill.id);
+                                            }),
+                                          ),
+                                    onLongPress: () =>
+                                        setState(() => _selected.add(bill.id)),
+                                    key: ValueKey('search-bill-${bill.id}'),
+                                    title: presentation.title,
+                                    subtitle:
+                                        '${payload['business_date']}${presentation.subtitle == null ? '' : ' · ${presentation.subtitle}'}',
+                                    trailing: amountText,
+                                    highlight: widget.withinIds != null,
+                                    onTap: () {
+                                      if (_selected.isNotEmpty) {
+                                        setState(() {
+                                          _selected.contains(bill.id)
+                                              ? _selected.remove(bill.id)
+                                              : _selected.add(bill.id);
+                                        });
+                                        return;
+                                      }
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => BillDetailPage(
+                                            app: widget.app,
+                                            space: widget.space,
+                                            entityId: bill.id,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
                   ),
                 );
               },
@@ -479,17 +505,18 @@ class _FilterEditorState extends State<_FilterEditor> {
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(title, style: Theme.of(context).textTheme.titleSmall),
+      Text(title, style: FlowText.bodyStrong),
       const SizedBox(height: 8),
       Wrap(
-        spacing: 6,
+        spacing: FlowSpace.x2,
+        runSpacing: FlowSpace.x2,
         children: [
           for (final e in values.entries)
-            FilterChip(
-              label: Text(e.value),
+            FtFilterChip(
+              e.value,
               selected: selected.contains(e.key),
-              onSelected: (yes) => setState(() {
-                yes ? selected.add(e.key) : selected.remove(e.key);
+              onTap: () => setState(() {
+                if (!selected.remove(e.key)) selected.add(e.key);
               }),
             ),
         ],
@@ -585,7 +612,7 @@ class _FilterEditorState extends State<_FilterEditor> {
             children: [
               Row(
                 children: [
-                  Text('组合筛选', style: Theme.of(context).textTheme.titleLarge),
+                  Text('组合筛选', style: FlowText.title),
                   const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.pop(context, BillFilter()),
@@ -644,9 +671,8 @@ class _FilterEditorState extends State<_FilterEditor> {
                     _chips('分类', {
                       for (final c in widget.view.categories) c.id: c.name,
                     }, _categories),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('分类包含二级分类'),
+                    FtSwitchItem(
+                      title: '分类包含二级分类',
                       value: _descendants,
                       onChanged: (v) => setState(() => _descendants = v),
                     ),
@@ -656,9 +682,8 @@ class _FilterEditorState extends State<_FilterEditor> {
                       ))
                         t.id: t.name,
                     }, _tags),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('必须同时具有所选标签'),
+                    FtSwitchItem(
+                      title: '必须同时具有所选标签',
                       value: _allTags,
                       onChanged: (v) => setState(() => _allTags = v),
                     ),
@@ -744,14 +769,11 @@ class _FilterEditorState extends State<_FilterEditor> {
               if (_error != null)
                 Text(
                   _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  style: FlowText.caption.copyWith(color: context.ft.danger),
                 ),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton(
-                  onPressed: _apply,
-                  child: const Text('应用筛选'),
-                ),
+                child: FtButton('应用筛选', onPressed: _apply),
               ),
             ],
           ),

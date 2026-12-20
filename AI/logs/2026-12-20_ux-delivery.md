@@ -1,0 +1,31 @@
+# 2026-12-20 客户端收尾、导入与同步联调及三端验收
+
+> **任务**
+> - 标识：ux-delivery
+> - 状态：进行中
+
+## 背景
+
+本地 main 从 043f899 干净工作区开始。用户要求“补齐剩余页面的 UI 重构”“修复导入预览未隐藏金额、查看导入账单跳转失效等问题”“补齐记账后撤销、删除撤销等交互”“实施后端计划，完成自动同步和导入联调”“完整回归、三端构建及实际体验验收”。见[计划](../plans/ux-overhaul/plan.md)。Windows 本机，Flutter 与隔离 PostgreSQL。上轮记录的 1044 项通过与 043f899 实际复核不符，基线为 1043 通过、8 跳过、1 文件加载失败。
+
+## 行为变化
+
+补充搜索、批量操作、移动、管理、应用保护和诊断的可点击示例，沿用已确认的组件。修正退款历史测试对 Drift 拦截器的调用，保留事务暂停和权限变更断言。
+
+管理、筛选、批量维护、移动、图片导出、保护与诊断已使用共享组件。原有 3 个样式例外全部移除。导入预览及完成页遵守金额遮盖，按新增目标编号打开本地搜索。
+
+## 影响文件
+
+原型 app.js、计划文档、客户端 test/receipts 和 lib/data/receipts（仅补花括号）。核对退款、客户端模块，业务规则未改。
+
+同步核对客户端、组件、管理、流水维护、诊断、偏好、数据工具及本地账务模块。改动在 apps/flowtrace/lib/features 对应目录、ui、data/ledger/ledger_query.dart 和对应测试，模块职责和 AI/README.md 路径不变。
+
+## 已执行验证
+
+基线 flutter --no-version-check test --no-pub --reporter expanded。修正后 flutter --no-version-check test --no-pub test/receipts/receipt_history_repository_test.dart 17 通过。node --check 验证原型脚本。
+
+Chrome 可点击示例的管理、搜索等九处截图见 outputs/validation/ux-delivery/demo-*.png。flutter test --no-pub test/management test/ui test/protection test/diagnostics test/preferences 46 通过，修正页签误切换，改为分段切换。test/entry 下 search_preferences、search_page、book_move_page 与 test/ui 17 通过，批量核对时去掉被弹窗盖住的持续动画。test/data_tools 134 通过，新增遮盖文本、无障碍节点与新增非重复 ID 测试，修正测试句柄释放时机。上述范围 analyze 无问题。
+
+## 未执行验证
+
+本任务不含线上配置变更、生产部署、真实账本操作或推送。分阶段验证随进度补记。

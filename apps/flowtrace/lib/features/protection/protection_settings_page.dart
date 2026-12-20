@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../ui/ui.dart';
+
 import 'protection_controller.dart';
 
 class ProtectionSettingsPage extends StatefulWidget {
@@ -37,9 +39,7 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
         : await widget.controller.setPassword(next, currentPassword: current);
     if (!mounted) return;
     if (saved) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(disable ? '已关闭本机保护。' : '本机保护密码已保存。')),
-      );
+      showFtToast(context, disable ? '已关闭本机保护。' : '本机保护密码已保存。');
     }
   }
 
@@ -63,105 +63,81 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
     animation: widget.controller,
     builder: (context, _) {
       final controller = widget.controller;
-      return Scaffold(
-        appBar: AppBar(title: const Text('本机应用保护')),
-        body: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          controller.enabled ? '本机保护已开启' : '本机保护未开启',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          '仅此设备或浏览器。开启后，启动和切到后台会遮盖应用界面；已有页面与未保存草稿保留，解锁后继续。',
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          '本机保护不加密账单数据库，也不替代服务器权限。Web资料可被同源脚本或有权访问浏览器资料的人读取；请继续使用可信网站与系统账号。当前 Web/Windows 使用保护密码，不调用系统生物识别。',
-                        ),
-                        if (!controller.supported) ...[
-                          const SizedBox(height: 12),
-                          const Text('当前平台的专属保护适配尚未启用。'),
-                        ] else ...[
-                          if (controller.enabled)
-                            _field(
-                              'protection-current-password',
-                              '当前本机保护密码',
-                              _current,
-                            ),
-                          _field(
-                            'protection-new-password',
-                            '新保护密码（8–128个字符）',
-                            _next,
-                          ),
-                          _field(
-                            'protection-confirm-password',
-                            '再次输入新保护密码',
-                            _confirm,
-                          ),
-                          if (_validation != null ||
-                              controller.error != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              _validation ?? controller.error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 20),
-                          FilledButton(
-                            key: const Key('protection-save-password'),
-                            onPressed: controller.busy || !controller.ready
-                                ? null
-                                : () => _save(),
-                            child: Text(
-                              controller.busy
-                                  ? '正在处理…'
-                                  : controller.enabled
-                                  ? '更改保护密码'
-                                  : '开启本机保护',
-                            ),
-                          ),
-                          if (controller.enabled) ...[
-                            const SizedBox(height: 8),
-                            OutlinedButton(
-                              key: const Key('protection-disable'),
-                              onPressed: controller.busy
-                                  ? null
-                                  : () => _save(disable: true),
-                              child: const Text('验证当前密码并关闭保护'),
-                            ),
-                            const SizedBox(height: 8),
-                            TextButton.icon(
-                              key: const Key('protection-lock-now'),
-                              onPressed: controller.busy
-                                  ? null
-                                  : controller.lock,
-                              icon: const Icon(Icons.lock_outline),
-                              label: const Text('立即锁定'),
-                            ),
-                          ],
-                        ],
-                      ],
-                    ),
-                  ),
+      final enabled = controller.enabled;
+      return FtPage(
+        title: '本机应用保护',
+        maxWidth: 540,
+        actions: [
+          if (controller.supported && enabled)
+            IconButton(
+              key: const Key('protection-lock-now'),
+              tooltip: '立即锁定',
+              onPressed: controller.busy ? null : controller.lock,
+              icon: const Icon(Icons.lock_outline_rounded),
+            ),
+        ],
+        children: [
+          FtGroup(
+            children: [
+              FtListItem(
+                leading: FtGlyph(
+                  '',
+                  icon: enabled
+                      ? Icons.lock_outline_rounded
+                      : Icons.lock_open_rounded,
                 ),
-              ],
+                title: enabled ? '本机保护已开启' : '本机保护未开启',
+                subtitle: '开启后，启动或切到后台时会遮住账单。解锁后可继续编辑草稿。',
+              ),
+            ],
+          ),
+          if (!controller.supported)
+            const FtBanner(message: '当前设备暂不支持应用保护。')
+          else ...[
+            FtSectionHeader(enabled ? '更改密码' : '设置保护密码'),
+            Padding(
+              padding: ftPagePadding(context),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (enabled)
+                    _field('protection-current-password', '当前本机保护密码', _current),
+                  _field('protection-new-password', '新保护密码（8–128个字符）', _next),
+                  _field('protection-confirm-password', '再次输入新保护密码', _confirm),
+                  if (_validation != null || controller.error != null)
+                    FtBanner(
+                      message: _validation ?? controller.error!,
+                      danger: true,
+                    ),
+                  const SizedBox(height: FlowSpace.x5),
+                  FtButton(
+                    enabled ? '更改保护密码' : '开启本机保护',
+                    key: const Key('protection-save-password'),
+                    busy: controller.busy,
+                    onPressed: controller.busy || !controller.ready
+                        ? null
+                        : () => _save(),
+                  ),
+                  if (enabled)
+                    FtButton.danger(
+                      '验证当前密码并关闭保护',
+                      key: const Key('protection-disable'),
+                      onPressed: controller.busy
+                          ? null
+                          : () => _save(disable: true),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          Padding(
+            padding: ftPagePadding(context, top: FlowSpace.x6),
+            child: Text(
+              '保护密码只对这台设备或浏览器生效，不会加密账单或替代账号权限。有权访问浏览器数据的人仍可能读取账单。请使用可信的网站和系统账号。当前仅支持密码解锁。',
+              style: FlowText.caption.copyWith(color: context.ft.ink2),
             ),
           ),
-        ),
+        ],
       );
     },
   );

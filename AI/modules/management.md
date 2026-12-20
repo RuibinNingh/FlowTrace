@@ -6,6 +6,8 @@
 必跑测试：客户端 `flutter --no-version-check test --no-pub test/management`、`flutter --no-version-check analyze --no-pub lib/features/management test/management`；跨模块改动补整合回归和真实 Android 主路径。
 相关材料：[本地账务](ledger-data.md)、[记账界面](entry.md)、[客户端](client.md)、[管理契约](../../contracts/management-v1.md)、[产品页面范围](../plans/flowtrace/product-scope.md)。
 
+**2026-12-20 续作** 入口为“我的”及记一笔。账本、分类、标签共用分段选择器，账本和标签颜色由 FtColorSwatch 显示，分类按层级缩进。编辑器底部固定保存，批量录入、模板复制、归档和排序沿用原事务。
+
 ## 当前行为
 
 `ManagementPage` 接受 `LedgerRepository`、固定 `DataSpace`、`initialBookId`、`isCurrent`、可选 `sessionChanges` 和 `onBookSelected`。三个标签页共用 `watch(includeArchived:true)` 的一致视图，不另建数据库或网络通道。账本选择通过回调交还首页；尚未登录的 provisional 空间不以此页面产生正式账本。
