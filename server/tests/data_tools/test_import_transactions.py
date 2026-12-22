@@ -154,6 +154,16 @@ def test_undo_restores_postings_and_modified_item_prevents_entire_undo(postgres_
         assert session.get(SyncEntity, cash).balance_minor == 9800
         assert apply_import(session, owner.principal, untouched)["status"] == "undone"
 
+    reimport = untouched.model_copy(update={"batch_id": str(uuid4())})
+    with Session(postgres_engine) as session:
+        preview = preview_import(session, owner.principal, reimport)
+        assert preview["can_apply"] and preview["rows"][0]["status"] == "new"
+        result = apply_import(session, owner.principal, reimport)
+        assert result["created"] == [preview["rows"][0]["entity_id"]]
+        assert apply_import(session, owner.principal, untouched)["status"] == "undone"
+        assert undo_import(session, owner.principal, UUID(untouched.batch_id), undo)["replayed"]
+        assert session.get(SyncEntity, cash).balance_minor == 9750
+
 
 @pytest.mark.postgres
 def test_readonly_member_cannot_preview_apply_or_undo(postgres_engine):

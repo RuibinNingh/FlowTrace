@@ -24,7 +24,6 @@ from .service import (
     REFERENCE_LISTS,
     _import_source_hash,
     operations_for,
-    target_ids,
 )
 from .stage_categories import category_commands, validate_stage_categories
 from .staging import _current, _now, _stage, stage_work_context
@@ -33,6 +32,7 @@ from .staging_models import ImportStage, ImportStageRow
 from .staging_parse import verified_stage_bytes
 from .staging_parsers import open_stage_source
 from .staging_schemas import (
+    StageApplyJob,
     StageJobResponse,
     StageMapping,
     StagePreviewJob,
@@ -108,10 +108,15 @@ def request_stage_preview(session, principal, stage_id, body):
 
 def snapshot_from_stage(session, context, *, check_budget):
     """Only verified durable source + matching parsed rows form publication input."""
-    return snapshot_from_authorized_stage(session, context.stage, check_budget=check_budget)
+    return snapshot_from_authorized_stage(
+        session,
+        context.stage,
+        check_budget=check_budget,
+        require_preview=isinstance(context.intent, StageApplyJob),
+    )
 
 
-def snapshot_from_authorized_stage(session, stage, *, check_budget):
+def snapshot_from_authorized_stage(session, stage, *, check_budget, require_preview=False):
     """Source integrity only; caller must already hold the authorized real stage.
 
     Explicit post-publication reauthorization uses this without inventing a
@@ -132,6 +137,7 @@ def snapshot_from_authorized_stage(session, stage, *, check_budget):
         )
     )
     rows = []
+    expected_preview = {} if require_preview else None
     try:
         with open_stage_source(content, stage.format, mapping, check_budget=check_budget) as source:
             for parsed in source.rows:
@@ -149,6 +155,17 @@ def snapshot_from_authorized_stage(session, stage, *, check_budget):
                     or record.row_payload != parsed.row.model_dump(mode="json")
                 ):
                     raise ApiError("import_stage_rows_changed", 409)
+                if expected_preview is not None:
+                    if (
+                        record.preview_version != stage.stage_version
+                        or record.target_entity_id is None
+                        or record.preview_status not in {"new", "duplicate"}
+                    ):
+                        raise ApiError("import_stage_preview_changed", 409)
+                    expected_preview[parsed.row.source_id] = (
+                        str(record.target_entity_id),
+                        record.preview_status,
+                    )
                 rows.append(parsed.row)
             if next(stored, None) is not None or len(rows) != stage.row_count:
                 raise ApiError("import_stage_rows_changed", 409)
@@ -161,6 +178,7 @@ def snapshot_from_authorized_stage(session, stage, *, check_budget):
                     raise ApiError("import_category_plan_invalid", 422)
             return PublicationStageSnapshot(
                 category_commands=commands,
+                expected_preview=expected_preview,
                 stage_id=stage.id,
                 batch_id=stage.batch_id,
                 user_id=stage.owner_user_id,
@@ -222,8 +240,8 @@ def preview_stage_in_transaction(session, actual_job_id, *, check_budget):
     finally:
         hold_preview.rollback()
     body = request_from_stage(snapshot, context.principal)
-    commands = operations_for(context.principal, body, check_budget=check_budget)
-    targets = target_ids(context.principal, body)
+    targets = {row.source_id: row.entity_id for row in preview.rows}
+    commands = operations_for(context.principal, body, targets=targets, check_budget=check_budget)
     transfers = plan_transfers(body, commands, targets)
     by_id = {command.entity_id: command for command in commands}
     source_by_target = {target: source for source, target in targets.items()}

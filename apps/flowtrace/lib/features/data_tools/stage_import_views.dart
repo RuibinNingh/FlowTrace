@@ -154,7 +154,14 @@ class StageLead extends StatelessWidget {
             FtLabel(label!),
             const SizedBox(height: FlowSpace.x2),
           ],
-          Text(title, style: FlowText.leadSmall.copyWith(color: t.ink)),
+          Semantics(
+            container: true,
+            header: true,
+            child: Text(
+              title,
+              style: FlowText.leadSmall.copyWith(color: t.ink),
+            ),
+          ),
           if (text != null) ...[
             const SizedBox(height: FlowSpace.x2),
             Text(text!, style: FlowText.body.copyWith(color: t.ink2)),
@@ -467,13 +474,12 @@ Widget _buttons(BuildContext context, List<Widget> children) => Padding(
   ),
 );
 
-Widget _actionStack(Widget primary, Widget secondary) => Column(
+Widget _actionStack(Widget primary, Widget? secondary) => Column(
   mainAxisSize: MainAxisSize.min,
   crossAxisAlignment: CrossAxisAlignment.stretch,
   children: [
     primary,
-    const SizedBox(height: FlowSpace.x1),
-    secondary,
+    if (secondary != null) ...[const SizedBox(height: FlowSpace.x1), secondary],
   ],
 );
 
@@ -666,15 +672,31 @@ final class StageViews {
     final record = flow.selected!;
     final problems = flow.problems;
     final lines = problems.map((p) => p.line).whereType<int>().toSet();
-    final title = lines.isNotEmpty ? '有 ${lines.length} 行读不出来' : '这个文件没有读出来';
+    final rejected = flow.previewRejected;
+    final String title, description;
+    if (rejected) {
+      title = '这批账单暂时无法导入';
+      if (problems.isNotEmpty) {
+        description = '请按下面的行号和原因核对原文件及相关账单。';
+      } else if (flow.busy) {
+        description = '核对已完成，正在读取原因。';
+      } else if (flow.problemDetailsFailed) {
+        description = '暂时读不到原因，可以重试。';
+      } else if (flow.moreProblems) {
+        description = '点「继续查找」查看需要核对的账单。';
+      } else {
+        description = '请核对原文件和流迹里之前导入的账单。';
+      }
+    } else if (lines.isNotEmpty) {
+      title = '有 ${lines.length} 行读不出来';
+      description = '为了不让账单缺一块，这个文件先不导入。在钱迹里改好这些地方后重新导出，再选新文件就可以。';
+    } else {
+      title = '这个文件没有读出来';
+      description = '请确认选的是钱迹直接导出的文件，没有被其他软件改过，然后重新选择。';
+    }
     return StageView(
       [
-        StageLead(
-          title,
-          text: lines.isNotEmpty
-              ? '为了不让账单缺一块，这个文件先不导入。在钱迹里改好这些地方后重新导出，再选新文件就可以。'
-              : '请确认选的是钱迹直接导出的文件，没有被其他软件改过，然后重新选择。',
-        ),
+        StageLead(title, text: description),
         StageFileStrip(
           name: record.stored.fileName,
           detail: (record.remote?.rowCount ?? 0) > 0
@@ -682,7 +704,13 @@ final class StageViews {
               : stageSize(record.stored.expectedBytes),
         ),
         if (problems.isNotEmpty) ...[
-          const FtSectionHeader('需要修改的地方'),
+          FtSectionHeader(
+            !rejected
+                ? '需要修改的地方'
+                : problems.length > 100
+                ? '需要核对的账单（前 100 项）'
+                : '需要核对的账单',
+          ),
           FtGroup(
             children: [
               for (final problem in problems.take(100))
@@ -696,6 +724,13 @@ final class StageViews {
             ],
           ),
         ],
+        if (rejected && (flow.problemDetailsFailed || flow.moreProblems))
+          _buttons(context, [
+            FtButton.text(
+              flow.problemDetailsFailed ? '重试读取原因' : '继续查找',
+              onPressed: flow.busy ? null : flow.loadMoreProblems,
+            ),
+          ]),
       ],
       bottom: FtActionBar(
         button: _actionStack(
@@ -706,11 +741,13 @@ final class StageViews {
             busy: flow.busy,
             onPressed: onChoose,
           ),
-          FtButton.text(
-            '复制问题清单',
-            icon: Icons.copy_rounded,
-            onPressed: onCopyProblems,
-          ),
+          !rejected || problems.isNotEmpty
+              ? FtButton.text(
+                  '复制问题清单',
+                  icon: Icons.copy_rounded,
+                  onPressed: onCopyProblems,
+                )
+              : null,
         ),
       ),
     );

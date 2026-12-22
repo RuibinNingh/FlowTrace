@@ -79,9 +79,10 @@ def _rewrite(value, mapping, key=None):
 
 
 def operations_for(
-    principal: Principal, body: ImportRequest, *, check_budget=None
+    principal: Principal, body: ImportRequest, *, targets=None, check_budget=None
 ) -> list[Operation]:
-    targets = target_ids(principal, body, check_budget=check_budget)
+    if targets is None:
+        targets = target_ids(principal, body, check_budget=check_budget)
     if (set(body.resource_mapping) | set(body.scope_mapping)) & set(targets):
         raise ApiError("import_mapping_conflict", 422)
     if any(
@@ -196,10 +197,39 @@ def _scope_ids(session, principal, commands, transfers=None, *, check_budget=Non
     return wanted - new_books
 
 
-def _source_item(session, principal, body, source_id):
-    return session.get(
-        ImportItem, (principal.user_id, body.document.source_namespace, UUID(source_id))
-    )
+def _resolve_sources(session, principal, body, *, check_budget):
+    """Resolve source IDs while the caller holds the importer's user lock."""
+    targets = target_ids(principal, body, check_budget=check_budget)
+    source_ids = list(targets)
+    active_items = {}
+    batch_id = UUID(body.batch_id)
+    for offset in range(0, len(source_ids), 500):
+        check_budget()
+        items = (
+            select(ImportItem)
+            .join(ImportBatch, ImportBatch.id == ImportItem.batch_id)
+            .where(
+                ImportItem.user_id == principal.user_id,
+                ImportItem.source_namespace == body.document.source_namespace,
+                ImportItem.source_id.in_([UUID(i) for i in source_ids[offset : offset + 500]]),
+            )
+        )
+        for item in session.scalars(items.where(ImportBatch.status == "applied")):
+            check_budget()
+            source_id = str(item.source_id)
+            active_items[source_id] = item
+            targets[source_id] = str(item.entity_id)
+        undone = items.with_only_columns(ImportItem.source_id).where(
+            ImportBatch.status == "undone"
+        )
+        for identifier in session.scalars(undone.distinct()):
+            check_budget()
+            source_id = str(identifier)
+            if source_id not in active_items:
+                # The old target is a tombstone. A new batch gets a fresh ID,
+                # shared by preview, apply and any references within the file.
+                targets[source_id] = str(uuid5(batch_id, "reimport:" + source_id))
+    return targets, active_items
 
 
 def _source_hash(row, command, historical_posting=None):
@@ -295,16 +325,14 @@ def preview_import_in_transaction(
         raise TypeError("trusted_budget_callback_required")
     budget = check_budget if check_budget is not None else lambda: None
     budget()
-    commands = operations_for(principal, body, check_budget=budget)
-    transfers = plan_transfers(
-        body, commands, target_ids(principal, body, check_budget=budget), check_budget=budget
-    )
-    budget()
     _principal(session, principal)
     if UUID(body.client_id) != principal.client_id:
         raise ApiError("client_mismatch", 403)
     if session.get(ServerState, 1).sync_epoch != UUID(body.sync_epoch):
         raise ApiError("epoch_changed", 409)
+    targets, active_items = _resolve_sources(session, principal, body, check_budget=budget)
+    commands = operations_for(principal, body, targets=targets, check_budget=budget)
+    transfers = plan_transfers(body, commands, targets, check_budget=budget)
     scopes = lock_scopes(
         session, _scope_ids(session, principal, commands, transfers, check_budget=budget)
     )
@@ -318,7 +346,6 @@ def preview_import_in_transaction(
         for identifier, scope in scopes.items()
     }
     rows, fingerprints = [], {}
-    targets = target_ids(principal, body, check_budget=budget)
     by_target = {c.entity_id: c for c in commands}
     source_by_target = {targets[r.source_id]: r.source_id for r in body.document.rows}
     known_fingerprints = set()
@@ -337,7 +364,7 @@ def preview_import_in_transaction(
         known_fingerprints.add((entity.entity_type, str(entity.scope_id), digest(payload)))
     for position, row in enumerate(body.document.rows, 1):
         budget()
-        item = _source_item(session, principal, body, row.source_id)
+        item = active_items.get(row.source_id)
         state = "new"
         if item is not None:
             state = (
@@ -346,8 +373,6 @@ def preview_import_in_transaction(
                 == _import_source_hash(row, by_target[targets[row.source_id]], body, transfers)
                 else "source_conflict"
             )
-            if session.get(ImportBatch, item.batch_id).status == "undone":
-                state = "previously_undone"
             entity = current_entity(session, item.entity_id)
             if state == "duplicate" and (
                 entity is None
@@ -492,6 +517,7 @@ def apply_import_in_transaction(
     publication_id=None,
     before_chunk=None,
     check_budget=None,
+    expected_preview=None,
 ) -> dict:
     """Shared effect: never commits, rolls back, or opens an outer transaction."""
     if publication_id is None and getattr(body, "stage_id", None) is not None:
@@ -502,13 +528,13 @@ def apply_import_in_transaction(
         raise TypeError("trusted_budget_callback_required")
     budget = check_budget if check_budget is not None else lambda: None
     budget()
-    commands = operations_for(principal, body, check_budget=budget)
-    targets = target_ids(principal, body, check_budget=budget)
+    require_current_client(session, principal, body.sync_epoch, body.client_id)
+    targets, active_items = _resolve_sources(session, principal, body, check_budget=budget)
+    commands = operations_for(principal, body, targets=targets, check_budget=budget)
     transfers = plan_transfers(body, commands, targets, check_budget=budget)
     content_hash = request_content_hash(body)
     source_by_target = {targets[row.source_id]: row for row in body.document.rows}
 
-    require_current_client(session, principal, body.sync_epoch, body.client_id)
     scopes = lock_scopes(
         session, _scope_ids(session, principal, commands, transfers, check_budget=budget)
     )
@@ -527,6 +553,12 @@ def apply_import_in_transaction(
         for identifier in existing.required_scopes:
             authorize_scope(session, principal, UUID(identifier), write=True)
         return {**deepcopy(existing.result), "status": existing.status, "replayed": True}
+    if expected_preview is not None:
+        for source_id, target in targets.items():
+            budget()
+            status = "duplicate" if source_id in active_items else "new"
+            if expected_preview.get(source_id) != (target, status):
+                raise ApiError("import_stage_preview_changed", 409)
     batch = ImportBatch(
         id=UUID(body.batch_id),
         user_id=principal.user_id,
@@ -541,12 +573,7 @@ def apply_import_in_transaction(
     )
     session.add(batch)
     session.flush()
-    duplicate_ids = {
-        command.entity_id
-        for command in commands
-        if _source_item(session, principal, body, source_by_target[command.entity_id].source_id)
-        is not None
-    }
+    duplicate_ids = {targets[source_id] for source_id in active_items}
     pending_transfers = lock_private_orphans(
         session,
         principal,
@@ -560,12 +587,9 @@ def apply_import_in_transaction(
     for position, command in enumerate(commands):
         budget()
         row = source_by_target[command.entity_id]
-        item = _source_item(session, principal, body, row.source_id)
+        item = active_items.get(row.source_id)
         if item is not None:
-            if (
-                item.source_hash != _import_source_hash(row, command, body, transfers)
-                or session.get(ImportBatch, item.batch_id).status != "applied"
-            ):
+            if item.source_hash != _import_source_hash(row, command, body, transfers):
                 raise ApiError("import_source_conflict", 409)
             entity = current_entity(session, item.entity_id)
             if (

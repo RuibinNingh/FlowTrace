@@ -48,6 +48,7 @@ class PublicationStageSnapshot:
     attachment_transfers: dict[str, str] = field(default_factory=dict)
     attachment_sources: tuple[AttachmentSource, ...] = ()
     category_commands: tuple[Operation, ...] = ()
+    expected_preview: dict[str, tuple[str, str]] | None = None
 
 
 class _PublicationDocument(ImportDocument):
@@ -163,6 +164,7 @@ def apply_publication_in_transaction(session, principal, snapshot, **hooks):
             principal,
             request,
             publication_id=snapshot.stage_id,
+            expected_preview=snapshot.expected_preview,
             **hooks,
         )
     )

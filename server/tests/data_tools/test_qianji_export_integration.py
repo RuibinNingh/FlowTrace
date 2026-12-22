@@ -1,13 +1,14 @@
 """Real PostgreSQL/HTTP publication, refund links, replay, deduplication and undo."""
 
 import hashlib
-from uuid import uuid4, uuid5
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sync.helpers import account, actor, epoch
 
+from flowtrace_server.imports.models import ImportItem
 from flowtrace_server.imports.qianji_export import EXPORT_NAMESPACE, source_identifier
 from flowtrace_server.sync.models import LedgerEntry, SyncEntity
 
@@ -36,8 +37,7 @@ def test_105_export_rows_refunds_atomic_replay_reordered_dedupe_and_undo(
     assert len(rows) == 105
     stage_http.stage_owners.append(owner.principal.user_id)
 
-    def prepared(records):
-        raw = content(records, false_dimension=True)
+    def prepared(raw):
         body = {
             "stage_id": str(uuid4()),
             "client_id": str(owner.principal.client_id),
@@ -71,7 +71,8 @@ def test_105_export_rows_refunds_atomic_replay_reordered_dedupe_and_undo(
             "preview_hash": current["preview_hash"],
         }
 
-    stage, apply = prepared(rows)
+    raw = content(rows, false_dimension=True)
+    stage, apply = prepared(raw)
     with Session(postgres_engine) as session:
         assert session.get(SyncEntity, cash).balance_minor == 100000
     page = stage_http.get(
@@ -122,7 +123,7 @@ def test_105_export_rows_refunds_atomic_replay_reordered_dedupe_and_undo(
             session.scalars(select(LedgerEntry.amount_minor).where(LedgerEntry.account_id == cash))
         )
         assert len(entries) == 105 and sum(entries) == 9300
-    duplicate, duplicate_apply = prepared(list(reversed(rows)))
+    duplicate, duplicate_apply = prepared(content(list(reversed(rows)), false_dimension=True))
     duplicate_job = post(stage_http, owner, duplicate, "apply", duplicate_apply)
     assert duplicate_job.status_code == 200, duplicate_job.text
     run(stage_http, postgres_engine, duplicate_job.json()["job_id"])
@@ -146,3 +147,48 @@ def test_105_export_rows_refunds_atomic_replay_reordered_dedupe_and_undo(
     with Session(postgres_engine) as session:
         assert session.get(SyncEntity, cash).balance_minor == 100000
         assert not list(session.scalars(select(LedgerEntry).where(LedgerEntry.account_id == cash)))
+
+    reimported, reapply = prepared(raw)
+    queued_reimport = post(stage_http, owner, reimported, "apply", reapply)
+    assert queued_reimport.status_code == 200, queued_reimport.text
+    assert post(stage_http, owner, reimported, "apply", reapply).json() == queued_reimport.json()
+    run(stage_http, postgres_engine, queued_reimport.json()["job_id"])
+    assert status(stage_http, owner, reimported)["status"] == "applied"
+    with Session(postgres_engine) as session:
+        items = list(
+            session.scalars(
+                select(ImportItem).where(
+                    ImportItem.batch_id.in_([UUID(stage["batch_id"]), UUID(reimported["batch_id"])])
+                )
+            )
+        )
+        old_ids = {i.entity_id for i in items if str(i.batch_id) == stage["batch_id"]}
+        new_ids = {i.entity_id for i in items if str(i.batch_id) == reimported["batch_id"]}
+        assert len(old_ids) == len(new_ids) == 105
+        assert old_ids.isdisjoint(new_ids)
+        assert all(session.get(SyncEntity, identifier).deleted for identifier in old_ids)
+        new_expense = next(
+            i.entity_id
+            for i in items
+            if i.entity_id in new_ids and str(i.source_id) == source_identifier("original")
+        )
+        active = [session.get(SyncEntity, identifier) for identifier in new_ids]
+        assert all(not bill.deleted for bill in active)
+        assert [
+            bill.payload["allocations"][0]["source_bill_id"]
+            for bill in active
+            if bill.payload["bill_type"] == "refund"
+        ] == [str(new_expense)] * 3
+        assert session.get(SyncEntity, cash).balance_minor == 109300
+
+    # The same source is a duplicate again while the new batch is active.
+    repeated, repeated_apply = prepared(raw)
+    repeated_job = post(stage_http, owner, repeated, "apply", repeated_apply)
+    assert repeated_job.status_code == 200, repeated_job.text
+    run(stage_http, postgres_engine, repeated_job.json()["job_id"])
+    with Session(postgres_engine) as session:
+        assert session.get(SyncEntity, cash).balance_minor == 109300
+        entries = list(
+            session.scalars(select(LedgerEntry.amount_minor).where(LedgerEntry.account_id == cash))
+        )
+        assert len(entries) == 105 and sum(entries) == 9300

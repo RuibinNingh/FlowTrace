@@ -28,7 +28,9 @@ class ImportItem(Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     source_namespace: Mapped[str] = mapped_column(String(80), primary_key=True)
     source_id: Mapped[UUID] = mapped_column(primary_key=True)
-    batch_id: Mapped[UUID] = mapped_column(ForeignKey("import_batches.id"), index=True)
+    batch_id: Mapped[UUID] = mapped_column(
+        ForeignKey("import_batches.id"), primary_key=True, index=True
+    )
     entity_id: Mapped[UUID] = mapped_column(ForeignKey("sync_entities.id"), unique=True)
     entity_type: Mapped[str] = mapped_column(String(16))
     scope_id: Mapped[UUID] = mapped_column(ForeignKey("sync_scopes.id"))

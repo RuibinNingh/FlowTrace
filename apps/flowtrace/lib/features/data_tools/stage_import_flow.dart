@@ -294,9 +294,13 @@ class StageImportFlow extends ChangeNotifier {
 
   List<StageProblem>? _problems;
   int? _problemsVersion;
+  String? _problemsCursor;
+  int _problemsAfter = 0;
+  bool _problemDetailsFailed = false;
 
   final _confirmed = <String>{};
   final _previewRequested = <String>{};
+  final _undonePreviewRetried = <String>{};
   final _summaries = <String, StageImportSummary>{};
   final _createdNames = <String, List<String>>{};
 
@@ -334,6 +338,8 @@ class StageImportFlow extends ChangeNotifier {
   bool get previewComplete =>
       _previewVersion != null && (_totals.batch != null || !_previewHasMore);
   List<StageProblem> get problems => _problems ?? const [];
+  bool get moreProblems => _problemsCursor != null && problems.length < 200;
+  bool get problemDetailsFailed => _problemDetailsFailed;
   bool get reconnectBlocked => _reconnectBlocked;
   StageImportSourceBooksPage? get sourceBooksPage => _sourceBooksPage;
   bool get sourceBooksComplete => _sourceBooksReader?.complete == true;
@@ -364,6 +370,10 @@ class StageImportFlow extends ChangeNotifier {
     }
     switch (status) {
       case 'parsed':
+        if (previewRejected) return StageImportStep.problems;
+        if (remote.body['preview_job_id'] != null) {
+          return StageImportStep.checking;
+        }
         if (!_requirementsReady(record) ||
             _reader?.complete != true ||
             _reader!.record.version != record.version) {
@@ -395,6 +405,7 @@ class StageImportFlow extends ChangeNotifier {
   /// FtStepBar index: 0 选择文件, 1 核对分类, 2 确认导入, 3 完成.
   int get stepIndex => switch (step) {
     StageImportStep.mapping || StageImportStep.checking => 1,
+    StageImportStep.problems when previewRejected => 1,
     StageImportStep.preview || StageImportStep.applying => 2,
     StageImportStep.done ||
     StageImportStep.undoing ||
@@ -462,6 +473,10 @@ class StageImportFlow extends ChangeNotifier {
     final job = _jobs?.forAction('preview');
     return step == StageImportStep.checking && job?.status == 'failed';
   }
+
+  // A completed preview can block publication without adding validation errors.
+  bool get previewRejected =>
+      remote?.status == 'parsed' && remote?.previewHash != null;
 
   StageImportSummary? get summary {
     final record = _selected;
@@ -547,6 +562,7 @@ class StageImportFlow extends ChangeNotifier {
     _summaries.clear();
     _newKinds.clear();
     _previewRequested.clear();
+    _undonePreviewRetried.clear();
     _reconnect = false;
     _loaded = false;
     _busy = false;
@@ -1446,6 +1462,8 @@ class StageImportFlow extends ChangeNotifier {
         '${problem.line == null ? '整个文件' : '第 ${problem.line} 行'}'
             '${problem.field == null ? '' : ' · ${problem.field}'}'
             ' · ${problem.reason}（${problem.code}）',
+      if (previewRejected && (_problemsCursor != null || problemDetailsFailed))
+        '这份清单只包含已读取的问题。',
       '',
       diagnostics,
     ].join('\n');
@@ -1499,6 +1517,9 @@ class StageImportFlow extends ChangeNotifier {
     _previewHasMore = false;
     _problems = null;
     _problemsVersion = null;
+    _problemsCursor = null;
+    _problemsAfter = 0;
+    _problemDetailsFailed = false;
   }
 
   void _notify() {
@@ -1660,14 +1681,15 @@ class StageImportFlow extends ChangeNotifier {
       _clearDetail();
     }
     _selected = record;
-    if ({
-      'previewing',
-      'ready',
-      'applying',
-      'applied',
-      'undoing',
-      'failed',
-    }.contains(record.remote?.status)) {
+    if ((status == 'parsed' && record.remote?.body['preview_job_id'] != null) ||
+        {
+          'previewing',
+          'ready',
+          'applying',
+          'applied',
+          'undoing',
+          'failed',
+        }.contains(status)) {
       await _refreshJobs(lease);
     }
   }
@@ -1679,7 +1701,7 @@ class StageImportFlow extends ChangeNotifier {
 
   /// Moves forward on its own wherever no decision is needed (D3).
   Future<void> _advance(StageImportLease lease) async {
-    var record = _selected;
+    final record = _selected;
     if (record == null || !_supported || _reconnect) return;
     final remote = record.remote;
     if (remote == null || remote.status == 'uploading') {
@@ -1699,17 +1721,44 @@ class StageImportFlow extends ChangeNotifier {
     }
     switch (remote.status) {
       case 'parsed':
+        if (previewRejected) {
+          await _loadProblems(lease);
+          final key = '${record.stageId}:${record.version}';
+          final onlyUndone =
+              problems.isNotEmpty &&
+              problems.every((problem) => problem.code == 'previously_undone');
+          if (onlyUndone &&
+              _requirementsReady(record) &&
+              _undonePreviewRetried.add(key)) {
+            if (_reader?.complete != true ||
+                _reader!.record.version != record.version) {
+              await _loadRequirements(lease);
+            }
+            final draft = _draft!;
+            if (draft.desiredHash != remote.body['mapping_hash']) return;
+            // Posting the same preview again replays the previous job. Saving
+            // the exact mapping advances the version and queues a fresh parse.
+            _selected = await commands.changeMapping(
+              lease,
+              record.stageId,
+              draft.mapping,
+              _reader!,
+            );
+            _confirmed.add(record.stageId);
+            _clearDetail();
+          }
+          return;
+        }
         if (!_requirementsReady(record)) return;
         if (_reader?.complete != true ||
             _reader!.record.version != record.version) {
           await _loadRequirements(lease);
         }
-        record = _selected!;
         if (_reader!.count == 0 || mappingSaved) {
-          if (record.remote!.errorCount == 0) {
-            await _requestPreview(lease);
-          } else {
+          if (remote.errorCount > 0) {
             await _loadProblems(lease);
+          } else if (remote.body['preview_job_id'] == null) {
+            await _requestPreview(lease);
           }
         }
       case 'ready':
@@ -1805,7 +1854,11 @@ class StageImportFlow extends ChangeNotifier {
       rethrow;
     }
     await _refreshJobs(lease);
-    if (_selected?.remote?.status == 'ready') await _loadPreview(lease);
+    if (previewRejected) {
+      await _loadProblems(lease);
+    } else if (_selected?.remote?.status == 'ready') {
+      await _loadPreview(lease);
+    }
   }
 
   Future<void> _loadPreview(StageImportLease lease) async {
@@ -1862,15 +1915,29 @@ class StageImportFlow extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _loadProblems(StageImportLease lease) async {
+  Future<void> loadMoreProblems() {
+    if (previewRejected && (moreProblems || problemDetailsFailed)) {
+      return _run((lease) => _loadProblems(lease, continueReading: true));
+    }
+    return Future.value();
+  }
+
+  Future<void> _loadProblems(
+    StageImportLease lease, {
+    bool continueReading = false,
+  }) async {
     final record = _selected!;
-    if (_problemsVersion == record.version && _problems != null) return;
+    if (!continueReading && _problemsVersion == record.version) return;
     final remote = record.remote!;
-    final found = <StageProblem>[];
-    if (remote.rowCount > 0 && remote.errorCount > 0) {
+    final rejected = previewRejected;
+    final found = <StageProblem>[if (continueReading) ...problems];
+    String? cursor = continueReading ? _problemsCursor : null;
+    var after = continueReading ? _problemsAfter : 0;
+    var failed = false;
+    if (rejected) _notify();
+    if (remote.rowCount > 0 && (rejected || remote.errorCount > 0)) {
       try {
-        String? cursor;
-        var after = 0, pages = 0;
+        var pages = 0;
         StageImportRowsPage page;
         do {
           page = await commands.rows(
@@ -1884,13 +1951,28 @@ class StageImportFlow extends ChangeNotifier {
             for (final error in row.errors) {
               found.add(_problem(error, row.sourceLine));
             }
+            if (rejected &&
+                const {
+                  'source_conflict',
+                  'source_modified',
+                  'previously_undone',
+                }.contains(row.status)) {
+              found.add(
+                StageProblem(
+                  line: row.sourceLine,
+                  code: row.status,
+                  reason: importErrorReason(row.status),
+                ),
+              );
+            }
           }
           after = page.rows.lastOrNull?.position ?? after;
           cursor = page.nextCursor;
           pages++;
         } while (page.hasMore && found.length < 200 && pages < 40);
       } catch (_) {
-        // The status is still accurate; the list only adds detail.
+        lease.check();
+        failed = rejected;
       }
     }
     if (found.isEmpty && remote.status == 'failed') {
@@ -1899,6 +1981,9 @@ class StageImportFlow extends ChangeNotifier {
     }
     _problems = found;
     _problemsVersion = record.version;
+    _problemsCursor = rejected ? cursor : null;
+    _problemsAfter = rejected ? after : 0;
+    _problemDetailsFailed = failed;
   }
 
   static StageProblem _problem(DataImportError error, int line) {
@@ -1943,13 +2028,16 @@ class StageImportFlow extends ChangeNotifier {
           'applying',
           'undoing',
         }.contains(status) ||
-        (status == 'parsed' && !_requirementsReady(record)) ||
         // Automatic next steps (D3) that have not run yet. The tick that first
         // observes a new status may have been spent elsewhere (e.g. the upload
         // step returning after seal); keep ticking until the step has run.
         (status == 'parsed' &&
-            (_reader?.complete != true ||
-                _reader!.record.version != record.version)) ||
+            !previewRejected &&
+            (!_requirementsReady(record) ||
+                _reader?.complete != true ||
+                _reader!.record.version != record.version ||
+                // The job read may see completion after the stage read.
+                _jobs?.forAction('preview')?.status == 'succeeded')) ||
         (status == 'ready' && _previewVersion != record.version) ||
         _jobs?.active == true;
   }

@@ -298,6 +298,209 @@ void main() {
     expect(find.byKey(const Key('import-apply')), findsOneWidget);
   });
 
+  for (final queuedAtOpen in [false, true]) {
+    final startingPoint = queuedAtOpen ? '重开时已有预览任务' : '预览任务刚结束';
+    testWidgets('$startingPoint，核对页列出来源冲突', (tester) async {
+      final rig = MutationRig();
+      await rig.init();
+      addTearDown(rig.close);
+      const rowCount = 121;
+      var requested = queuedAtOpen;
+      var completed = false;
+      var jobReads = 0;
+      var failLastPage = queuedAtOpen;
+      final rowReads = <String?>[];
+      final lease = delegateLease(rig.lease, (method, path, next) async {
+        final uri = Uri.parse(path);
+        final endpoint = uri.pathSegments.last;
+        if (endpoint == 'jobs') {
+          // The job may finish between the status read and the job read.
+          completed = ++jobReads >= (queuedAtOpen ? 2 : 1);
+          return {
+            'stage_id': rig.source.stageId,
+            'stage_version': 1,
+            'jobs': [
+              jobMetadata('preview', completed ? 'succeeded' : 'running', 76),
+            ],
+          };
+        }
+        if (endpoint == 'rows') {
+          final cursor = uri.queryParameters['cursor'];
+          rowReads.add(cursor);
+          if (cursor != null && failLastPage) {
+            failLastPage = false;
+            throw const ApiFailure('timeout', 'lost', offline: true);
+          }
+          final first = cursor == null ? 1 : 101;
+          final last = cursor == null ? 100 : rowCount;
+          return {
+            'stage_id': rig.source.stageId,
+            'stage_version': 1,
+            'rows': [
+              for (var position = first; position <= last; position++)
+                {
+                  'position': position,
+                  'source_line': position + 1,
+                  'source_id': null,
+                  'row': null,
+                  'target_entity_id': null,
+                  'status': switch (position) {
+                    118 => 'source_conflict',
+                    120 => 'source_modified',
+                    121 => 'previously_undone',
+                    _ => 'duplicate',
+                  },
+                  'warning': null,
+                  'errors': [],
+                },
+            ],
+            'has_more': cursor == null,
+            'next_cursor': cursor == null ? 'after-100' : null,
+          };
+        }
+        final result = await next();
+        if (endpoint == 'preview') {
+          requested = true;
+          rig.source.status = 'parsed';
+        }
+        if (endpoint == rig.source.stageId) {
+          return {
+            ...result,
+            'row_count': rowCount,
+            'preview_job_id': requested ? qid(76) : null,
+            'preview_hash': completed ? rig.previewHash : null,
+          };
+        }
+        return result;
+      });
+
+      await mount(tester, rig.source, lease);
+      await frames(tester, 30);
+      expect(find.text('这批账单暂时无法导入'), findsOneWidget);
+      expect(find.text('正在核对账单…'), findsNothing);
+      expect(find.byKey(const Key('import-apply')), findsNothing);
+      expect(rig.bodies['apply'], isNull);
+      if (queuedAtOpen) {
+        expect(rig.bodies['preview'], isNull);
+        await tester.tap(find.text('重试读取原因'));
+        await frames(tester);
+      } else {
+        expect(rig.bodies['preview'], hasLength(1));
+      }
+      for (final line in [119, 121, 122]) {
+        expect(find.text('第 $line 行'), findsOneWidget);
+      }
+      expect(find.text('第 2 行'), findsNothing);
+      expect(find.textContaining('对应设置与上次不同'), findsOneWidget);
+      expect(find.textContaining('被修改或删除'), findsOneWidget);
+      expect(find.textContaining('上次导入已撤销'), findsOneWidget);
+      expectPlainLanguage(tester);
+      expect(rowReads, [null, 'after-100', if (queuedAtOpen) 'after-100']);
+      final requests = rig.source.calls.length;
+
+      await frames(tester, 40);
+      expect(rig.source.calls, hasLength(requests));
+      await tester.pumpWidget(const SizedBox());
+      await mount(tester, rig.source, lease);
+      expect(find.text('第 122 行'), findsOneWidget);
+      expect(rig.bodies['preview']?.length ?? 0, queuedAtOpen ? 0 : 1);
+      expect(rig.bodies['apply'], isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('旧撤销拒绝预览沿用分类并用新版本重新核对', (tester) async {
+    final rig = MutationRig();
+    await rig.init();
+    addTearDown(rig.close);
+    var previewRequests = 0;
+    final jobs = <String, Map<String, Object?>>{};
+    final lease = delegateLease(rig.lease, (method, path, next) async {
+      final endpoint = Uri.parse(path).pathSegments.last;
+      final version = rig.source.version;
+      if (endpoint == 'jobs') {
+        return {
+          'stage_id': rig.source.stageId,
+          'stage_version': version,
+          'jobs': jobs.values.toList(),
+        };
+      }
+      if (endpoint == 'rows') {
+        final status = previewRequests == 0 ? 'previously_undone' : 'new';
+        return {
+          'stage_id': rig.source.stageId,
+          'stage_version': version,
+          'has_more': false,
+          'next_cursor': null,
+          'rows': [
+            {
+              'position': 1,
+              'source_line': 26,
+              'source_id': qid(120),
+              'target_entity_id': qid(previewRequests == 0 ? 130 : 131),
+              'status': status,
+              'warning': null,
+              'errors': [],
+              'row': status == 'new'
+                  ? {
+                      'entity_type': 'bill',
+                      'scope_id': qid(2),
+                      'source_id': qid(120),
+                      'payload': {
+                        'money': {
+                          'currency': 'CNY',
+                          'currency_scale': 2,
+                          'amount_minor': '1234',
+                        },
+                        'business_date': '2026-12-01',
+                        'bill_type': 'expense',
+                        'note': '撤销后重新导入',
+                      },
+                    }
+                  : null,
+            },
+          ],
+        };
+      }
+      final result = await next();
+      if (method == 'POST' && endpoint == 'preview') {
+        expect(version, 2);
+        previewRequests++;
+        jobs['preview'] = jobMetadata('preview', 'succeeded', 76);
+        rig.source.status = 'ready';
+      }
+      if (endpoint == rig.source.stageId) {
+        return {
+          ...result,
+          'status': previewRequests == 0 ? 'parsed' : 'ready',
+          'row_count': 1,
+          'preview_hash': version == 1 || previewRequests > 0
+              ? rig.previewHash
+              : null,
+          'requirements_version': version,
+          'requirements_hash': rig.emptyHash,
+          'requirements_count': 0,
+        };
+      }
+      return result;
+    });
+
+    await mount(tester, rig.source, lease);
+    await frames(tester, 60);
+    expect(rig.bodies['mapping'], hasLength(1));
+    expect(
+      stageMappingHash(
+        dataToolsObject(jsonDecode(rig.bodies['mapping']!.single)['mapping']),
+      ),
+      rig.mappingHash,
+    );
+    expect(rig.bodies['preview'], hasLength(1));
+    expect(find.textContaining('上次导入已撤销'), findsNothing);
+    expect(find.text('将导入'), findsOneWidget);
+    expect(find.byKey(const Key('import-apply')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('预览自动生成；一次点击即导入（无确认框）；撤销必须确认', (tester) async {
     final rig = MutationRig();
     await rig.init();

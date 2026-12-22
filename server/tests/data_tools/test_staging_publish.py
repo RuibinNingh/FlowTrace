@@ -1,5 +1,6 @@
 """Formal publication rows and ledger effects share the real job completion."""
 
+from copy import deepcopy
 from datetime import timedelta
 from uuid import UUID, uuid4, uuid5
 
@@ -249,6 +250,29 @@ def test_stale_scope_revision_is_rejected_before_any_financial_job(postgres_engi
         pytest.raises(ApiError, match="import_stage_preview_changed"),
     ):
         request_stage_apply(session, owner.principal, UUID(stage.stage_id), body)
+
+
+def test_undo_in_another_book_invalidates_the_preview_target(postgres_engine):
+    owner, other = actor(postgres_engine), actor(postgres_engine)
+    share(postgres_engine, other, owner)
+    rows = categories(owner, 1)
+    other_rows = deepcopy(rows)
+    other_rows[0]["scope_id"] = str(other.book_id)
+    earlier, _, _, earlier_lease = ready(
+        postgres_engine, owner, source_file("flowtrace_json", rows)
+    )
+    waiting, _, _, waiting_lease = ready(
+        postgres_engine, owner, source_file("flowtrace_json", other_rows)
+    )
+    apply(postgres_engine, earlier_lease)
+    _, undo_lease = queued_undo(postgres_engine, owner, earlier)
+    undo(postgres_engine, undo_lease)
+
+    # Changes in the first book need not advance the second book's revision.
+    with pytest.raises(ApiError, match="import_stage_preview_changed"):
+        apply(postgres_engine, waiting_lease)
+    with Session(postgres_engine) as session:
+        assert session.get(ImportBatch, UUID(waiting.batch_id)) is None
 
 
 def test_unrelated_new_record_does_not_permanently_block_stage_undo(postgres_engine):

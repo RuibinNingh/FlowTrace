@@ -62,6 +62,8 @@ discard已实际cancelled且来源/派生为空时，允许当前版本或当前
 
 parse只写暂存，preview为rollback-only领域检查；正式apply/undo全批账务、ImportBatch/Items、所有Publication/Chunks及任务成功共用一个服务端事务。客户端收页只写独立暂存，完整unit复核后一次SQLite安装；原outbox和草稿保持，不顺带push。
 
+同一用户和命名空间内，生效批次中的来源行按现有内容与修订核对规则去重。该批次整批撤销后，来源行可在新批次以 `new` 预览并生成新目标实体。原批次仍为 `undone`，同批次的请求重放只返回原操作状态。新批次的预览和发布以同一组目标实体建立批内关联；确认时目标实体或新增、重复状态发生变化，返回 `import_stage_preview_changed`。
+
 正式stage刷新要求完成一次在该次调用中新建的group pull，旧固定快照不代替导入后的刷新。最多先完成两份旧pull，整个调用仍合计最多64步/128页；未完成保进度并报告pending。pull后重新GET真实stage相位/hash；其他设备撤销或转undoing时不能沿旧GET显示导入成功。
 
 当前后端分项、真实备份恢复和客户端分项证据分别见[数据工具模块](../AI/modules/data-tools.md)与[实施分册](../AI/plans/flowtrace/large-import-implementation.md)。普通main已接能力与完整映射页面，真实跨端图片/大文件旅程及最终三端产物仍按[当前进度](../AI/plans/flowtrace/progress.md)闭合，不能由本文或纯DTO测试推算完成。

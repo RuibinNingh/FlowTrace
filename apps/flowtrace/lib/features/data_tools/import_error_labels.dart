@@ -5,7 +5,9 @@ import '../../data/data_tools/data_tools_models.dart';
 /// become diagnostic labels.
 String importErrorReason(String code) => switch (code) {
   'mapping_required' || 'import_mapping_required' => '请选择对应的账户、分类、标签或原图后重新预览',
-  'source_modified' || 'import_source_modified' => '原来源记录已有后续修改',
+  'source_conflict' || 'import_source_conflict' => '这笔账单以前导入过，这次的内容或对应设置与上次不同',
+  'source_modified' || 'import_source_modified' => '这笔账单导入流迹后被修改或删除',
+  'previously_undone' => '这笔账单所在的上次导入已撤销',
   'import_attachment_transfer_conflict' => '原图状态或使用范围已变化',
   'invalid_exact_amount' || 'invalid_amount' => '金额精度或范围不正确',
   'too_many_rows' ||
