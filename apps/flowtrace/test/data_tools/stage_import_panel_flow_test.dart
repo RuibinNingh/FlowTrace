@@ -501,11 +501,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('预览自动生成；一次点击即导入（无确认框）；撤销必须确认', (tester) async {
+  testWidgets('导入一次点击，撤销先确认，作业先完成时继续读取状态', (tester) async {
     final rig = MutationRig();
     await rig.init();
     addTearDown(rig.close);
     var projections = 0;
+    String? previousStatus;
     final jobs = <String, Map<String, Object?>>{};
     final lease = delegateLease(rig.lease, (method, path, next) async {
       final endpoint = Uri.parse(path).pathSegments.last;
@@ -551,8 +552,17 @@ void main() {
         };
       }
       final result = await next();
-      if (endpoint == rig.source.stageId) return {...result, 'row_count': 1};
+      if (endpoint == rig.source.stageId) {
+        final status = previousStatus ?? result['status'];
+        previousStatus = null;
+        return {...result, 'row_count': 1, 'status': status};
+      }
       if (method == 'POST' && {'preview', 'apply', 'undo'}.contains(endpoint)) {
+        previousStatus = switch (endpoint) {
+          'apply' => 'ready',
+          'undo' => 'applied',
+          _ => null,
+        };
         jobs[endpoint] = jobMetadata(
           endpoint,
           'succeeded',
@@ -600,7 +610,8 @@ void main() {
     await tester.tap(find.byKey(const Key('ft-confirm')));
     await frames(tester, 30);
     expect(rig.bodies['undo'], hasLength(1));
-    expect(projections, 2);
+    // The refresh sees applied, then sees undone and refreshes that projection.
+    expect(projections, 3);
     expect(find.text('已移除这批新增账单'), findsOneWidget);
     expectPlainLanguage(tester);
     expect(
