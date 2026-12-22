@@ -1,5 +1,7 @@
 # 流迹开发计划进度
 
+> **钱迹修复已上线（2026-12-22 23:33:01，北京时间）**。正式 Web、Windows、Android 已更新为 `0.1.5+6`，配套后端 `20261222-qianji-reimport-2119f40`，数据库 `0019_import_source_history`。撤销后可以再次导入。已卡住的旧预览更新客户端后可沿用分类重新核对。用户确认前保持待导入。见[上线记录](../../logs/2026-12-22_qianji-reimport-production.md)。
+
 > **客户端更新已交付（2026-12-20 18:55:50，北京时间）**。用户确认“发布首版更新包及清单，同时更新生产网页”。三端 0.1.4+5 和签名清单已上线，发行 `clients-0.1.4-5-aeab94f5-8e2aca81`。保留后台 `07f3b1e` 和数据库 `0018_import_file_name`，不含并行的 0019 本地包。Windows、Android 的正式主服务器升级演练和 Web 真实双标签、离线恢复均通过。见[验收记录](../../logs/2026-12-20_client-updates.md)和[模块](../../modules/client-updates.md)。下一次正式客户端发布提高构建号并按[发布手册](../../../deployment/updates/README.md)执行。旧原生版需手动安装一次。
 
 > **后台交付（2026-12-20 17:59:38，北京时间）**。在 0.1.3+4 后端上只替换管理后台，发行 `20261220-admin-paper-07f3b1e`。数据库保持 `0018_import_file_name`，同步标识未变。客户端发布已交接。见[后台进度](../admin-ui-overhaul/progress.md)和[任务记录](../../logs/2026-12-20_admin-ui-overhaul.md)。

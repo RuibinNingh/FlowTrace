@@ -10,7 +10,8 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
-| 三端客户端更新与签名发布，0.1.4+5 已上线 | [更新模块](modules/client-updates.md)、[安装和发布手册](../deployment/updates/README.md)、[生产回执](logs/2026-12-20_client-updates.md) |
+| 钱迹撤销后重导，三端 0.1.5+6 已上线 | [本次上线记录](logs/2026-12-22_qianji-reimport-production.md)、[数据工具](modules/data-tools.md)、[安装和发布手册](../deployment/updates/README.md) |
+| 客户端签名更新首版 0.1.4+5 | [更新模块](modules/client-updates.md)、[首版生产回执](logs/2026-12-20_client-updates.md) |
 | 流迹管理后台，纸面账页已上线 | [后台模块](modules/admin.md)、[界面示例](plans/admin-ui-overhaul/prototype/index.html)、[计划](plans/admin-ui-overhaul/plan.md)、[进度](plans/admin-ui-overhaul/progress.md)、[发布回执](logs/2026-12-20_admin-ui-overhaul.md) |
 | UI 重构、自动同步与钱迹导入，0.1.3+4 | [生产记录](logs/2026-12-20_production-release-sync.md)、[本地交付记录](logs/2026-12-20_ux-delivery.md)、[进度](plans/ux-overhaul/progress.md)、[组件库](modules/ui-kit.md)、[组件使用手册](../apps/flowtrace/lib/ui/README.md)、[后端计划](plans/ux-overhaul/backend-plan.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[需求记录](plans/ux-overhaul/requirements.md) |
 | 钱迹单入口引导、分类错误原因与本地易用性修复 | [本包记录](logs/2026-11-15_qianji-guided-import.md)、[数据工具](modules/data-tools.md)；仅本地，生产未更新 |

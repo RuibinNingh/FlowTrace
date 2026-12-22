@@ -8,7 +8,9 @@
 
 ## 当前部署
 
-2026-12-20 18:55:50（北京时间），[三端 0.1.4+5](../logs/2026-12-20_client-updates.md) 已发布至 18473，Web 发行 `clients-0.1.4-5-aeab94f5-8e2aca81`，46 项资源。下载目录 `/downloads/0.1.4-5/`，原生获取 `/downloads/latest.json`。服务端指针仍是下方管理后台版本，实际数据库保持 `0018_import_file_name`。当前客户端提交读 `client_source_commit`，后台读 `backend_source_commit`。操作见[客户端发布手册](../../deployment/updates/README.md)。
+2026-12-22 23:33:01（北京时间），三端 `0.1.5+6` 已发布至 18473。Web 发行 `clients-0.1.5-6-502a4e07-927af94f`，46 项资源。下载目录 `/downloads/0.1.5-6/`，签名清单 `/downloads/latest.json`。后端为 `20261222-qianji-reimport-2119f40`，数据库为 `0019_import_source_history`。备份、摘要和隔离账务验证见[本次记录](../logs/2026-12-22_qianji-reimport-production.md)。
+
+2026-12-20 18:55:50（北京时间），[三端 0.1.4+5](../logs/2026-12-20_client-updates.md) 首次接入签名更新。该历史发行的下载仍位于 `/downloads/0.1.4-5/`。生产以 `delivery-manifest.json` 的 `client_source_commit`、`backend_source_commit` 和实际指针为准。
 
 2026-12-20 17:59:38（北京时间），[管理后台](admin.md)基于 `ec02d67` 的正式安装包叠加 `07f3b1e`，独立后端发行名为 `20261220-admin-paper-07f3b1e`。保留 185 份非后台文件、依赖、实例、同步世代和数据库 `0018_import_file_name`。此次未切换 Web 和下载。后续客户端发布从生产最新清单继承 `backend_current`、`backend_source_commit`、`backend_wheel_sha256` 和后台回执。见[验证记录](../logs/2026-12-20_admin-ui-overhaul.md)、[单独更新和回退](../../deployment/linux/README.md#管理后台单独更新)。
 

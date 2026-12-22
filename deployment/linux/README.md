@@ -1,6 +1,6 @@
 # FlowTrace Linux 生产运行手册
 
-正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-20 18:55:50 北京时间已发布 Web、Windows、Android 0.1.4+5 和签名更新清单。后端仍指向 `20261220-admin-paper-07f3b1e`，数据库保持 `0018_import_file_name`。发布记录见[本包回执](../../AI/logs/2026-12-20_client-updates.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
+正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-22 23:33:01 北京时间已发布 Web、Windows、Android `0.1.5+6` 和签名更新清单。后端指向 `20261222-qianji-reimport-2119f40`，数据库为 `0019_import_source_history`。发布记录见[本包回执](../../AI/logs/2026-12-22_qianji-reimport-production.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
 
 ## 管理后台单独更新
 
@@ -20,7 +20,7 @@
 2. 在账号页登录 `flowtrace_owner`，使用上述私有文件里的密码。
 3. 进入同步页进行同步，再开始自己的记账。不要把临时试用账号 `flowtrace_test` 当作生产账号。
 
-原生旧版需先手动安装 0.1.4+5 一次。Windows 正常退出后将完整 ZIP 解压到独立可写目录，运行 `FlowTrace/flowtrace.exe`。应用未做 Authenticode 签名。Android 保留原应用覆盖安装，支持 ARM64、ARMv7 和 x86_64，沿用 `.dev` 和 Alpha 调试证书，versionCode 5。新版本在「设置 → 关于流迹」可检查更新。三端冻结产物在 `outputs/releases/FlowTrace-0.1.4+5/`。
+原生版本从 `0.1.4+5` 起可在「设置 → 关于流迹」检查更新。更早版本可手动安装当前版本。Windows 正常退出后将完整 ZIP 解压到独立可写目录，运行 `FlowTrace/flowtrace.exe`。应用未做 Authenticode 签名。Android 保留原应用覆盖安装，支持 ARM64、ARMv7 和 x86_64，沿用 `.dev` 和 Alpha 调试证书，versionCode 6。三端冻结产物在 `outputs/releases/FlowTrace-0.1.5+6/`。
 
 [Windows x64 ZIP](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/FlowTrace-0.1.4-5-windows-x64.zip)、[Android APK](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/FlowTrace-0.1.4-5-android.apk)、[SHA-256 清单](https://home.ruibin-ningh.top:18473/downloads/0.1.4-5/SHA256SUMS.txt)、[原生更新清单](https://home.ruibin-ningh.top:18473/downloads/latest.json)。首次发布和手动复核均已通过正式 HTTPS，旧版下载路径保留。
 
@@ -42,7 +42,7 @@
 3. 等待上传/解析，完成资源映射后生成整批预览；核对105条及错误数，再主动确认正式导入，最后确认已同步。
 4. 出错时提供页面的行/字段、错误码、请求ID或任务ID即可；不必发送完整账单或口令。
 
-本次原文件105条及3条退款在Linux隔离库验证了逐条金额、关联、报表、幂等和撤销；独立浏览器以合成105条验证完整操作和重开。生产没有自动导入用户原文件，仍由用户选择目标资源并确认。
+整批撤销后可以使用原文件发起新批次。更新客户端后重新打开因旧撤销记录被拒绝的导入，核对已有对应后会重新生成预览。用户检查预览后确认入账。合成 121 行的验证见[本次回执](../../AI/logs/2026-12-22_qianji-reimport-production.md)。历史 105 行及三笔退款的金额和关联回归见[兼容记录](../../AI/logs/2026-10-24_qianji-export-import-fix.md)。
 
 ## 目录与身份
 
