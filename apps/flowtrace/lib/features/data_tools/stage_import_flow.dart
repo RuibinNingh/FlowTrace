@@ -1723,13 +1723,12 @@ class StageImportFlow extends ChangeNotifier {
       case 'parsed':
         if (previewRejected) {
           await _loadProblems(lease);
-          final key = '${record.stageId}:${record.version}';
           final onlyUndone =
               problems.isNotEmpty &&
               problems.every((problem) => problem.code == 'previously_undone');
           if (onlyUndone &&
               _requirementsReady(record) &&
-              _undonePreviewRetried.add(key)) {
+              _undonePreviewRetried.add(record.stageId)) {
             if (_reader?.complete != true ||
                 _reader!.record.version != record.version) {
               await _loadRequirements(lease);
