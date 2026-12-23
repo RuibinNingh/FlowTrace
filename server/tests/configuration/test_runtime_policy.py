@@ -89,7 +89,9 @@ class RuntimeCase:
     def actor(self):
         user = create_user(self.session, f"runtime_{uuid4().hex}", PASSWORD)
         book_id = self.session.scalar(select(Book.id).where(Book.owner_user_id == user.id))
-        _, tokens = issue_session(self.session, user, uuid4(), "runtime policy fixture", "native")
+        _, tokens = issue_session(
+            self.session, user, uuid4(), "runtime policy fixture", "api_native"
+        )
         result = Actor(user.id, book_id, {"authorization": "Bearer " + tokens["access_token"]})
         self.session.commit()
         return result
@@ -384,8 +386,8 @@ def test_competing_reservations_in_distinct_scopes_hold_one_creator_lock(
                     ),
                 ]
             )
-        record, _ = issue_session(session, user, uuid4(), "quota contention", "native")
-        principal = Principal(owner_id, record.id, record.client_id, "native", frozenset())
+        record, _ = issue_session(session, user, uuid4(), "quota contention", "api_native")
+        principal = Principal(owner_id, record.id, record.client_id, "api_native", frozenset())
     bodies = [
         UploadDeclaration(
             attachment_id=uuid4(),

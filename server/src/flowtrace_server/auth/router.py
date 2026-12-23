@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from flowtrace_server.api.schemas import StrictModel
 from flowtrace_server.auth.dependencies import (
+    CLIENT_PURPOSES,
     authenticated_request,
     get_session,
 )
@@ -188,7 +189,10 @@ def list_sessions(request: Request, session: Session = Depends(get_session)):
             }
             for record in session.scalars(
                 select(UserSession)
-                .where(UserSession.user_id == principal.user_id, UserSession.purpose != "admin")
+                .where(
+                    UserSession.user_id == principal.user_id,
+                    UserSession.purpose.in_(CLIENT_PURPOSES),
+                )
                 .order_by(UserSession.created_at)
             )
         ]

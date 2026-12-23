@@ -7,7 +7,7 @@ from pwdlib import PasswordHash
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from flowtrace_server.auth.dependencies import Principal
+from flowtrace_server.auth.dependencies import CLIENT_PURPOSES, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.models import AdminRole, Invite, RefreshToken, User, UserSession
 from flowtrace_server.books.models import Book, BookMembership, SyncScope
@@ -158,7 +158,7 @@ def authenticate_access(session: Session, raw_token: str, admin: bool = False) -
         roles_for(session, record.user_id),
     )
     assert_active_principal(session, principal, lock=False)
-    if (record.purpose == "admin") != admin:
+    if record.purpose not in ({"admin"} if admin else CLIENT_PURPOSES):
         raise ApiError("session_purpose_invalid", 403)
     if admin and not principal.roles:
         raise ApiError("admin_forbidden", 403)

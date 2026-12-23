@@ -7,6 +7,10 @@ from sqlalchemy.orm import Session
 from flowtrace_server.api.errors import ServiceUnavailable
 from flowtrace_server.auth.errors import ApiError
 
+# Sessions of the FlowTrace apps. Only these may call the ordinary API; an
+# administrator page session or an AI key must never pass as one of them.
+CLIENT_PURPOSES = frozenset({"api_native", "api_web"})
+
 
 @dataclass(frozen=True)
 class Principal:
