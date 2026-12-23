@@ -23,7 +23,7 @@ def key_covers_scope(principal: Principal, scope: SyncScope) -> bool:
         return False
     if scope.kind == "book":
         return principal.grant.covers_book(scope.book_id)
-    return "assets.read" in principal.grant.permissions
+    return principal.grant.writing or "assets.read" in principal.grant.permissions
 
 
 def authorize_scope(
@@ -37,8 +37,9 @@ def authorize_scope(
     scope = session.scalar(query)
     if scope is None:
         raise ApiError("scope_forbidden", 403)
-    # AI keys have no writing path yet.
-    if not key_covers_scope(principal, scope) or (write and principal.purpose == "mcp"):
+    if not key_covers_scope(principal, scope):
+        raise ApiError("scope_forbidden", 403)
+    if write and principal.purpose == "mcp" and not principal.grant.writing:
         raise ApiError("scope_forbidden", 403)
     if scope.kind == "user":
         if scope.owner_user_id != principal.user_id:

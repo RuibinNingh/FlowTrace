@@ -9,7 +9,7 @@
 
 ## 当前行为
 
-2026-12-24 新增[AI 密钥 v1](../../contracts/ai-keys-v1.md)，OpenAPI 增加 2 个路径和 4 个模型，原有内容不变。
+2026-12-24 新增[AI 密钥 v1](../../contracts/ai-keys-v1.md)，OpenAPI 共增加 5 个路径和 11 个模型（密钥、AI 操作记录与撤销），原有内容不变。
 
 2026-12-23 新增[搜索规则 v1](../../contracts/search-v1.md)和共享样本 `contracts/fixtures/search/cases.json`，由 `server/tests/domain/test_search.py` 与 `apps/flowtrace/test/domain/bill_search_test.dart` 同时运行。接口和 OpenAPI 没有变化。
 

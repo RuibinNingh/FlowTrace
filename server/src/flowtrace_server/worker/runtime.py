@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flowtrace_server.ai_access.writing import purge
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.models import UserSession
 from flowtrace_server.auth.service import now as auth_now
@@ -118,6 +119,7 @@ class Worker:
         self.id = worker_id or uuid4()
         self.supported_kinds = executable_kinds(settings)
         self.diagnostic_policy = build_diagnostic_policy(settings)
+        self._next_purge = 0.0
 
     def close(self):
         self.diagnostic_policy.close()
@@ -142,6 +144,14 @@ class Worker:
                 lost.set()
                 return
 
+    def _purge_ai_changes(self):
+        """About hourly while idle, so private content does not outlive its purpose."""
+        if monotonic() < self._next_purge:
+            return
+        self._next_purge = monotonic() + 3600
+        with Session(self.engine) as session, session.begin():
+            purge(session)
+
     def run_once(self):
         with bind_diagnostics(self.diagnostic_policy):
             return self._run_once()
@@ -152,6 +162,7 @@ class Worker:
             kind = session.get(BackgroundJob, lease.job_id).kind if lease else None
             self._heartbeat(session, lease.job_id if lease else None)
         if lease is None:
+            self._purge_ai_changes()
             return False
         stop, lost = threading.Event(), threading.Event()
         created_prepared = None

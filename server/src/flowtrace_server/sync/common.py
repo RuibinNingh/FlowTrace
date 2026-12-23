@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from flowtrace_server.auth.dependencies import Principal
+from flowtrace_server.auth.dependencies import CLIENT_PURPOSES, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal, now
 from flowtrace_server.books.models import Book, BookMembership, SyncScope
@@ -97,7 +97,8 @@ def require_current_client(
     rebuild_read: bool = False,
 ) -> tuple[ServerState, SyncClient]:
     assert_active_principal(session, principal, lock=True)
-    if principal.purpose not in {"api_native", "api_web"}:
+    writing_key = principal.grant is not None and principal.grant.writing
+    if principal.purpose not in CLIENT_PURPOSES and not writing_key:
         raise ApiError("session_purpose_invalid", 403)
     if client_id is not None and UUID(client_id) != principal.client_id:
         raise ApiError("client_mismatch", 403)
@@ -120,6 +121,10 @@ def require_current_client(
         )
         session.add(client)
         session.flush()
+    if writing_key:
+        # A key keeps no local copy that could be stale; its own expiry governs it.
+        client.frozen, client.sync_epoch = False, state.sync_epoch
+        client.valid_until = stamp + timedelta(days=DEVICE_DAYS)
     expired = client.frozen or client.valid_until <= stamp or client.sync_epoch != state.sync_epoch
     if expired and not rebuild_read:
         raise ApiError("resync_required", 410)

@@ -11,6 +11,7 @@ from starlette.staticfiles import StaticFiles
 from flowtrace_server import __version__
 from flowtrace_server.admin.router import router as admin_router
 from flowtrace_server.ai_access.endpoint import McpEndpoint
+from flowtrace_server.ai_access.router import changes_router as ai_changes_router
 from flowtrace_server.ai_access.router import router as ai_access_router
 from flowtrace_server.api.errors import (
     ServiceUnavailable,
@@ -135,12 +136,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "bill-move-v1",
                 "assets-v1",
                 "currencies-v1",
+                "mcp-v1",
             ],
         )
 
     app.router.routes.append(mcp.route)
     app.include_router(auth_router)
     app.include_router(ai_access_router)
+    app.include_router(ai_changes_router)
     app.include_router(books_router)
     app.include_router(attachments_router)
     app.include_router(sync_router)

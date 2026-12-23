@@ -58,3 +58,57 @@ class AiKeyList(StrictModel):
 class AiKeyCreated(StrictModel):
     key: str = Field(description="只在这次返回，服务器不保存明文")
     item: AiKeyInfo
+
+
+class AiChangeLabel(StrictModel):
+    name: str = Field(description="名称；账单为备注的第一行，可能为空")
+    date: str | None = None
+    type: str | None = None
+    amount: str | None = None
+    currency: str | None = None
+
+
+class AiChangeItemInfo(StrictModel):
+    index: int
+    type: Literal["bill", "category", "tag", "budget", "account", "book"]
+    action: Literal["create", "update", "delete"]
+    id: UUID
+    book_id: UUID
+    label: AiChangeLabel
+    undone: bool
+
+
+class AiChangeInfo(StrictModel):
+    id: UUID
+    key_id: UUID
+    key_name: str
+    tool: str
+    created_at: datetime
+    undo_until: datetime
+    can_undo: bool
+    item_count: int
+    undone_count: int
+    items: list[AiChangeItemInfo]
+
+
+class AiChangeList(StrictModel):
+    changes: list[AiChangeInfo] = Field(description="每条最多带前 5 项，全部内容见详情")
+    next_offset: int | None
+
+
+class AiUndoError(StrictModel):
+    code: str
+    message: str
+
+
+class AiUndoItem(StrictModel):
+    index: int
+    status: Literal["undone", "skipped"]
+    error: AiUndoError | None = None
+    lost_images: int = Field(default=0, description="已被清理、无法找回的图片数量")
+
+
+class AiUndoResult(StrictModel):
+    change_id: UUID
+    undone: bool = Field(description="全部撤销时为 true")
+    results: list[AiUndoItem]

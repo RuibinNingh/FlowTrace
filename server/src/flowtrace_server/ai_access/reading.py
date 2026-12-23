@@ -184,6 +184,8 @@ class _Names:
         }
         self.tags = {str(row.id): row.payload["name"] for row in rows if row.entity_type == "tag"}
         self.accounts = {str(row.id): row.payload["name"] for row in _accounts(session, principal)}
+        self.session = session
+        self.scopes = {scope.id for scope in visible_scopes(session, principal)}
 
     def path(self, category_id: str | None) -> list[str]:
         result: list[str] = []
@@ -209,6 +211,21 @@ class _Names:
             category_path=path,
             tag_ids=payload.get("tag_ids", []),
         )
+
+    def _sources(self, payload: dict) -> list[dict]:
+        result = []
+        for item in payload.get("allocations", []):
+            source = self.session.get(SyncEntity, UUID(item["source_bill_id"]))
+            if source is not None and source.scope_id in self.scopes:
+                currency = source.payload["money"]["currency"]
+                result.append(
+                    {
+                        "bill_id": item["source_bill_id"],
+                        "amount": _decimal(item["source_amount_minor"], currency),
+                        "currency": currency,
+                    }
+                )
+        return result
 
     def describe(self, row: SyncEntity) -> dict:
         payload = row.payload
@@ -244,6 +261,12 @@ class _Names:
             "accounts": accounts,
             "image_count": len(payload.get("attachment_ids", [])),
             "source": payload.get("source", "manual"),
+            "exchange_rate": (payload.get("reporting") or {}).get("rate"),
+            "original_amount": _decimal(
+                payload.get("gross_amount_minor"), payload["money"]["currency"]
+            ),
+            "source_bills": self._sources(payload),
+            "reimbursable": payload.get("reimbursement_tracking", False),
             **payload.get("flags", {}),
         }
 

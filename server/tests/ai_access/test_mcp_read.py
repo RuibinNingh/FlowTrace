@@ -8,19 +8,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 import uvicorn
-from fastapi.testclient import TestClient
+from ai_helpers import application, applied, bill, call, category, code, make_key, rpc, tag, tools
 from sqlalchemy.orm import Session
-from sync.helpers import account, actor, expense, money, operation, push, revoke, share
+from sync.helpers import account, actor, money, revoke, share
 
-from flowtrace_server.ai_access import endpoint, reading, service
-from flowtrace_server.ai_access.schemas import AiKeyInput
+from flowtrace_server.ai_access import endpoint, reading
 from flowtrace_server.ai_access.tools import TOOLS
 from flowtrace_server.auth.models import UserSession
 from flowtrace_server.auth.service import now
-from flowtrace_server.config import Settings
-from flowtrace_server.main import create_app
 from flowtrace_server.sync.models import SyncEntity
 
 pytestmark = pytest.mark.postgres
@@ -40,113 +38,16 @@ READ_TOOLS = {
 ASSET_TOOLS = {"list_accounts", "get_asset_overview", "get_asset_history"}
 
 
-def application(engine):
-    app = create_app(Settings(_env_file=None, database_url=None, environment="test"))
-    app.state.engine = engine
-    return app
-
-
-@pytest.fixture(scope="module")
-def client(postgres_engine):
-    # One application for the module: its lifespan disposes the engine on exit,
-    # which only closes pooled connections.
-    with TestClient(application(postgres_engine)) as value:
-        yield value
-
-
-@pytest.fixture(autouse=True)
-def fresh_limits(client):
-    endpoint_app = next(
-        route.app for route in client.app.routes if getattr(route, "path", "") == "/mcp"
-    )
-    endpoint_app.requests.events.clear()
-    endpoint_app.failures.events.clear()
-    return endpoint_app
-
-
-def make_key(engine, owner, permissions=("bills.read",), books=None):
-    with Session(engine, expire_on_commit=False) as session:
-        raw, _, record = service.create_key(
-            session,
-            owner.principal,
-            AiKeyInput(
-                name="合成 AI",
-                permissions=list(permissions),
-                all_books=books is None,
-                book_ids=books or [],
-            ),
-        )
-        session.commit()
-        return raw, record.id
-
-
-def rpc(client, key, method, params=None, **headers):
-    return client.post(
-        "/mcp",
-        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
-        headers={
-            "authorization": f"Bearer {key}",
-            "accept": "application/json, text/event-stream",
-            **headers,
-        },
-    )
-
-
-def tools(client, key):
-    response = rpc(client, key, "tools/list")
-    assert response.status_code == 200, response.text
-    return {tool["name"]: tool for tool in response.json()["result"]["tools"]}
-
-
-def call(client, key, name, **arguments):
-    response = rpc(client, key, "tools/call", {"name": name, "arguments": arguments})
-    assert response.status_code == 200, response.text
-    result = response.json()["result"]
-    assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
-    return result["structuredContent"]
-
-
-def code(value):
-    return value["error"]["code"]
-
-
-def applied(engine, owner, kind, payload, scope=None):
-    command = operation(scope or owner.book_id, kind, payload)
-    result = push(engine, owner, command)[0]
-    assert result["status"] == "applied", result
-    return command["entity_id"]
-
-
-def category(engine, owner, name, parent=None):
-    return applied(
-        engine,
-        owner,
-        "category",
-        {
-            "name": name,
-            "kind": "expense",
-            "parent_id": parent,
-            "icon": "food",
-            "sort_order": 0,
-        },
-    )
-
-
-def tag(engine, owner, name):
-    return applied(engine, owner, "tag", {"name": name, "color": "#2279D7"})
-
-
-def bill(engine, owner, **changes):
-    return applied(engine, owner, "bill", expense(owner.book_id, **changes))
-
-
 def test_tool_list_follows_the_permissions(client, postgres_engine):
     owner = actor(postgres_engine)
     read, _ = make_key(postgres_engine, owner)
     both, _ = make_key(postgres_engine, owner, ("bills.read", "assets.read"))
     listed = tools(client, read)
     assert set(listed) == READ_TOOLS
-    assert set(tools(client, both)) == READ_TOOLS | ASSET_TOOLS == set(TOOLS)
+    assert set(tools(client, both)) == READ_TOOLS | ASSET_TOOLS
+    assert {
+        name for name, tool in TOOLS.items() if tool.permission in {"bills.read", "assets.read"}
+    } == (READ_TOOLS | ASSET_TOOLS)
     assert all(tool["annotations"]["readOnlyHint"] for tool in listed.values())
     for name in sorted(ASSET_TOOLS):
         assert code(call(client, read, name)) == "tool_unavailable"
@@ -497,6 +398,74 @@ def test_official_client_connects_over_a_real_socket(postgres_engine, mode):
         names, value = anyio.run(talk, url)
     assert names == READ_TOOLS
     assert [item["id"] for item in value["bills"]] == [identifier]
+
+
+def test_official_client_records_edits_deletes_and_undoes(postgres_engine):
+    import anyio
+    from mcp.client.client import Client
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    owner = actor(postgres_engine)
+    cash = account(postgres_engine, owner)
+    permissions = ("bills.read", "assets.read", "bills.write", "delete")
+    key, _ = make_key(postgres_engine, owner, permissions)
+
+    async def talk(url):
+        async with create_mcp_http_client(headers={"authorization": f"Bearer {key}"}) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as mcp:
+
+                async def use(name, **arguments):
+                    result = await mcp.call_tool(name, arguments)
+                    assert not result.is_error, result.structured_content
+                    return result.structured_content
+
+                async def balance():
+                    return (await use("list_accounts"))["accounts"][0]["balance"]["amount"]
+
+                book = (await use("list_books"))["books"][0]
+                made = await use(
+                    "create_bills",
+                    request_id=str(uuid4()),
+                    book_id=book["id"],
+                    bills=[
+                        {
+                            "type": "expense",
+                            "amount": "25",
+                            "date": book["today"],
+                            "account_id": str(cash),
+                            "note": "晚饭",
+                        }
+                    ],
+                )
+                seen = [await balance()]
+                found = (await use("search_bills", text="晚饭"))["bills"][0]
+                await use(
+                    "update_bills",
+                    request_id=str(uuid4()),
+                    bills=[{"bill_id": found["id"], "revision": found["revision"], "amount": "30"}],
+                )
+                seen.append(await balance())
+                found = (await use("get_bill", bill_id=found["id"]))["bill"]
+                gone = await use(
+                    "delete_items",
+                    request_id=str(uuid4()),
+                    items=[{"type": "bill", "id": found["id"], "revision": found["revision"]}],
+                )
+                seen.append(await balance())
+                return made, gone, seen
+
+    with served(application(postgres_engine)) as url:
+        made, gone, seen = anyio.run(talk, url)
+        assert seen == ["975.00", "970.00", "1000.00"] and made["results"][0]["id"]
+        # The user undoes the deletion from the app, on the same running server.
+        response = httpx.post(
+            url.removesuffix("/mcp") + f"/api/v1/ai-changes/{gone['change_id']}/undo",
+            headers={"authorization": f"Bearer {owner.token}"},
+        )
+        assert response.json()["undone"], response.text
+    with Session(postgres_engine) as session:
+        assert session.get(SyncEntity, cash).balance_minor == 97000
 
 
 def test_reading_changes_nothing(client, postgres_engine):

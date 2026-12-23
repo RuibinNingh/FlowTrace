@@ -73,7 +73,7 @@ journalctl -u flowtrace-api -u flowtrace-worker -n 80 --no-pager
 systemctl restart flowtrace-api.service flowtrace-worker.service
 ```
 
-API的绑定是`127.0.0.1:18210`。Nginx只代理`/api/`、`/admin/`、`/health/`；`/downloads/`单独指向公开版本目录，主入口仍为固定Web文件，未知404。静态目录不含环境文件、密码和数据库。没有新增API访问日志；journal输出有服务限速，Nginx只写`/www/wwwlogs/flowtrace.error.log` warn级错误。
+API的绑定是`127.0.0.1:18210`。Nginx只代理`/api/`、`/admin/`、`/health/`和`/mcp`（`/mcp`随下一次后端更新启用，目前生产还没有）；`/downloads/`单独指向公开版本目录，主入口仍为固定Web文件，未知404。静态目录不含环境文件、密码和数据库。没有新增API访问日志；journal输出有服务限速，Nginx只写`/www/wwwlogs/flowtrace.error.log` warn级错误。
 
 脱敏诊断现已开启：`FLOWTRACE_DIAGNOSTICS_ENABLED=true`且数据库运行开关为true；两者均允许才收集。私有目录`/var/lib/flowtrace/diagnostics`为0700、JSONL为0600。每条仅固定事件/路由模板/错误码、状态/耗时、行字段/数量及合法UUID；不记录原文件名、备注、正文、图片、密码或token。1MiB×3轮换、含当天7个UTC日期/合计8MiB的既有上限保持，容量可能更早淘汰记录。
 

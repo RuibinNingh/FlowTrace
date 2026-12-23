@@ -6,6 +6,8 @@
 > - 必跑测试：隔离PostgreSQL下 `python -m pytest tests/jobs`；改管理页面须补真实浏览器验证。
 > - 相关：[服务端](server.md)、[后台](admin.md)、[数据工具](data-tools.md)、[作业契约](../../contracts/jobs.md)、[权限](../../contracts/permissions.md)。
 
+2026-12-24 worker 没有任务时约每小时清理一次过期的 AI 操作内容，见[AI 接入](mcp.md)。它不是队列任务，不出现在作业列表。
+
 2026-10-24生产已有专用`flowtrace-worker.service`，非root、自动重启且已启用，受控重启后再次active；API不内嵌worker。每日备份由独立systemd oneshot/timer调用现有一致备份CLI，不冒称后台新周期业务任务或完整handler均已验证；见[生产部署](production-deployment.md)。
 
 2026-10-23新增`0009_background_jobs`，建立任务、尝试、worker心跳三表。仅在本轮独立测试库升级，不自动修改旧开发/验收库。`(kind, occurrence_key)`全局唯一，幂等重送要求owner、scope、rule_revision、epoch与冻结payload摘要全部一致；规则修订不构成新的业务期次。

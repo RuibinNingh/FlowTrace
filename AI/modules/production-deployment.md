@@ -8,6 +8,8 @@
 
 ## 当前部署
 
+2026-12-24 仓库内的 Nginx 配置增加 `location = /mcp`，供 AI 接入使用，尚未应用到生产。
+
 2026-12-22 23:33:01（北京时间），三端 `0.1.5+6` 已发布至 18473。Web 发行 `clients-0.1.5-6-502a4e07-927af94f`，46 项资源。下载目录 `/downloads/0.1.5-6/`，签名清单 `/downloads/latest.json`。后端为 `20261222-qianji-reimport-2119f40`，数据库为 `0019_import_source_history`。备份、摘要和隔离账务验证见[本次记录](../logs/2026-12-22_qianji-reimport-production.md)。
 
 2026-12-20 18:55:50（北京时间），[三端 0.1.4+5](../logs/2026-12-20_client-updates.md) 首次接入签名更新。该历史发行的下载仍位于 `/downloads/0.1.4-5/`。生产以 `delivery-manifest.json` 的 `client_source_commit`、`backend_source_commit` 和实际指针为准。

@@ -94,5 +94,12 @@ def resolve_local_time(local_time: str, timezone_name: str) -> datetime:
     raise DomainError("date.unresolvable_local")
 
 
+def local_wall_time(occurred_at: str, timezone_name: str) -> str:
+    """The clock time an instant showed in a zone, as ``HH:MM:SS``."""
+    instant_business_date(occurred_at, timezone_name)  # Validates both arguments.
+    instant = datetime.fromisoformat(occurred_at.replace("Z", "+00:00"))
+    return instant.astimezone(_location(timezone_name)).strftime("%H:%M:%S")
+
+
 def format_local_time(value: datetime) -> str:
     return value.isoformat(timespec="seconds" if value.microsecond == 0 else "microseconds")

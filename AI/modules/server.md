@@ -10,7 +10,9 @@
 
 2026-12-23 普通接口只接受客户端会话（`api_native`、`api_web`），以前只排除后台会话。为后续 AI 密钥预留的 `mcp` 会话调用任何普通接口或后台页面都会被拒绝，也不出现在“登录设备”列表。由 `tests/test_session_isolation.py` 逐个接口检查。
 
-2026-12-24 新增 `/api/v1/ai-keys` 与迁移 `0020_ai_keys`，当前 head 为 `0020_ai_keys`，正式环境仍为 `0019`。迁移只新增一张表；降级会先停用所有 AI 会话。见[AI 接入](mcp.md)。
+2026-12-24 新增 `/api/v1/ai-keys` 与迁移 `0020_ai_keys`，当时 head 为 `0020_ai_keys`，正式环境仍为 `0019`。迁移只新增一张表；降级会先停用所有 AI 会话。见[AI 接入](mcp.md)。
+
+2026-12-24 新增 `/api/v1/ai-changes` 与迁移 `0021_ai_changes`，当前 head 为 `0021_ai_changes`，只新增两张表。
 
 2026-12-24 新增 `/mcp` 与依赖 `mcp`（官方 SDK 2.x）。它不是 FastAPI 接口，不进入 OpenAPI；随应用启动和停止。`Principal.grant` 只在 AI 密钥上有值，`authorize_scope` 据此限制账本范围。
 

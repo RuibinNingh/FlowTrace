@@ -13,6 +13,14 @@ CLIENT_PURPOSES = frozenset({"api_native", "api_web"})
 # Read services an AI key may also reach. They must check the key's grant, which
 # ``authorize_scope`` does; a service not using this set keeps rejecting keys.
 READER_PURPOSES = CLIENT_PURPOSES | {"mcp"}
+WRITE_PERMISSIONS = {
+    "bill": "bills.write",
+    "category": "catalog.write",
+    "tag": "catalog.write",
+    "budget": "catalog.write",
+    "account": "assets.write",
+    "book": "books.manage",
+}
 
 
 @dataclass(frozen=True)
@@ -21,6 +29,18 @@ class KeyGrant:
 
     permissions: frozenset[str]
     book_ids: frozenset[UUID] | None
+    # Set only by ``ai_access.writing`` once a tool's own checks have passed.
+    # A bill may then change the balance of the private account it already uses,
+    # even when the key is not allowed to see that account.
+    writing: bool = False
+
+    def may_write(self, entity_type: str, action: str, *, moving: bool = False) -> bool:
+        needed = {WRITE_PERMISSIONS[entity_type]}
+        if action == "delete":
+            needed.add("delete")
+        if moving:
+            needed.add("books.manage")
+        return needed <= self.permissions
 
     def covers_book(self, book_id: UUID | None) -> bool:
         return self.book_ids is None or book_id in self.book_ids

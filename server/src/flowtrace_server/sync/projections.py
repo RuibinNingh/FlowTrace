@@ -38,7 +38,12 @@ def account_links(payload: dict) -> dict[str, UUID]:
 def allocated_by_type(session: Session, source_id: UUID, *, exclude: UUID | None = None) -> dict:
     result = {"refund": 0, "reimbursement": 0}
     bills = session.scalars(
-        select(SyncEntity).where(SyncEntity.entity_type == "bill", SyncEntity.deleted.is_(False))
+        select(SyncEntity).where(
+            SyncEntity.entity_type == "bill",
+            SyncEntity.deleted.is_(False),
+            # Let the database find the few receipts instead of loading every bill.
+            SyncEntity.payload.contains({"allocations": [{"source_bill_id": str(source_id)}]}),
+        )
     )
     for bill in bills:
         if bill.id == exclude:

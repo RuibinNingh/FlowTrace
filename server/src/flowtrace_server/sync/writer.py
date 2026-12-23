@@ -70,14 +70,29 @@ def _lock_accounts(session, principal, operation, entity, scopes):
 
 
 def push_operations(
-    session: Session, principal: Principal, validated: ValidatedPush, *, before_commit=None
+    session: Session,
+    principal: Principal,
+    validated: ValidatedPush,
+    *,
+    before_apply=None,
+    before_commit=None,
+    historical_adjustments: dict[str, int] | None = None,
 ):
+    """``before_apply`` sees the locked, still unchanged entity; it may run again on a retry.
+
+    ``historical_adjustments`` holds, by operation, the original signed movement
+    of a balance adjustment being restored, because its target is no longer current.
+    """
     body = validated.request
     results = []
     for operation, digest in zip(body.operations, validated.operation_hashes, strict=True):
 
         def apply_one():
             require_current_client(session, principal, body.sync_epoch, body.client_id)
+            if principal.grant is not None and not principal.grant.may_write(
+                operation.entity_type, operation.action, moving=operation.move is not None
+            ):
+                raise ApiError("permission_denied", 403)
             primary = authorize_scope(session, principal, UUID(operation.scope_id), write=True)
             key = (principal.user_id, principal.client_id, UUID(operation.operation_id))
             receipt = session.get(SyncReceipt, key)
@@ -141,12 +156,21 @@ def push_operations(
                     if entity.deleted or entity.revision != parse_minor(operation.base_revision):
                         failure = ("revision_conflict", 409)
             if failure is None:
+                if before_apply is not None:
+                    before_apply(operation, entity)
                 try:
                     # Rejection rolls back every entity, posting and secondary
                     # revision. A small rejected receipt may survive outside it.
                     with session.begin_nested():
                         entity, events = apply_command(
-                            session, principal, operation, entity, scopes
+                            session,
+                            principal,
+                            operation,
+                            entity,
+                            scopes,
+                            historical_adjustment_minor=(historical_adjustments or {}).get(
+                                operation.operation_id
+                            ),
                         )
                         commit_id, revisions = write_changes(session, scopes, events)
                         result = {
