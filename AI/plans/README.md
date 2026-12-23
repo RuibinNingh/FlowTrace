@@ -1,5 +1,7 @@
 # 跨轮计划约定
 
+2026-12-23 新增[功能升级计划](feature-upgrade/plan.md)，包含备注标签搜索、AI 接入和液态玻璃，尚未实施。接续先读[其进度](feature-upgrade/progress.md)。
+
 2026-12-20 [管理后台重构](admin-ui-overhaul/plan.md)已按[确认的原型](admin-ui-overhaul/prototype/index.html)部署。接续先读[后台进度](admin-ui-overhaul/progress.md)。
 
 需要跨阶段或跨轮恢复的任务，建立 `AI/plans/主题/plan.md` 和 `progress.md`。简单且可当轮交付的任务直接使用任务日志，不额外制造计划文件。

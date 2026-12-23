@@ -10,6 +10,7 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
+| 功能升级：备注标签搜索、AI 接入、液态玻璃（计划已写，未实施） | [进度](plans/feature-upgrade/progress.md)、[计划](plans/feature-upgrade/plan.md)、[AI 接入设计](plans/feature-upgrade/mcp.md) |
 | 钱迹撤销后重导，三端 0.1.5+6 已上线 | [本次上线记录](logs/2026-12-22_qianji-reimport-production.md)、[数据工具](modules/data-tools.md)、[安装和发布手册](../deployment/updates/README.md) |
 | 客户端签名更新首版 0.1.4+5 | [更新模块](modules/client-updates.md)、[首版生产回执](logs/2026-12-20_client-updates.md) |
 | 流迹管理后台，纸面账页已上线 | [后台模块](modules/admin.md)、[界面示例](plans/admin-ui-overhaul/prototype/index.html)、[计划](plans/admin-ui-overhaul/plan.md)、[进度](plans/admin-ui-overhaul/progress.md)、[发布回执](logs/2026-12-20_admin-ui-overhaul.md) |
