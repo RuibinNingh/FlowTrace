@@ -10,6 +10,7 @@ from starlette.staticfiles import StaticFiles
 
 from flowtrace_server import __version__
 from flowtrace_server.admin.router import router as admin_router
+from flowtrace_server.ai_access.endpoint import McpEndpoint
 from flowtrace_server.ai_access.router import router as ai_access_router
 from flowtrace_server.api.errors import (
     ServiceUnavailable,
@@ -43,10 +44,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     diagnostic_policy = build_diagnostic_policy(settings)
     engine = build_engine(settings)
 
+    mcp = McpEndpoint(engine, settings.cors_origins)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         try:
-            yield
+            # Tests replace the engine after creating the app.
+            mcp.engine = app.state.engine
+            async with mcp.running():
+                yield
         finally:
             diagnostic_policy.close()
             if engine is not None:
@@ -132,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ],
         )
 
+    app.router.routes.append(mcp.route)
     app.include_router(auth_router)
     app.include_router(ai_access_router)
     app.include_router(books_router)

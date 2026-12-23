@@ -10,6 +10,20 @@ from flowtrace_server.auth.errors import ApiError
 # Sessions of the FlowTrace apps. Only these may call the ordinary API; an
 # administrator page session or an AI key must never pass as one of them.
 CLIENT_PURPOSES = frozenset({"api_native", "api_web"})
+# Read services an AI key may also reach. They must check the key's grant, which
+# ``authorize_scope`` does; a service not using this set keeps rejecting keys.
+READER_PURPOSES = CLIENT_PURPOSES | {"mcp"}
+
+
+@dataclass(frozen=True)
+class KeyGrant:
+    """The limits of an AI key. ``book_ids`` is None when it covers every book."""
+
+    permissions: frozenset[str]
+    book_ids: frozenset[UUID] | None
+
+    def covers_book(self, book_id: UUID | None) -> bool:
+        return self.book_ids is None or book_id in self.book_ids
 
 
 @dataclass(frozen=True)
@@ -19,6 +33,7 @@ class Principal:
     client_id: UUID
     purpose: str
     roles: frozenset[str]
+    grant: KeyGrant | None = None  # Set for every AI key, never for an app session.
 
 
 def get_session(request: Request):

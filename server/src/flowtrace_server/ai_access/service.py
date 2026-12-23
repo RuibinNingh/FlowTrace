@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -14,7 +13,7 @@ from flowtrace_server.ai_access.permissions import (
     is_full_access,
 )
 from flowtrace_server.ai_access.schemas import AiKeyInput
-from flowtrace_server.auth.dependencies import Principal
+from flowtrace_server.auth.dependencies import KeyGrant, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.models import User, UserSession
 from flowtrace_server.auth.service import (
@@ -31,14 +30,6 @@ KEY_PURPOSE = "mcp"
 KEY_PREFIX = "ftk_"
 MAX_ACTIVE_KEYS = 20
 USED_PRECISION = timedelta(minutes=1)
-
-
-@dataclass(frozen=True)
-class KeyGrant:
-    """``book_ids`` is None when the key covers every book, including later ones."""
-
-    permissions: frozenset[str]
-    book_ids: frozenset[UUID] | None
 
 
 def create_key(
@@ -145,7 +136,7 @@ def revoke_key(session: Session, principal: Principal, key_id: UUID) -> None:
         audit(session, principal.user_id, "ai_key.revoke", record.id)
 
 
-def authenticate_key(session: Session, raw_key: str) -> tuple[Principal, KeyGrant]:
+def authenticate_key(session: Session, raw_key: str) -> Principal:
     """The only way an AI key becomes a principal. The caller commits the use time."""
     if not raw_key.startswith(KEY_PREFIX) or len(raw_key) > 128:
         raise ApiError("authentication_required", 401)
@@ -157,16 +148,22 @@ def authenticate_key(session: Session, raw_key: str) -> tuple[Principal, KeyGran
     if found is None:
         raise ApiError("authentication_required", 401)
     record, key = found
-    # Management roles never travel with a key.
-    principal = Principal(record.user_id, record.id, record.client_id, record.purpose, frozenset())
+    principal = Principal(
+        record.user_id,
+        record.id,
+        record.client_id,
+        record.purpose,
+        frozenset(),  # Management roles never travel with a key.
+        KeyGrant(
+            frozenset(key.permissions),
+            None if key.all_books else frozenset(map(UUID, key.book_ids)),
+        ),
+    )
     assert_active_principal(session, principal, lock=False)
     stamp = now()
     if key.last_used_at is None or stamp - key.last_used_at >= USED_PRECISION:
         key.last_used_at = stamp
-    return principal, KeyGrant(
-        frozenset(key.permissions),
-        None if key.all_books else frozenset(map(UUID, key.book_ids)),
-    )
+    return principal
 
 
 def key_status(record: UserSession, stamp: datetime) -> str:

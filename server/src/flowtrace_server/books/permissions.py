@@ -15,6 +15,17 @@ class ScopeGrant:
     scope: SyncScope
 
 
+def key_covers_scope(principal: Principal, scope: SyncScope) -> bool:
+    """Whether an AI key may read a scope its user can read; always true for apps."""
+    if principal.purpose != "mcp":
+        return True
+    if principal.grant is None:
+        return False
+    if scope.kind == "book":
+        return principal.grant.covers_book(scope.book_id)
+    return "assets.read" in principal.grant.permissions
+
+
 def authorize_scope(
     session: Session, principal: Principal, scope_id: UUID, write: bool = False, lock: bool = False
 ) -> ScopeGrant:
@@ -25,6 +36,9 @@ def authorize_scope(
         query = query.with_for_update()
     scope = session.scalar(query)
     if scope is None:
+        raise ApiError("scope_forbidden", 403)
+    # AI keys have no writing path yet.
+    if not key_covers_scope(principal, scope) or (write and principal.purpose == "mcp"):
         raise ApiError("scope_forbidden", 403)
     if scope.kind == "user":
         if scope.owner_user_id != principal.user_id:

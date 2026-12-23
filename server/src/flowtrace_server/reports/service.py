@@ -12,7 +12,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from flowtrace_server.auth.dependencies import Principal
+from flowtrace_server.auth.dependencies import READER_PURPOSES, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal
 from flowtrace_server.books.models import Book
@@ -120,7 +120,7 @@ def read_book_report(
     def read():
         started = monotonic()
         assert_active_principal(session, principal, lock=True)
-        if principal.purpose not in {"api_native", "api_web"}:
+        if principal.purpose not in READER_PURPOSES:
             raise ApiError("session_purpose_invalid", 403)
         scopes = lock_scopes(session, {principal.user_id, book_id})
         grant = authorize_scope(session, principal, book_id)

@@ -96,11 +96,12 @@ def test_key_carries_exactly_its_limits(case):
     raw = case.created(
         permissions=["bills.write", "bills.read"], all_books=False, book_ids=[str(book)]
     )["key"]
-    principal, grant = case.authenticate(raw)
+    principal = case.authenticate(raw)
+    grant = principal.grant
     assert principal.user_id == case.user_id and principal.purpose == "mcp"
     assert principal.roles == frozenset()
     assert grant.permissions == {"bills.read", "bills.write"} and grant.book_ids == {book}
-    assert case.authenticate(case.created()["key"])[1].book_ids is None
+    assert case.authenticate(case.created()["key"]).grant.book_ids is None
 
 
 def test_use_time_is_recorded_at_most_once_a_minute(case):

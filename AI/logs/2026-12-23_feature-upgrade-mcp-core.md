@@ -11,7 +11,8 @@
 ## 行为变化
 
 - 普通接口只接受客户端会话。以前只排除后台会话，将来的 AI 密钥会被放行。现有客户端和后台登录不受影响。
-- 新增 `/api/v1/ai-keys`：创建、列出、停用 AI 密钥。密钥目前没有可用之处，`/mcp` 尚未实现，服务能力列表不变。
+- 新增 `/api/v1/ai-keys`：创建、列出、停用 AI 密钥。服务能力列表不变。
+- 新增 `/mcp` 和 9 个查询工具：账本、分类标签、搜索、账单详情、统计、预算、账户、资产总览和资产变化。密钥只看得到选定的账本；没有“查看资产”时看不到也搜不到账户名。写入工具尚未实现，密钥不能改动任何内容。
 - 后台的用户会话页把密钥显示为“AI 连接”。
 
 ## 影响文件
@@ -20,6 +21,8 @@
 - 新增 `server/tests/test_session_isolation.py`：逐个接口检查 AI 会话被拒绝。
 - `server/tests/configuration/test_runtime_policy.py`：测试数据的会话类型由不存在的 `native` 改为真实的 `api_native`。
 - 新增 `server/src/flowtrace_server/ai_access/`、迁移 `0020_ai_keys.py`、`server/tests/ai_access/`；`main.py`、`persistence/registry.py` 和后台会话模板接入。
+- 新增 `ai_access/` 的 `endpoint.py`、`tools.py`、`reading.py` 和 `tests/ai_access/test_mcp_read.py`；`books/permissions.py`、`sync/common.py` 按密钥范围过滤；报表和资产服务接受密钥；诊断增加 `mcp_tool` 事件。
+- `pyproject.toml` 增加 `mcp`，两份依赖锁只新增条目，原有版本未变。
 - 新增 `contracts/ai-keys-v1.md`、`AI/modules/mcp.md`，重新导出 `contracts/openapi.json`；`AGENTS.md` 映射表加一行。
 - 同步 `AI/README.md`、`AI/modules/` 的 `server.md`、`contracts.md`、`admin.md` 和 `contracts/permissions.md`。
 
@@ -31,6 +34,8 @@
 - 迁移：在新库里从 `0019`（已有用户和登录）升到 `0020`，用户、登录和服务身份保持，模型与数据库无差异；降级再升级通过。
 - 相关文件各用新库重跑：基础、PostgreSQL、后台渲染、导入诊断、维护共 32 项通过，备份恢复测试按默认跳过。
 - OpenAPI 只新增 2 个路径和 4 个模型。契约测试 21 项通过，ruff 检查与格式通过。
+- `/mcp` 测试 24 项通过，其中 2 项用官方客户端连接真实端口。覆盖权限、账本范围、猜编号、退出账本、搜索共享样本、限速、失效密钥和日志泄露。首跑 1 项失败：请求日志把 `/mcp` 记成 `unmatched`，已修正。
+- 范围限制改动后重跑：密钥 22、隔离 5、报表 15、资产 36、基础 17、导入诊断 4、诊断 7、身份 19、同步 183、后台 26、PostgreSQL 3 项通过，契约 21 项通过，OpenAPI 与导出结果一致。
 
 ## 未执行验证
 

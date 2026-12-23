@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from flowtrace_server.auth.dependencies import READER_PURPOSES
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal
 from flowtrace_server.books.permissions import authorize_scope
@@ -34,7 +35,7 @@ def _range(start, end):
 
 def _context(session, principal, scope_id):
     assert_active_principal(session, principal, lock=True)
-    if principal.purpose not in {"api_native", "api_web"}:
+    if principal.purpose not in READER_PURPOSES:
         raise ApiError("session_purpose_invalid", 403)
     locked = lock_scopes(session, {principal.user_id, scope_id})
     authorize_scope(session, principal, scope_id)

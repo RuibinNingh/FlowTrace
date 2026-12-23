@@ -13,7 +13,7 @@ from flowtrace_server.auth.dependencies import Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal, now
 from flowtrace_server.books.models import Book, BookMembership, SyncScope
-from flowtrace_server.books.permissions import authorize_scope
+from flowtrace_server.books.permissions import authorize_scope, key_covers_scope
 from flowtrace_server.currencies.catalog import CURRENCY_SCALES
 from flowtrace_server.domain.money import Money, checked_minor
 from flowtrace_server.persistence.models import ServerState
@@ -80,13 +80,12 @@ def visible_scopes(session: Session, principal: Principal) -> list[SyncScope]:
             Book.deleted.is_(False),
         )
     )
-    return list(
-        session.scalars(
-            select(SyncScope)
-            .where((SyncScope.id == principal.user_id) | SyncScope.book_id.in_(books))
-            .order_by(SyncScope.id)
-        )
+    scopes = session.scalars(
+        select(SyncScope)
+        .where((SyncScope.id == principal.user_id) | SyncScope.book_id.in_(books))
+        .order_by(SyncScope.id)
     )
+    return [scope for scope in scopes if key_covers_scope(principal, scope)]
 
 
 def require_current_client(

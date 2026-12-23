@@ -29,6 +29,7 @@ EVENTS = {
     "attachment_gc",
     "diagnostic_export",
     "import_parse_checked",
+    "mcp_tool",
 }
 CODES = {
     "internal_error",
@@ -43,6 +44,7 @@ CODES = {
     "upload_expired",
     "attachment_storage_unavailable",
     "diagnostic_unavailable",
+    "tool_failed",
 } | IMPORT_CODES
 
 
@@ -104,6 +106,12 @@ def safe_payload(fields: dict, timestamp: datetime | None = None) -> dict:
         value = fields.get(key)
         if type(value) is int and 0 <= value <= upper:
             payload[key] = value
+    if fields.get("event") == "mcp_tool":
+        # Only a name from the code, never what the client sent.
+        from flowtrace_server.ai_access.tools import TOOLS
+
+        if isinstance(fields.get("tool"), str) and fields["tool"] in TOOLS:
+            payload["tool"] = fields["tool"]
     if fields.get("event") == "import_parse_checked":
         if isinstance(fields.get("format"), str) and fields["format"] in IMPORT_FORMATS:
             payload["format"] = fields["format"]
