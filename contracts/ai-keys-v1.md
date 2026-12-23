@@ -19,12 +19,13 @@
 
 ## 权限
 
-`bills.read`、`assets.read`、`bills.write`、`catalog.write`、`delete` 现在可以授予。`assets.write`、`books.manage`、`members.manage`、`data.transfer` 已定义，对应工具完成前返回 `ai_key_permission_unavailable`。
+`bills.read`、`assets.read`、`bills.write`、`catalog.write`、`delete`、`assets.write`、`books.manage` 现在可以授予。`members.manage`、`data.transfer` 已定义，对应工具完成前返回 `ai_key_permission_unavailable`。
 
 - 每把密钥都必须有 `bills.read`。
 - `delete` 需要至少一项修改权限；`assets.write` 需要 `assets.read`。
 - 密钥保存明确的权限清单，以后新增权限时不会自动获得。
 - 要么选择全部账本（包括以后新建的），要么列出 1 到 100 个自己能看到的账本。账本不存在和无权访问返回相同的错误。
+- 新建账本需要密钥覆盖全部账本。移动账单只需 `books.manage`，删除空账本不需要 `delete`。
 - 全部权限加全部账本是完全访问，创建时服务端校验登录密码。
 
 ## 写入与撤销
@@ -32,6 +33,8 @@
 - 写入工具都要 `request_id`。相同标识和参数重发，返回第一次的结果；参数不同返回 `request_id_reused`。
 - 修改和删除要带读取时的 `revision`，不一致时返回 `revision_conflict`；提交前发现的冲突会附上当前内容。
 - 请求中有一项不正确，全部不写入。通过检查后逐项保存，个别项仍可能因账务规则失败，结果逐项列出。
+- 移动账单时，不给出分类和标签就按名称匹配；目标账本没有同名项目时整次拒绝。有图片、退款或报销的账单不能移动。
+- 操作记录中，私人账户和汇率的 `book_id` 为空。
 - 撤销时，之后又被改过的内容跳过并返回 `changed_since`。恢复已删除的内容会得到新编号。密钥停用后，用户仍可撤销。
 
 ## 有效期与失效

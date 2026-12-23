@@ -105,6 +105,7 @@ def _owned_group(session, user_id, identifier):
 
 
 def _apply(session, user_id, action, command, identifier, new_revision):
+    """Returns the rate that a new one replaced; otherwise nothing."""
     if action == "groups.create":
         data = command.group
         if session.get(AssetGroup, UUID(data.id)) is not None:
@@ -154,12 +155,12 @@ def _apply(session, user_id, action, command, identifier, new_revision):
             session.add(row)
         for key, value in command.preferences.model_dump().items():
             setattr(row, key, value)
-    elif action == "rates.create":
+    elif action in {"rates.create", "rates.replace"}:
         data = command.rate
         if session.get(ValuationRate, UUID(data.id)) is not None:
             raise ApiError("valuation_rate_id_used", 409)
         existing = session.scalar(
-            select(ValuationRate.id).where(
+            select(ValuationRate).where(
                 ValuationRate.user_id == user_id,
                 ValuationRate.deleted.is_(False),
                 ValuationRate.from_currency == data.from_currency,
@@ -168,7 +169,10 @@ def _apply(session, user_id, action, command, identifier, new_revision):
             )
         )
         if existing is not None:
-            raise ApiError("valuation_rate_exists", 409)
+            if action == "rates.create":
+                raise ApiError("valuation_rate_exists", 409)
+            existing.deleted, existing.revision = True, new_revision
+            session.flush()
         count = session.scalar(
             select(func.count())
             .select_from(ValuationRate)
@@ -190,6 +194,18 @@ def _apply(session, user_id, action, command, identifier, new_revision):
                 deleted=False,
             )
         )
+        return existing
+    elif action == "rates.revert":
+        row = session.get(ValuationRate, identifier)
+        if row is None or row.user_id != user_id or row.deleted:
+            raise ApiError("not_found", 404)
+        row.deleted, row.revision = True, new_revision
+        session.flush()
+        if command.restore_id is not None:
+            former = session.get(ValuationRate, UUID(command.restore_id))
+            if former is None or former.user_id != user_id:
+                raise ApiError("not_found", 404)
+            former.deleted, former.revision = False, new_revision
     elif action == "rates.delete":
         row = session.get(ValuationRate, identifier)
         if row is None or row.user_id != user_id or row.deleted:
@@ -199,7 +215,9 @@ def _apply(session, user_id, action, command, identifier, new_revision):
         raise ValueError("unknown_configuration_action")
 
 
-def mutate_configuration(session, principal, action, command, identifier=None):
+def mutate_configuration(
+    session, principal, action, command, identifier=None, *, before_commit=None
+):
     original = command.model_dump(exclude_unset=True)
     hashed = content_hash(
         {"action": action, "id": str(identifier) if identifier else None, "command": original}
@@ -225,7 +243,7 @@ def mutate_configuration(session, principal, action, command, identifier=None):
         if current != parse_minor(command.base_revision):
             raise ApiError("asset_config_conflict", 409)
         new_revision = checked_minor(current + 1)
-        _apply(session, principal.user_id, action, command, identifier, new_revision)
+        replaced = _apply(session, principal.user_id, action, command, identifier, new_revision)
         if config is None:
             config = AssetConfigState(user_id=principal.user_id, revision=new_revision)
             session.add(config)
@@ -250,6 +268,8 @@ def mutate_configuration(session, principal, action, command, identifier=None):
             )
         )
         session.flush()
+        if before_commit is not None:
+            before_commit(replaced)
         assert_active_principal(session, principal, lock=False)
         return result
 

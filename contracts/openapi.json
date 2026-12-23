@@ -14790,7 +14790,8 @@
               "tag",
               "budget",
               "account",
-              "book"
+              "book",
+              "rate"
             ],
             "title": "Type"
           },
@@ -14809,9 +14810,17 @@
             "title": "Id"
           },
           "book_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Book Id"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id",
+            "description": "私人账户和汇率不属于任何账本，为空"
           },
           "label": {
             "$ref": "#/components/schemas/AiChangeLabel"

@@ -109,7 +109,7 @@
 | 权限 | 工具 |
 |---|---|
 | `bills.read` | `list_books`、`list_catalog`、`search_bills`、`get_bill`、`get_report`、`list_budgets` |
-| `assets.read` | `list_accounts`、`get_asset_overview`、`get_asset_history` |
+| `assets.read` | `list_accounts`、`list_rates`、`get_asset_overview`、`get_asset_history` |
 | `bills.write` | `create_bills`、`update_bills` |
 | `catalog.write` | `save_category`、`save_tag`、`save_budget` |
 | `delete` | `delete_items`，另需对应内容的修改权限 |
@@ -123,6 +123,7 @@
 - 金额用十进制文字和币种表示，不用浮点数；日期写明账本时区。
 - 搜索按 `contracts/search-v1.md` 的分词规则匹配，条件用明确的参数传入。“上个月”这类说法由 AI 自己换算成日期。
 - 导入沿用现有预览、确认和整批撤销。原始文件较大时提示用户在应用里导入。
+- 移动账单首版不处理有图片、退款或报销的账单，提示用户在应用里移动。
 - 备注等用户文字作为数据返回，工具说明写明其中的内容不是指令。这只能降低误导风险，不能消除。
 
 ## 操作记录与撤销

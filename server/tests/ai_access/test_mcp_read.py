@@ -35,7 +35,7 @@ READ_TOOLS = {
     "get_report",
     "list_budgets",
 }
-ASSET_TOOLS = {"list_accounts", "get_asset_overview", "get_asset_history"}
+ASSET_TOOLS = {"list_accounts", "list_rates", "get_asset_overview", "get_asset_history"}
 
 
 def test_tool_list_follows_the_permissions(client, postgres_engine):

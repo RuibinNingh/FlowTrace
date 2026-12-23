@@ -454,3 +454,166 @@ def budget_payload(book: Book, row: SyncEntity | None, given: dict, after) -> di
         ]
     payload |= _changes(given, "carry_forward")
     return checked("budget", payload)
+
+
+def adjustment_payload(book: Book, account: SyncEntity, given: dict) -> dict:
+    """A bill that brings the account from its present balance to the stated one."""
+    opening = account.payload["opening"]
+    target = _parse(given["balance"], opening["currency"], positive=False)
+    delta = target.minor - account.balance_minor
+    if delta == 0:
+        raise DraftError("balance_unchanged")
+    money = Money(target.currency, target.currency_scale, abs(delta))
+    return checked(
+        "bill",
+        {
+            "bill_type": "balance_adjustment",
+            "book_id": str(book.id),
+            "money": money.to_json(),
+            "account_id": str(account.id),
+            "target_balance_minor": str(target.minor),
+            "business_date": given["date"],
+            "business_timezone": book.timezone,
+            "note": given.get("note") or "",
+            "reporting": _reporting(
+                money, given.get("exchange_rate"), given["date"], book, "manual"
+            ),
+        },
+    )
+
+
+def account_payload(session: Session, scope_id: UUID, row: SyncEntity | None, given: dict) -> dict:
+    if row is None:
+        if not given.get("name") or not given.get("kind"):
+            raise DraftError("name_and_account_kind_required")
+        orders = [
+            item.payload.get("sort_order", 0)
+            for item in session.scalars(
+                select(SyncEntity).where(
+                    SyncEntity.scope_id == scope_id,
+                    SyncEntity.entity_type == "account",
+                    SyncEntity.deleted.is_(False),
+                )
+            )
+        ]
+        currency, balance = given.get("currency") or "CNY", given.get("opening_balance") or "0"
+        payload = {
+            "include_in_net_assets": True,
+            "hidden": False,
+            "sort_order": min(max(orders, default=-1) + 1, 2**31 - 1),
+            "opening": _parse(balance, currency, positive=False).to_json(),
+        }
+    else:
+        payload = management_payload("account", row.payload)
+        old = Money.from_json(payload["opening"])
+        currency = given.get("currency") or old.currency
+        balance = given.get("opening_balance")
+        if currency != old.currency and balance is None:
+            raise DraftError("amount_required")
+        if balance is not None:
+            payload["opening"] = _parse(balance, currency, positive=False).to_json()
+    payload |= _changes(
+        given, "name", "kind", "opening_date", "include_in_net_assets", "hidden", "archived"
+    )
+    payload["name"] = payload["name"].strip()
+    if "note" in given:
+        payload["note"] = given["note"] or ""
+    if "card_last_four" in given:
+        payload["card_last_four"] = given["card_last_four"]
+    if "credit" in given:
+        credit, old = given["credit"], payload.get("credit") or {}
+        payload["credit"] = credit and {
+            "limit": _parse(credit["limit"], currency, positive=False).to_json()
+            if credit.get("limit")
+            else None,
+            "statement_day": credit.get("statement_day"),
+            "statement_day_inclusive": old.get("statement_day_inclusive", True),
+            "due_mode": "fixed_day"
+            if credit.get("due_day")
+            else "days_after"
+            if credit.get("due_days")
+            else None,
+            "due_day": credit.get("due_day"),
+            "due_days": credit.get("due_days"),
+        }
+    return checked("account", payload)
+
+
+def book_payload(row: SyncEntity | None, given: dict) -> dict:
+    payload = (
+        {"currency": "CNY", "timezone": "Asia/Shanghai", "month_start_day": 1}
+        if row is None
+        else management_payload("book", row.payload)
+    )
+    payload |= _changes(given, "name", "currency", "timezone", "month_start_day")
+    payload["name"] = payload["name"].strip()
+    if payload["currency"] not in CURRENCY_SCALES:
+        raise DraftError("currency_unsupported")
+    return checked("book", payload)
+
+
+class MoveDrafter:
+    """Finds the same categories and tags, by name, in the book bills move to."""
+
+    def __init__(self, session: Session, target: Book):
+        self.session, self.target = session, target
+        self.categories, self.tags = {}, {}
+        rows = {
+            str(row.id): row.payload
+            for row in session.scalars(
+                select(SyncEntity).where(
+                    SyncEntity.scope_id == target.id,
+                    SyncEntity.entity_type.in_(["category", "tag"]),
+                    SyncEntity.deleted.is_(False),
+                )
+            )
+        }
+        for identifier, payload in rows.items():
+            above = rows.get(payload.get("parent_id") or payload.get("group_id")) or {}
+            if payload.get("archived") or above.get("archived"):
+                continue
+            if "parent_id" in payload:
+                key = (payload["kind"], above.get("name"), payload["name"])
+                self.categories.setdefault(key, identifier)
+            elif payload.get("kind", "tag") == "tag":
+                self.tags.setdefault(payload["name"], identifier)
+
+    def _payload(self, identifier: str) -> dict:
+        return self.session.get(SyncEntity, UUID(identifier)).payload
+
+    def _category(self, identifier: str | None) -> str | None:
+        if identifier is None:
+            return None
+        payload = self._payload(identifier)
+        parent = payload["parent_id"] and self._payload(payload["parent_id"])["name"]
+        found = self.categories.get((payload["kind"], parent, payload["name"]))
+        if found is None:
+            raise DraftError("move_category_missing", names=[payload["name"]])
+        return found
+
+    def draft(self, row: SyncEntity, given: dict) -> dict:
+        payload = deepcopy(row.payload)
+        if payload.get("attachment_ids"):
+            raise DraftError("move_has_images")
+        if payload["bill_type"] in RECEIPT_KINDS or payload.get("allocations"):
+            raise DraftError("move_has_allocations", 409)
+        payload["book_id"] = str(self.target.id)
+        payload["category_id"] = (
+            given["category_id"] and str(given["category_id"])
+            if "category_id" in given
+            else self._category(payload.get("category_id"))
+        )
+        if "tag_ids" in given:
+            payload["tag_ids"] = [str(value) for value in given["tag_ids"] or []]
+        else:
+            names = [self._payload(value)["name"] for value in payload.get("tag_ids", [])]
+            if missing := [name for name in names if name not in self.tags]:
+                raise DraftError("move_tag_missing", names=missing)
+            payload["tag_ids"] = list(dict.fromkeys(self.tags[name] for name in names))
+        if payload.get("fee"):
+            payload["fee"]["category_id"] = (
+                given["fee_category_id"] and str(given["fee_category_id"])
+                if "fee_category_id" in given
+                else self._category(payload["fee"].get("category_id"))
+            )
+        return checked("bill", payload)

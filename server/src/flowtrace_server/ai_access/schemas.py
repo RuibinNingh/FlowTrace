@@ -70,10 +70,10 @@ class AiChangeLabel(StrictModel):
 
 class AiChangeItemInfo(StrictModel):
     index: int
-    type: Literal["bill", "category", "tag", "budget", "account", "book"]
+    type: Literal["bill", "category", "tag", "budget", "account", "book", "rate"]
     action: Literal["create", "update", "delete"]
     id: UUID
-    book_id: UUID
+    book_id: UUID | None = Field(description="私人账户和汇率不属于任何账本，为空")
     label: AiChangeLabel
     undone: bool
 

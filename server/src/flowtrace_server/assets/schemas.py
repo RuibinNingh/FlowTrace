@@ -131,6 +131,12 @@ class RateCommand(ConfigCommand):
     rate: RateFields
 
 
+class RateRevert(ConfigCommand):
+    """Take back one rate and return the one it replaced, if any."""
+
+    restore_id: Identifier | None
+
+
 class RateItem(RateFields):
     revision: Revision
 

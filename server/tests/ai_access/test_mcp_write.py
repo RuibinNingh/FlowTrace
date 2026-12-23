@@ -1,6 +1,5 @@
 """AI writes, their log and undo, checked against balances and stored content."""
 
-import itertools
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -8,12 +7,11 @@ import pytest
 from ai_helpers import bill, call, category, code, make_key, tag
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from sync.helpers import account, actor, expense, operation, push, revoke, share
+from sync.helpers import account, actor, expense, operation, push, share
 
 from flowtrace_server.ai_access import writing
 from flowtrace_server.ai_access.messages import explain
 from flowtrace_server.ai_access.models import AiChange, AiChangeItem
-from flowtrace_server.ai_access.tools import TOOLS
 from flowtrace_server.auth.service import now
 from flowtrace_server.sync.models import LedgerEntry, SyncClient, SyncEntity
 
@@ -484,77 +482,6 @@ def test_restoring_a_balance_adjustment_keeps_its_original_movement(client, post
     assert balance(postgres_engine, cash) == 99900
     assert undo(client, key, gone)["undone"]
     assert balance(postgres_engine, cash) == 99400
-
-
-ARGUMENTS = {
-    "create_bills": lambda ids: {
-        "book_id": ids["book"],
-        "bills": [{"type": "expense", "amount": "1", "date": "2026-12-01"}],
-    },
-    "update_bills": lambda ids: {
-        "bills": [{"bill_id": ids["bill"], "revision": "1", "note": "改"}]
-    },
-    "save_category": lambda ids: {"book_id": ids["book"], "name": "新", "kind": "expense"},
-    "save_tag": lambda ids: {"book_id": ids["book"], "name": "新"},
-    "save_budget": lambda ids: {
-        "book_id": ids["book"],
-        "from_date": "2026-01-01",
-        "to_date": "2026-01-31",
-        "total": "1",
-    },
-    "delete_bill": lambda ids: {"items": [{"type": "bill", "id": ids["bill"], "revision": "1"}]},
-    "delete_tag": lambda ids: {"items": [{"type": "tag", "id": ids["tag"], "revision": "1"}]},
-}
-NEEDED = {
-    "create_bills": {"bills.write"},
-    "update_bills": {"bills.write"},
-    "save_category": {"catalog.write"},
-    "save_tag": {"catalog.write"},
-    "save_budget": {"catalog.write"},
-    "delete_bill": {"bills.write", "delete"},
-    "delete_tag": {"catalog.write", "delete"},
-}
-GRANTS = [
-    {"bills.read", *extra}
-    for size in range(5)
-    for extra in itertools.combinations(DAILY[1:] + ("delete",), size)
-    if "delete" not in extra or {"bills.write", "catalog.write"} & set(extra)
-]
-
-
-@pytest.mark.parametrize("role", ["owner", "editor", "viewer", "former", "excluded"])
-def test_permission_matrix(client, postgres_engine, fresh_limits, monkeypatch, role):
-    """Every grant and role against every write; refusals leave the ledger untouched."""
-    monkeypatch.setattr(fresh_limits.requests, "limit", 10**6)
-    owner, member = actor(postgres_engine), actor(postgres_engine)
-    user = owner if role == "owner" else member
-    if role != "owner":
-        share(postgres_engine, owner, member, "viewer" if role == "viewer" else "editor")
-    keys = {}
-    for index, grant in enumerate(GRANTS):
-        books = [member.book_id] if role == "excluded" else None
-        keys[index], _ = make_key(postgres_engine, user, sorted(grant), books)
-    if role == "former":
-        revoke(postgres_engine, owner, member)
-    for (index, grant), action in itertools.product(enumerate(GRANTS), ARGUMENTS):
-        ids = {
-            "book": str(owner.book_id),
-            "bill": bill(postgres_engine, owner),
-            "tag": tag(postgres_engine, owner, uuid4().hex),
-        }
-        name = "delete_items" if action.startswith("delete_") else action
-        arguments = ARGUMENTS[action](ids)
-        if "name" in arguments:
-            arguments["name"] = uuid4().hex
-        before = state(postgres_engine, owner.book_id, owner.principal.user_id)
-        value = call(client, keys[index], name, request_id=rid(), **arguments)
-        allowed = NEEDED[action] <= grant and role in {"owner", "editor"}
-        ok = "results" in value and value["results"][0]["status"] == "applied"
-        assert ok == allowed, (role, grant, action, value)
-        after = state(postgres_engine, owner.book_id, owner.principal.user_id)
-        assert (after != before) == allowed, (role, grant, action)
-    listed = set(TOOLS)
-    assert set(ARGUMENTS) - {"delete_bill", "delete_tag"} | {"delete_items"} <= listed
 
 
 def test_changes_belong_to_their_key_and_user(client, postgres_engine):

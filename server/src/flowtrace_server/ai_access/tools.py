@@ -28,6 +28,10 @@ INSTRUCTIONS = (
 
 Day = Annotated[str, StringConstraints(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")]
 Amount = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,18}(\.[0-9]{1,6})?$")]
+SignedAmount = Annotated[str, StringConstraints(pattern=r"^-?[0-9]{1,18}(\.[0-9]{1,6})?$")]
+AccountKind = Literal[
+    "cash", "bank", "credit_card", "loan_receivable", "loan_payable", "prepaid", "investment"
+]
 Rate = Annotated[str, StringConstraints(pattern=r"^[0-9]{1,18}(\.[0-9]{1,18})?$")]
 Clock = Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
@@ -196,8 +200,89 @@ class BudgetArguments(SaveArguments):
     carry_forward: bool | None = Field(default=None, description="结余是否转入下一期")
 
 
+class CreditInput(Arguments):
+    limit: Amount | None = Field(default=None, description="信用额度，账户币种")
+    statement_day: int | None = Field(default=None, ge=1, le=31, description="账单日")
+    due_day: int | None = Field(default=None, ge=1, le=31, description="每月固定还款日")
+    due_days: int | None = Field(default=None, ge=1, le=120, description="账单日后几天还款")
+
+
+class AccountArguments(WriteArguments):
+    id: UUID | None = Field(default=None, description="修改时填写，新建时不填")
+    revision: Revision | None = Field(default=None, description="修改时填写")
+    name: Name | None = None
+    kind: AccountKind | None = Field(
+        default=None,
+        description="现金、银行卡、信用卡、别人欠我、我欠别人、预付卡、投资",
+    )
+    currency: Currency | None = Field(default=None, description="不填则为 CNY")
+    opening_balance: SignedAmount | None = Field(
+        default=None, description="启用时的余额，欠款为负数，不填则为 0"
+    )
+    opening_date: Day | None = Field(
+        default=None, description="启用日期，不填则为今天。更早的账单不能使用这个账户"
+    )
+    include_in_net_assets: bool | None = None
+    hidden: bool | None = Field(default=None, description="在应用里隐藏")
+    archived: bool | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    card_last_four: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+    credit: CreditInput | None = Field(default=None, description="信用卡设置，整体替换")
+
+
+class BalanceArguments(WriteArguments, BookArguments):
+    account_id: UUID
+    balance: SignedAmount = Field(description="调整后的余额，账户币种，欠款为负数")
+    date: Day | None = Field(default=None, description="不填则为今天")
+    exchange_rate: Rate | None = Field(default=None, description="账户币种与账本不同时必填")
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class RateArguments(WriteArguments):
+    from_currency: Currency
+    to_currency: Currency
+    date: Day
+    rate: Rate = Field(description="1 单位 from_currency 等于多少 to_currency")
+
+
+class BookFields(WriteArguments):
+    currency: Currency | None = Field(default=None, description="账本有内容后不能更换")
+    timezone: str | None = Field(default=None, max_length=128, description="例如 Asia/Shanghai")
+    month_start_day: int | None = Field(default=None, ge=1, le=31)
+
+
+class NewBookArguments(BookFields):
+    name: Name
+
+
+class BookChangeArguments(BookFields, BookArguments):
+    revision: Revision
+    name: Name | None = None
+
+
+class BookDeleteArguments(WriteArguments, BookArguments):
+    revision: Revision
+
+
+class MovedBill(Arguments):
+    bill_id: UUID
+    revision: Revision
+    category_id: UUID | None = Field(
+        default=None, description="目标账本的分类。不给出时按名称匹配，null 为不分类"
+    )
+    tag_ids: list[UUID] | None = Field(
+        default=None, max_length=100, description="目标账本的标签。不给出时按名称匹配"
+    )
+    fee_category_id: UUID | None = Field(default=None, description="手续费的分类，规则同上")
+
+
+class MoveArguments(WriteArguments):
+    target_book_id: UUID
+    bills: list[MovedBill] = Field(min_length=1, max_length=100)
+
+
 class DeletedItem(Arguments):
-    type: Literal["bill", "category", "tag", "budget"]
+    type: Literal["bill", "category", "tag", "budget", "account"]
     id: UUID
     revision: Revision
 
@@ -255,6 +340,44 @@ def _save(entity_type: str):
         )
 
     return run
+
+
+def _writes(function: Callable[..., dict], *named: str):
+    """Pass the named arguments one by one and every other given one as ``given``."""
+
+    def run(session, principal, parsed: WriteArguments, arguments: dict) -> dict:
+        extra = {"given": _given(parsed, "request_id", *named)}
+        if set(type(parsed).model_fields) == {"request_id", *named}:
+            extra = {}
+        return function(
+            session,
+            principal,
+            request_id=parsed.request_id,
+            arguments=arguments,
+            **{key: getattr(parsed, key) for key in named},
+            **extra,
+        )
+
+    return run
+
+
+def _save_rate(session, principal, parsed: RateArguments, arguments: dict) -> dict:
+    given = _given(parsed, "request_id")
+    given["effective_date"] = given.pop("date")
+    return writing.save_rate(
+        session, principal, request_id=parsed.request_id, given=given, arguments=arguments
+    )
+
+
+def _move_bills(session, principal, parsed: MoveArguments, arguments: dict) -> dict:
+    return writing.move_bills(
+        session,
+        principal,
+        request_id=parsed.request_id,
+        target_book_id=parsed.target_book_id,
+        bills=[_given(item) for item in parsed.bills],
+        arguments=arguments,
+    )
 
 
 def _delete_items(session, principal, parsed: DeleteArguments, arguments: dict) -> dict:
@@ -371,6 +494,14 @@ TOOLS = {
             reading.list_accounts,
         ),
         ToolDefinition(
+            "list_rates",
+            "资产汇率",
+            "列出用来折算资产的手工汇率，最多返回最近 200 条。",
+            ASSETS,
+            Arguments,
+            reading.list_rates,
+        ),
+        ToolDefinition(
             "get_asset_overview",
             "资产总览",
             "查看某天或当前的净资产、资产、负债和各账户余额。",
@@ -437,9 +568,80 @@ TOOLS = {
             destructive=True,
         ),
         ToolDefinition(
+            "save_account",
+            "保存账户",
+            "新建或修改用户的私人账户，也可以归档。已有账单的账户不能改类型、币种和初始余额，"
+            "要改当前余额请用 adjust_balance。",
+            permissions.ASSETS_WRITE,
+            AccountArguments,
+            _writes(writing.save_account, "id", "revision"),
+            read_only=False,
+            destructive=True,
+        ),
+        ToolDefinition(
+            "adjust_balance",
+            "调整余额",
+            "把账户的当前余额改成给出的数。会在所选账本里留下一笔余额调整，不计入收支。",
+            permissions.ASSETS_WRITE,
+            BalanceArguments,
+            _writes(writing.adjust_balance, "book_id", "account_id"),
+            read_only=False,
+            destructive=True,
+        ),
+        ToolDefinition(
+            "save_rate",
+            "保存汇率",
+            "设置某天用来折算资产的汇率，替换同一天的旧汇率。不影响已有账单。",
+            permissions.ASSETS_WRITE,
+            RateArguments,
+            _save_rate,
+            read_only=False,
+            destructive=True,
+        ),
+        ToolDefinition(
+            "create_book",
+            "新建账本",
+            "新建一个私人账本。默认 CNY、Asia/Shanghai、每月 1 日开始。",
+            permissions.BOOKS_MANAGE,
+            NewBookArguments,
+            _writes(writing.create_book),
+            read_only=False,
+        ),
+        ToolDefinition(
+            "update_book",
+            "修改账本",
+            "修改账本的名称、时区、每月起始日；空账本还可以改币种。只有所有者可以修改。",
+            permissions.BOOKS_MANAGE,
+            BookChangeArguments,
+            _writes(writing.update_book, "book_id", "revision"),
+            read_only=False,
+            destructive=True,
+        ),
+        ToolDefinition(
+            "delete_empty_book",
+            "删除空账本",
+            "删除没有任何内容的账本。撤销后成员需要重新邀请。",
+            permissions.BOOKS_MANAGE,
+            BookDeleteArguments,
+            _writes(writing.delete_empty_book, "book_id", "revision"),
+            read_only=False,
+            destructive=True,
+        ),
+        ToolDefinition(
+            "move_bills",
+            "移动账单",
+            "把账单移到另一个币种相同的账本，金额和账户不变。"
+            "有图片、退款或报销的账单不能用这个工具移动。",
+            permissions.BOOKS_MANAGE,
+            MoveArguments,
+            _move_bills,
+            read_only=False,
+            destructive=True,
+        ),
+        ToolDefinition(
             "delete_items",
             "删除",
-            "按编号删除账单、分类、标签或预算。还在被使用的分类和标签不能删除，可以归档。",
+            "按编号删除账单、分类、标签、预算或账户。还在被使用的分类、标签和账户不能删除，可以归档。",
             permissions.DELETE,
             DeleteArguments,
             _delete_items,

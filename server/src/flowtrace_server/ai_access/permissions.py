@@ -24,7 +24,15 @@ ALL_PERMISSIONS = (
 )
 
 # The rest stay closed until their tools and permission matrix are complete.
-AVAILABLE_PERMISSIONS = (BILLS_READ, ASSETS_READ, BILLS_WRITE, CATALOG_WRITE, DELETE)
+AVAILABLE_PERMISSIONS = (
+    BILLS_READ,
+    ASSETS_READ,
+    BILLS_WRITE,
+    CATALOG_WRITE,
+    DELETE,
+    ASSETS_WRITE,
+    BOOKS_MANAGE,
+)
 
 
 def is_coherent(permissions: frozenset[str]) -> bool:

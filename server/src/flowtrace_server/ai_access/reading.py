@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flowtrace_server.assets import configuration as config
 from flowtrace_server.assets.service import read_history, read_overview
 from flowtrace_server.auth.dependencies import Principal
 from flowtrace_server.auth.errors import ApiError
@@ -116,10 +117,16 @@ def _accounts(session: Session, principal: Principal) -> list[SyncEntity]:
 def list_books(session: Session, principal: Principal) -> dict:
     def read():
         stamp = now().isoformat()
+        books = _books(session, principal)
+        revisions = {
+            row.id: str(row.revision)
+            for row in _entities(session, [book.id for book, _ in books], "book")
+        }
         return {
             "books": [
                 {
                     "id": str(book.id),
+                    "revision": revisions.get(book.id),
                     "name": book.name,
                     "role": role,
                     "shared": book.shared,
@@ -128,7 +135,7 @@ def list_books(session: Session, principal: Principal) -> dict:
                     "month_start_day": book.month_start_day,
                     "today": instant_business_date(stamp, book.timezone),
                 }
-                for book, role in _books(session, principal)
+                for book, role in books
             ]
         }
 
@@ -481,6 +488,36 @@ def list_budgets(session: Session, principal: Principal, book_id: UUID) -> dict:
     return _snapshot(session, principal, read)
 
 
+def _credit(value: dict | None) -> dict | None:
+    return value and {
+        "limit": _money(value.get("limit")),
+        **{key: value.get(key) for key in ("statement_day", "due_day", "due_days")},
+    }
+
+
+def list_rates(session: Session, principal: Principal) -> dict:
+    def read():
+        found = config.rates(session, principal.user_id)["rates"]
+        preference = config.preferences(session, principal.user_id)["preferences"]
+        return {
+            "base_currency": preference["base_currency"],
+            "valuation_policy": preference["valuation_policy"],
+            "total_count": len(found),
+            # The newest matter most; the rest would only fill the answer.
+            "rates": [
+                {
+                    "from_currency": item["from_currency"],
+                    "to_currency": item["to_currency"],
+                    "date": item["effective_date"],
+                    "rate": item["rate"],
+                }
+                for item in reversed(found[-200:])
+            ],
+        }
+
+    return _snapshot(session, principal, read)
+
+
 def list_accounts(session: Session, principal: Principal) -> dict:
     def read():
         result = []
@@ -495,6 +532,9 @@ def list_accounts(session: Session, principal: Principal) -> dict:
                     "name": row.payload["name"],
                     "kind": row.payload["kind"],
                     "balance": _money({**opening, "amount_minor": str(row.balance_minor)}),
+                    "opening_balance": _money(opening),
+                    "opening_date": row.payload.get("opening_date"),
+                    "credit": _credit(row.payload.get("credit")),
                     "include_in_net_assets": row.payload["include_in_net_assets"],
                     "archived": row.payload.get("archived", False),
                     "hidden": row.payload["hidden"],

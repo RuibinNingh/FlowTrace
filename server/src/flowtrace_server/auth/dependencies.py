@@ -34,12 +34,18 @@ class KeyGrant:
     # even when the key is not allowed to see that account.
     writing: bool = False
 
-    def may_write(self, entity_type: str, action: str, *, moving: bool = False) -> bool:
+    def may_write(
+        self, entity_type: str, action: str, *, moving: bool = False, adjusting: bool = False
+    ) -> bool:
+        if entity_type == "book" and action == "create" and self.book_ids is not None:
+            return False  # A key for chosen books could not even see the new one.
         needed = {WRITE_PERMISSIONS[entity_type]}
-        if action == "delete":
-            needed.add("delete")
         if moving:
-            needed.add("books.manage")
+            needed = {"books.manage"}
+        elif adjusting:
+            needed = {"assets.write"}
+        elif action == "delete" and entity_type != "book":  # Only empty books can go.
+            needed.add("delete")
         return needed <= self.permissions
 
     def covers_book(self, book_id: UUID | None) -> bool:

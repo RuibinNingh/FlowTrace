@@ -90,7 +90,11 @@ def push_operations(
         def apply_one():
             require_current_client(session, principal, body.sync_epoch, body.client_id)
             if principal.grant is not None and not principal.grant.may_write(
-                operation.entity_type, operation.action, moving=operation.move is not None
+                operation.entity_type,
+                operation.action,
+                moving=operation.move is not None,
+                adjusting=operation.action == "create"
+                and getattr(operation.payload, "bill_type", None) == "balance_adjustment",
             ):
                 raise ApiError("permission_denied", 403)
             primary = authorize_scope(session, principal, UUID(operation.scope_id), write=True)
