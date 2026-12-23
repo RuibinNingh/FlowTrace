@@ -1,5 +1,6 @@
 """Load model metadata for migration review without starting an application."""
 
+import flowtrace_server.ai_access.models  # noqa: F401
 import flowtrace_server.assets.models  # noqa: F401
 import flowtrace_server.attachments.models  # noqa: F401
 import flowtrace_server.backups.retention_models  # noqa: F401

@@ -11,21 +11,30 @@
 ## 行为变化
 
 - 普通接口只接受客户端会话。以前只排除后台会话，将来的 AI 密钥会被放行。现有客户端和后台登录不受影响。
+- 新增 `/api/v1/ai-keys`：创建、列出、停用 AI 密钥。密钥目前没有可用之处，`/mcp` 尚未实现，服务能力列表不变。
+- 后台的用户会话页把密钥显示为“AI 连接”。
 
 ## 影响文件
 
 - `server/src/flowtrace_server/auth/` 的 `dependencies.py`、`service.py`、`router.py`：限定普通接口可用的会话类型，“登录设备”只列客户端会话。
 - 新增 `server/tests/test_session_isolation.py`：逐个接口检查 AI 会话被拒绝。
 - `server/tests/configuration/test_runtime_policy.py`：测试数据的会话类型由不存在的 `native` 改为真实的 `api_native`。
-- 同步 `AI/modules/server.md`。
+- 新增 `server/src/flowtrace_server/ai_access/`、迁移 `0020_ai_keys.py`、`server/tests/ai_access/`；`main.py`、`persistence/registry.py` 和后台会话模板接入。
+- 新增 `contracts/ai-keys-v1.md`、`AI/modules/mcp.md`，重新导出 `contracts/openapi.json`；`AGENTS.md` 映射表加一行。
+- 同步 `AI/README.md`、`AI/modules/` 的 `server.md`、`contracts.md`、`admin.md` 和 `contracts/permissions.md`。
 
 ## 已执行验证
 
 - 隔离测试 5 项通过。撤下改动后这些测试全部失败，确认测试有效。
 - 服务端完整测试在同一个数据库里连续运行（931 秒）：1575 项通过、5 项跳过、43 项失败、5 项出错。把涉及的 10 个文件各放进一个新数据库重跑，只剩 `test_runtime_policy.py` 4 项失败，原因是上述测试数据使用了正式代码从不签发的会话类型；改正后 9 项通过。其余失败由多个测试文件共用数据库引起，换新库后全部通过。
-- 契约测试 21 项通过，ruff 检查与格式通过。
+- 密钥测试 22 项通过，覆盖权限组合、他人账本与密钥、停用、到期、停用用户、重置密码和数量上限。首跑有 2 项失败：测试写错了后台停用地址；创建与列出返回的时区写法不同，已统一为 UTC。
+- 迁移：在新库里从 `0019`（已有用户和登录）升到 `0020`，用户、登录和服务身份保持，模型与数据库无差异；降级再升级通过。
+- 相关文件各用新库重跑：基础、PostgreSQL、后台渲染、导入诊断、维护共 32 项通过，备份恢复测试按默认跳过。
+- OpenAPI 只新增 2 个路径和 4 个模型。契约测试 21 项通过，ruff 检查与格式通过。
 
 ## 未执行验证
 
 - 修正测试数据后没有再整套重跑，只重跑了受影响的文件。
+- 恢复备份后密钥失效依据现有代码（恢复时停用全部会话），没有实际做一次恢复。
+- 后台会话页只检查了返回内容，没有在浏览器里看。
 - 没有推送或部署。

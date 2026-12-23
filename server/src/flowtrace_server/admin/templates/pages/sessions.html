@@ -5,10 +5,10 @@
     {% set expired = item.expires_at <= current_time or (item.idle_expires_at is defined and item.idle_expires_at <= current_time) %}
     <tr><td>
       <div class="row">
-        <span class="glyph" aria-hidden="true">{{ '管' if item.purpose=='admin' else '账' }}</span>
+        <span class="glyph" aria-hidden="true">{{ {'admin':'管','mcp':'AI'}.get(item.purpose,'账') }}</span>
         <span class="copy"><span>
           <span class="name">{{ item.device_name }}</span>
-          <small class="sub">{{ '后台管理' if item.purpose=='admin' else '记账客户端' }} · {{ ui.stamp(item.expires_at,true) }} 到期</small>
+          <small class="sub">{{ {'admin':'后台管理','mcp':'AI 连接'}.get(item.purpose,'记账客户端') }} · {{ ui.stamp(item.expires_at,true) }} 到期</small>
         </span></span>
         {% if item.revoked_at %}<small>已撤销</small>
         {% elif expired %}<small>已过期</small>

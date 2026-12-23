@@ -10,6 +10,7 @@ from starlette.staticfiles import StaticFiles
 
 from flowtrace_server import __version__
 from flowtrace_server.admin.router import router as admin_router
+from flowtrace_server.ai_access.router import router as ai_access_router
 from flowtrace_server.api.errors import (
     ServiceUnavailable,
     http_handler,
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         expose_headers=["X-Request-ID"],
     )
     app.add_middleware(RequestContextMiddleware)
+
     # Match health and bootstrap paths before materializing lazy business routers.
     @app.get("/health/live", response_model=Health, operation_id="health_live")
     def live() -> Health:
@@ -131,6 +133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(auth_router)
+    app.include_router(ai_access_router)
     app.include_router(books_router)
     app.include_router(attachments_router)
     app.include_router(sync_router)

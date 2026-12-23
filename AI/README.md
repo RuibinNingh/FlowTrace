@@ -32,6 +32,7 @@
 | 账务/权限/API 契约与固定样本 | [共享契约](modules/contracts.md)、[证据矩阵](plans/flowtrace/evidence-matrix.md) |
 | 平台工具链与页面映射 | [平台验证](plans/flowtrace/platform-validation.md) |
 | Python 服务端的安装、接口、迁移与验证 | [服务端模块](modules/server.md) |
+| AI 密钥、权限与 MCP 接入 | [AI 接入模块](modules/mcp.md) |
 | 管理员登录、邀请、用户与会话管理 | [后台模块](modules/admin.md)、[浏览器验收](../tests/e2e/admin/README.md) |
 | Flutter 工程、本地库、草稿与平台适配 | [客户端模块](modules/client.md) |
 | 流线 F 图标原图、平台资源与确定性导出 | [图标说明](../apps/flowtrace/assets/branding/README.md)、[本包记录](logs/2026-10-25_app-icon-integration.md) |
