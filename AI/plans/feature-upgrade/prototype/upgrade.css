@@ -1,0 +1,94 @@
+/* 功能升级示例的新增样式，只用旧版 styles.css 的令牌。 */
+
+/* 标签与多行备注 */
+.up-tags { flex: none; display: flex; gap: 8px; padding: 0 var(--pad) 10px; overflow-x: auto; scrollbar-width: none; }
+.up-tags.is-detail { flex-wrap: wrap; padding: 0 var(--pad) 18px; }
+.up-tagbtn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 15px; font-size: 13px; color: var(--ink); }
+.up-tagbtn i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.up-tagbtn.is-on { background: var(--surface-2); border-color: var(--ink-2); font-weight: 600; }
+.up-tagbtn.is-new { color: var(--ink-2); border-style: dashed; border-color: var(--line-strong); }
+.ft-entry-note.is-multi { height: auto; min-height: 44px; padding: 11px 14px; }
+.ft-entry-note textarea { flex: 1; min-width: 0; height: 22px; padding: 0; border: 0; resize: none; outline: none; background: transparent; font: inherit; line-height: 22px; color: var(--ink); scrollbar-width: thin; }
+.ft-entry-note textarea::placeholder { color: var(--ink-2); }
+.up-tags[hidden] { display: none; }
+.up-tags.is-suggest .up-tagbtn { border-color: var(--accent); }
+.up-tagbtn small { color: var(--ink-2); }
+.ft-entry-meta, .ft-entry-note { flex-shrink: 0; }
+.up-note { margin: 0 var(--pad) 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.7; user-select: text; }
+
+/* 搜索 */
+.up-search { height: 48px; }
+.up-search input { font-size: 15px; }
+.up-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px var(--pad) 8px; }
+.up-cond { display: inline-flex; align-items: center; height: 32px; padding: 0 4px 0 12px; border-radius: 16px; background: var(--ink); color: var(--ground); font-size: 13px; }
+.up-cond button { display: inline-flex; align-items: center; gap: 6px; height: 100%; color: inherit; font: inherit; }
+.up-cond button + button { width: 26px; justify-content: center; }
+.up-cond small { opacity: 0.7; font-size: 12px; }
+.up-sum { display: flex; align-items: baseline; gap: 4px; padding: 10px var(--pad) 4px; font-size: 13px; color: var(--ink-2); }
+.up-sum b { color: var(--ink); font-size: 15px; }
+.up-sum span { margin-left: 14px; }
+.up-other { display: flex; justify-content: space-between; margin: 16px var(--pad) 0; padding: 14px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.ft-app mark { background: color-mix(in srgb, var(--accent) 20%, transparent); color: inherit; border-radius: 3px; }
+
+/* 连接 AI */
+.up-seg { display: flex; }
+.up-seg button { flex: 1; padding: 0 4px; white-space: nowrap; }
+.up-switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: var(--line-strong); transition: background var(--t-fast); }
+.up-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform var(--t-base) var(--ease); }
+.up-switch.is-on { background: var(--accent); }
+.up-switch.is-on::after { transform: translateX(18px); }
+.up-radio { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line-strong); }
+.up-radio.is-on { border: 6px solid var(--accent); }
+.ft-item[disabled] { cursor: default; }
+.ft-item[disabled] .up-switch, .ft-item[disabled]:has(.up-radio) { opacity: 0.45; }
+.ft-item-main .up-risk { color: var(--danger); }
+.up-risks { margin: 14px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-2); }
+.up-risks li { padding: 9px 0; border-top: 1px solid var(--line); }
+.up-risks b { display: block; color: var(--ink); font-weight: 600; }
+.ft-dialog p + p { margin-top: 10px; }
+.ft-dialog.is-warning { max-width: 420px; max-height: 92%; overflow-y: auto; }
+.ft-dialog.is-warning h3 { color: var(--danger); }
+.ft-dialog details { margin-top: 14px; font-size: 14px; }
+.ft-dialog summary { cursor: pointer; color: var(--ink-2); }
+.up-pass { margin: 16px 0 0; }
+.ft-dialog .up-error { min-height: 20px; margin-top: 6px; font-size: 12.5px; color: var(--danger); }
+.ft-dialog.is-warning .ft-dialog-actions { margin-top: 10px; }
+.up-dangerbtn { background: var(--danger); color: var(--on-accent); }
+.up-secret { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; margin: 0 var(--pad); padding: 14px 0; border-bottom: 1px solid var(--line); }
+.up-secret .ft-label { grid-column: 1 / -1; }
+.up-secret code { font: 500 14px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; user-select: text; }
+.up-secret .ft-btn, .up-undo { height: 36px; padding: 0 12px; font-size: 13px; }
+.up-log { align-items: flex-start; }
+.up-log .ft-item-value { font-size: 12.5px; white-space: normal; max-width: 40%; text-align: right; }
+.ft-item-main .up-line { color: var(--ink); }
+
+/* 液态玻璃：只用于浮起来的层，账单和金额仍是纸面 */
+.ft-app:not([data-glass='off']) {
+  --glass: color-mix(in srgb, var(--surface) 38%, transparent);
+  --glass-strong: color-mix(in srgb, var(--surface) 80%, transparent);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 1px 0 0 rgba(255, 255, 255, 0.35), inset -1px -1px 0 rgba(255, 255, 255, 0.28), 0 10px 32px rgba(28, 28, 26, 0.16);
+}
+.ft-app[data-theme='dark']:not([data-glass='off']) {
+  --glass: color-mix(in srgb, var(--surface) 46%, transparent);
+  --glass-strong: color-mix(in srgb, var(--surface) 82%, transparent);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 1px 0 0 rgba(255, 255, 255, 0.1), inset -1px -1px 0 rgba(255, 255, 255, 0.08), 0 12px 36px rgba(0, 0, 0, 0.5);
+}
+.ft-app:not([data-glass='off']) .ft-overlay { animation: none; background: color-mix(in srgb, var(--scrim) 60%, transparent); }
+.ft-app:not([data-glass='off']) .ft-overlay.is-closing { animation: fade-out var(--t-base) var(--ease) both; }
+.ft-app:not([data-glass='off']) :is(.ft-sheet, .ft-dialog, .ft-menu) { background: var(--glass-strong); box-shadow: var(--glass-edge); }
+.ft-app[data-glass='frost'] { --glass: color-mix(in srgb, var(--surface) 62%, transparent); }
+.ft-app:not([data-glass='off']) .ft-toast { background: color-mix(in srgb, var(--ink) 74%, transparent); box-shadow: var(--glass-edge); }
+.ft-app[data-glass='frost'] :is(.ft-tabbar, .ft-sheet, .ft-dialog, .ft-menu, .ft-toast) { backdrop-filter: blur(20px) saturate(1.4); }
+@container app (max-width: 879.98px) {
+  .ft-app:not([data-glass='off']) { grid-template-rows: minmax(0, 1fr); }
+  .ft-app:not([data-glass='off']) .ft-tabbar { position: absolute; left: 16px; right: 16px; bottom: 24px; height: 64px; padding: 0 6px; border: 0; border-radius: 32px; background: var(--glass); box-shadow: var(--glass-edge); }
+  .ft-app:not([data-glass='off']):not(.is-pushed) .ft-main { padding-bottom: 104px; }
+  .ft-app:not([data-glass='off']) .ft-tab { color: var(--ink); font-weight: 600; }
+  .ft-app:not([data-glass='off']).has-overlay .ft-tabbar { visibility: hidden; }
+  .ft-app:not([data-glass='off']) .ft-fab { border-radius: 24px; }
+  .ft-app:not([data-glass='off']):not(.is-pushed) .ft-toast { bottom: 102px; }
+  .ft-app:not([data-glass='off']) .ft-sheet { width: calc(100% - 16px); margin: 0 8px 8px; border-radius: 34px; }
+}
+@media (prefers-contrast: more) {
+  .ft-app { --glass: var(--surface) !important; --glass-strong: var(--surface) !important; }
+}

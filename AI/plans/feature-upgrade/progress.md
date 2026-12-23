@@ -1,18 +1,18 @@
 # 流迹功能升级进度
 
 > **状态**
-> - 当前阶段：计划已写好，未开始实施
+> - 当前阶段：包 0 示例已做好，等用户确认；包 1 的搜索规则进行中
 > - 基线：`main` / `010fa79`，正式版本 `0.1.5+6`，数据库 `0019_import_source_history`
-> - 执行者与能力：Claude Code，Windows 本机；写计划时只读代码并试解析依赖，没有运行应用或测试
-> - 已完成：需求讨论、D1–D6 决定、[计划](plan.md)、[AI 接入设计](mcp.md)
-> - 停在：无
-> - 下一步：做包 0 的可点击示例，放在 `AI/plans/feature-upgrade/prototype/`，交给用户确认
+> - 执行者与能力：Claude Code，Windows 本机，可用系统 Chrome 与 Flutter 3.38.3
+> - 已完成：需求讨论、D1–D6 决定、[计划](plan.md)、[AI 接入设计](mcp.md)、包 0 的[可点击示例](prototype/index.html)（[记录](../../logs/2026-12-23_feature-upgrade-prototype.md)）
+> - 停在：界面改动等用户确认示例
+> - 下一步：做不依赖界面的搜索契约、共享样本和两端匹配规则
 
 ## 分期状态
 
 | 切片 | 状态 | 验收依据 |
 |---|---|---|
-| 0 可点击示例 | 未开始 | 用户确认 |
+| 0 可点击示例 | 已做好，待用户确认 | 用户确认 |
 | 1 备注、标签、搜索 | 未开始 | [计划](plan.md#验收与停止条件) |
 | 2 AI 接入（上） | 未开始 | [AI 接入设计](mcp.md#验收) |
 | 3 AI 接入（下）与完全访问 | 未开始 | [AI 接入设计](mcp.md#验收) |
@@ -26,7 +26,9 @@
 
 ## 下一步
 
-以 `AI/plans/ux-overhaul/prototype/` 的副本为底，做四组示例：备注与标签、搜索、连接 AI、液态玻璃。手机、桌面、亮色、暗色都要能切换，不改动原示例。用户确认后，把新增规则写进[设计规范](../ux-overhaul/design-spec.md)，再开始包 1。
+1. 搜索契约 `contracts/search-v1.md`、样本 `contracts/fixtures/search/cases.json`，以及 Dart 和 Python 的匹配规则。
+2. 用 1 万笔合成账单测量搜索耗时。
+3. 用户确认示例后，把新增规则写进[设计规范](../ux-overhaul/design-spec.md)，再改记账页、搜索页和详情页。
 
 ## 计划变更
 
