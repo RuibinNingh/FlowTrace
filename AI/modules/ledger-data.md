@@ -6,6 +6,8 @@
 必跑测试：`flutter --no-version-check test --no-pub test/ledger test/receipts/receipt_tracking_data_test.dart`、`flutter --no-version-check analyze --no-pub lib/data/ledger lib/domain/ledger/postings.dart test/ledger test/receipts/receipt_tracking_data_test.dart`；变更共用分录后补领域测试。
 相关材料：[客户端同步](client-sync.md)、[领域金额](ledger.md)、[报表](reporting.md)、[管理补充](../../contracts/management-v1.md)、[查询批量](../../contracts/query-batch-v1.md)、[账务契约](../../contracts/ledger-rules.md)、[同步契约](../../contracts/sync-v1.md)。
 
+2026-12-23 搜索改为按空格分词，每个词可命中不同字段，新增自己能看到的账户名和账单类型；`BillFilter.conditions` 接收从文字识别出的条件，规则在 `lib/domain/search/bill_search.dart`，见[搜索规则](../../contracts/search-v1.md)。`queryBills` 对同一个 `LedgerView` 只解析一次账单并缓存，数据变化产生新视图后重新整理；`LedgerView.find` 按类型和编号直接查找。搜索页尚未提供条件识别界面。
+
 **2026-12-20 续作** queryBills 的可选 withinIds 按已授权本地账单的 ID 限定范围，先取交集再筛选和汇总，空集合不会放大为全账本。
 
 ## 读取与角色

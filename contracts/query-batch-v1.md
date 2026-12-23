@@ -10,7 +10,8 @@
 |---|---|
 | fromDate / endDateExclusive | 业务日期左闭右开；不按设备当前时区重新解释历史日期 |
 | bookIds | null 不限；空集合明确无结果；使用账单实际 scope |
-| keyword | 去首尾空格、大小写无关的字面子串；匹配备注、分类及父分类名称、标签名称、原币显示金额与币种 |
+| keyword | 按空格分词，每个词都要命中，大小写和全半角无关；字段与规则见[搜索规则 v1](search-v1.md) |
+| conditions | 从输入文字识别出的日期、金额、标签、分类、类型条件，与本表其他条件同时满足；规则同上 |
 | categoryIds / includeDescendants | 默认包含二级子分类；关闭时只匹配明确分类 ID |
 | tagIds / allTags | 默认任一所选标签；allTags 为全部；空集合无结果 |
 | currency / minAmount / maxAmount | 同一明确币种的 Money 区间，端点包含；两端不同币种或负数边界拒绝 |

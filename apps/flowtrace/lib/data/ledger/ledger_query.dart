@@ -3,6 +3,7 @@ import '../../core/money/money.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/postings.dart';
 import '../../domain/ledger/timezone_rules.dart';
+import '../../domain/search/bill_search.dart';
 import 'ledger_models.dart';
 
 /// An immutable local query. Dates are business-date half-open bounds, and
@@ -13,6 +14,7 @@ final class BillFilter {
     this.endDateExclusive,
     Set<String>? bookIds,
     this.keyword = '',
+    List<SearchCondition> conditions = const [],
     Set<String>? categoryIds,
     this.includeDescendants = true,
     Set<String>? tagIds,
@@ -28,6 +30,7 @@ final class BillFilter {
     this.excludeFromStatistics,
     this.excludeFromBudget,
   }) : bookIds = bookIds == null ? null : Set.unmodifiable(bookIds),
+       conditions = List.unmodifiable(conditions),
        categoryIds = categoryIds == null ? null : Set.unmodifiable(categoryIds),
        tagIds = tagIds == null ? null : Set.unmodifiable(tagIds),
        sources = sources == null ? null : Set.unmodifiable(sources),
@@ -84,7 +87,12 @@ final class BillFilter {
     }
   }
   final String? fromDate, endDateExclusive, currency;
+
+  /// Free text. Every word must match, each possibly in a different field.
   final String keyword;
+
+  /// Conditions recognized from typed words, applied on top of the rest.
+  final List<SearchCondition> conditions;
   final Set<String>? bookIds, categoryIds, tagIds, sources, types;
   final bool includeDescendants, allTags;
   final Money? minAmount, maxAmount;
@@ -95,6 +103,33 @@ final class BillFilter {
       excludeFromBudget;
   String? get amountCurrency =>
       currency ?? minAmount?.currency ?? maxAmount?.currency;
+
+  /// The same filter with another search text, conditions or set of books.
+  BillFilter withSearch({
+    String? keyword,
+    List<SearchCondition>? conditions,
+    Set<String>? bookIds,
+  }) => BillFilter(
+    fromDate: fromDate,
+    endDateExclusive: endDateExclusive,
+    bookIds: bookIds ?? this.bookIds,
+    keyword: keyword ?? this.keyword,
+    conditions: conditions ?? this.conditions,
+    categoryIds: categoryIds,
+    includeDescendants: includeDescendants,
+    tagIds: tagIds,
+    allTags: allTags,
+    currency: currency,
+    minAmount: minAmount,
+    maxAmount: maxAmount,
+    hasAttachments: hasAttachments,
+    hasTags: hasTags,
+    hasAccount: hasAccount,
+    sources: sources,
+    types: types,
+    excludeFromStatistics: excludeFromStatistics,
+    excludeFromBudget: excludeFromBudget,
+  );
 }
 
 /// Nominal selected amounts, including transfers and receipts. This is
@@ -129,24 +164,145 @@ final class BillQueryResult {
   Set<String> get unavailableIds => Set.unmodifiable(issues.keys);
 }
 
+typedef _Definition = ({String name, String? parentId});
+
+/// Decoded once per immutable view, so typing does not re-read every bill.
+final class _BillIndex {
+  _BillIndex(this._view)
+    : bills = [
+        for (final bill in _view.bills)
+          if (!bill.deleted) _IndexedBill(bill),
+      ];
+  static final _byView = Expando<_BillIndex>();
+  static _BillIndex of(LedgerView view) => _byView[view] ??= _BillIndex(view);
+
+  final LedgerView _view;
+  final List<_IndexedBill> bills;
+  final _definitions = <(String, String), _Definition?>{};
+  late final _accountNames = {
+    for (final account in _view.accounts) account.id: account.name,
+  };
+
+  _Definition? definition(String type, String id) =>
+      _definitions.putIfAbsent((type, id), () {
+        final entity = _view.find(type, id);
+        if (entity == null) return null;
+        final payload = entity.payload;
+        return (
+          name: payload['name'] is String ? payload['name'] as String : '',
+          parentId: type == 'category' ? payload['parent_id'] as String? : null,
+        );
+      });
+
+  /// [complete] is false when a category or tag name is not available here, so
+  /// a missing word cannot be reported as a definite mismatch.
+  ({SearchDocument document, bool complete}) search(_IndexedBill bill) =>
+      bill._search ??= _document(bill);
+
+  ({SearchDocument document, bool complete}) _document(_IndexedBill bill) {
+    final data = bill.data, path = <String>{};
+    final categoryNames = <String>[], tagNames = <String>[];
+    var complete = true;
+    var category = data['category_id'] as String?;
+    while (category != null && path.add(category)) {
+      final found = definition('category', category);
+      if (found == null) {
+        complete = false;
+        break;
+      }
+      categoryNames.add(found.name);
+      category = found.parentId;
+    }
+    for (final id in bill.tags) {
+      final found = definition('tag', id);
+      if (found == null) {
+        complete = false;
+      } else {
+        tagNames.add(found.name);
+      }
+    }
+    // The editable payload carries the user's own private account links. A link
+    // to an account this user cannot see is ignored, not reported.
+    final accounts = <String>{};
+    for (final source in [data, bill.entity.editablePayload]) {
+      for (final field in ['account_id', 'from_account_id', 'to_account_id']) {
+        if (source?[field] case final String id) accounts.add(id);
+      }
+    }
+    return (
+      document: SearchDocument(
+        businessDate: data['business_date'] as String,
+        billType: data['bill_type'] as String,
+        money: bill.amount,
+        note: data['note'] as String? ?? '',
+        categoryNames: categoryNames,
+        tagNames: tagNames,
+        accountNames: accounts.map((id) => _accountNames[id]).nonNulls,
+        categoryPath: path,
+        tagIds: bill.tags.toSet(),
+      ),
+      complete: complete,
+    );
+  }
+}
+
+/// A getter that throws keeps throwing, so each query reports the same issue.
+final class _IndexedBill {
+  _IndexedBill(this.entity);
+  final LedgerEntity entity;
+  ({SearchDocument document, bool complete})? _search;
+  late final Map<String, Object?> data = entity.payload;
+  late final Money amount = () {
+    final value = Money.fromJson(data['money'], positive: true);
+    if (currencyScales[value.currency] != value.currencyScale) {
+      throw const DomainError('currency.unsupported');
+    }
+    return value;
+  }();
+  late final String date = () {
+    businessDate(data['business_date']);
+    return data['business_date'] as String;
+  }();
+  late final List<String> tags = (data['tag_ids'] as List).cast<String>();
+  late final DateTime? instant = data['occurred_at'] == null
+      ? null
+      : DateTime.parse(data['occurred_at'] as String);
+  late final bool timeMatchesDate =
+      data['occurred_at'] == null ||
+      instantBusinessDate(
+            data['occurred_at'] as String,
+            data['business_timezone'] as String,
+          ) ==
+          date;
+}
+
 BillQueryResult queryBills(
   LedgerView view, {
   BillFilter? filter,
   Set<String>? withinIds,
 }) {
   final query = filter ?? BillFilter();
-  final matches = <LedgerEntity>[], issues = <String, String>{};
-  bool selected(LedgerEntity bill, Money amount) {
-    final data = bill.payload;
-    final date = data['business_date'];
-    businessDate(date);
+  final index = _BillIndex.of(view);
+  final needles = splitSearchText(query.keyword).map(searchNeedle).toSet();
+  // Only these can be undecided when a category or tag has not been loaded.
+  final byCategory = [
+    for (final condition in query.conditions)
+      if (condition.kind == SearchConditionKind.category) condition,
+  ];
+  final byValue = [
+    for (final condition in query.conditions)
+      if (condition.kind != SearchConditionKind.category) condition,
+  ];
+  final matches = <_IndexedBill>[], issues = <String, String>{};
+  bool selected(_IndexedBill indexed) {
+    final bill = indexed.entity, data = indexed.data, amount = indexed.amount;
+    final date = indexed.date;
     if (query.bookIds != null && !query.bookIds!.contains(bill.scopeId)) {
       return false;
     }
-    if (query.fromDate != null &&
-            (date as String).compareTo(query.fromDate!) < 0 ||
+    if (query.fromDate != null && date.compareTo(query.fromDate!) < 0 ||
         query.endDateExclusive != null &&
-            (date as String).compareTo(query.endDateExclusive!) >= 0) {
+            date.compareTo(query.endDateExclusive!) >= 0) {
       return false;
     }
     if (query.types != null && !query.types!.contains(data['bill_type'])) {
@@ -159,12 +315,7 @@ BillQueryResult queryBills(
         !twoAccountBillTypes.contains(data['bill_type'])) {
       throw const DomainError('query.invalid_type');
     }
-    if (data['occurred_at'] != null &&
-        instantBusinessDate(
-              data['occurred_at'] as String,
-              data['business_timezone'] as String,
-            ) !=
-            date) {
+    if (!indexed.timeMatchesDate) {
       throw const DomainError('query.invalid_time');
     }
     if (query.amountCurrency != null &&
@@ -175,7 +326,7 @@ BillQueryResult queryBills(
         query.maxAmount != null && amount.minor > query.maxAmount!.minor) {
       return false;
     }
-    final tags = (data['tag_ids'] as List).cast<String>();
+    final tags = indexed.tags;
     if (query.hasTags != null && tags.isNotEmpty != query.hasTags) return false;
     if (query.tagIds != null &&
         (query.tagIds!.isEmpty ||
@@ -219,43 +370,20 @@ BillQueryResult queryBills(
           break;
         }
         if (!query.includeDescendants) break;
-        final definition = view.find('category', cursor);
+        final definition = index.definition('category', cursor);
         if (definition == null) {
           throw const DomainError('query.category_unavailable');
         }
-        cursor = definition.payload['parent_id'] as String?;
+        cursor = definition.parentId;
       }
       if (!found) return false;
     }
-    final keyword = query.keyword.trim().toLowerCase();
-    if (keyword.isNotEmpty) {
-      final text = <String>[
-        data['note'] as String? ?? '',
-        amount.display(),
-        amount.currency,
-      ];
-      var missing = false;
-      String? category = data['category_id'] as String?;
-      final seen = <String>{};
-      while (category != null && seen.add(category)) {
-        final definition = view.find('category', category);
-        if (definition == null) {
-          missing = true;
-          break;
-        }
-        text.add(definition.name);
-        category = definition.payload['parent_id'] as String?;
-      }
-      for (final id in tags) {
-        final tag = view.find('tag', id);
-        if (tag == null) {
-          missing = true;
-        } else {
-          text.add(tag.name);
-        }
-      }
-      if (!text.any((value) => value.toLowerCase().contains(keyword))) {
-        if (missing) {
+    if (needles.isNotEmpty || query.conditions.isNotEmpty) {
+      final search = index.search(indexed);
+      if (!search.document.satisfies(byValue)) return false;
+      if (!search.document.satisfies(byCategory) ||
+          !search.document.containsAll(needles)) {
+        if (!search.complete) {
           throw const DomainError('query.search_metadata_unavailable');
         }
         return false;
@@ -264,39 +392,33 @@ BillQueryResult queryBills(
     return true;
   }
 
-  for (final bill in view.bills.where((bill) => !bill.deleted)) {
-    if (withinIds != null && !withinIds.contains(bill.id)) continue;
+  for (final bill in index.bills) {
+    final id = bill.entity.id;
+    if (withinIds != null && !withinIds.contains(id)) continue;
     try {
-      final amount = Money.fromJson(bill.payload['money'], positive: true);
-      if (currencyScales[amount.currency] != amount.currencyScale) {
-        throw const DomainError('currency.unsupported');
-      }
-      if (selected(bill, amount)) matches.add(bill);
+      if (selected(bill)) matches.add(bill);
     } on DomainError catch (error) {
-      issues[bill.id] = error.code;
+      issues[id] = error.code;
     } on Object {
-      issues[bill.id] = 'query.invalid_bill';
+      issues[id] = 'query.invalid_bill';
     }
   }
   matches.sort((a, b) {
-    var order = (b.payload['business_date'] as String).compareTo(
-      a.payload['business_date'] as String,
-    );
+    var order = b.date.compareTo(a.date);
     if (order != 0) return order;
-    final left = a.payload['occurred_at'] as String?,
-        right = b.payload['occurred_at'] as String?;
+    final left = a.instant, right = b.instant;
     if (left != null && right != null) {
-      order = DateTime.parse(right).compareTo(DateTime.parse(left));
+      order = right.compareTo(left);
     } else if (left != null || right != null) {
       order = left == null ? 1 : -1;
     }
-    return order != 0 ? order : a.id.compareTo(b.id);
+    return order != 0 ? order : a.entity.id.compareTo(b.entity.id);
   });
   final sums = <String, BigInt>{},
       counts = <String, int>{},
       kinds = <String, Map<String, BigInt>>{};
   for (final bill in matches) {
-    final amount = Money.fromJson(bill.payload['money']);
+    final amount = bill.amount;
     sums.update(
       amount.currency,
       (sum) => sum + amount.minor,
@@ -306,7 +428,7 @@ BillQueryResult queryBills(
     kinds
         .putIfAbsent(amount.currency, () => {})
         .update(
-          bill.payload['bill_type'] as String,
+          bill.data['bill_type'] as String,
           (sum) => sum + amount.minor,
           ifAbsent: () => amount.minor,
         );
@@ -333,7 +455,7 @@ BillQueryResult queryBills(
     );
   }
   return BillQueryResult(
-    bills: matches,
+    bills: [for (final bill in matches) bill.entity],
     totalsByCurrency: totals,
     issues: issues,
   );

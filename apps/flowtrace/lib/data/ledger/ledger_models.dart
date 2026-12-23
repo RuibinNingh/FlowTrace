@@ -125,12 +125,15 @@ final class LedgerView {
           ? scopeRoles[scopeId] == 'owner'
           : {'owner', 'editor'}.contains(scopeRoles[scopeId]));
 
-  LedgerEntity? find(String type, String id) {
+  late final Map<(String, String), LedgerEntity> _byKey = () {
+    final result = <(String, String), LedgerEntity>{};
     for (final entity in _entities) {
-      if (entity.type == type && entity.id == id) return entity;
+      result.putIfAbsent((entity.type, entity.id), () => entity);
     }
-    return null;
-  }
+    return result;
+  }();
+
+  LedgerEntity? find(String type, String id) => _byKey[(type, id)];
 }
 
 final class LedgerWrite {
