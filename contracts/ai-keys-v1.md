@@ -19,7 +19,7 @@
 
 ## 权限
 
-`bills.read`、`assets.read`、`bills.write`、`catalog.write`、`delete`、`assets.write`、`books.manage` 现在可以授予。`members.manage`、`data.transfer` 已定义，对应工具完成前返回 `ai_key_permission_unavailable`。
+`bills.read`、`assets.read`、`bills.write`、`catalog.write`、`delete`、`assets.write`、`books.manage`、`members.manage`、`data.transfer` 都可以授予。客户端按响应中的 `available_permissions` 显示选项。
 
 - 每把密钥都必须有 `bills.read`。
 - `delete` 需要至少一项修改权限；`assets.write` 需要 `assets.read`。
@@ -34,6 +34,8 @@
 - 修改和删除要带读取时的 `revision`，不一致时返回 `revision_conflict`；提交前发现的冲突会附上当前内容。
 - 请求中有一项不正确，全部不写入。通过检查后逐项保存，个别项仍可能因账务规则失败，结果逐项列出。
 - 移动账单时，不给出分类和标签就按名称匹配；目标账本没有同名项目时整次拒绝。有图片、退款或报销的账单不能移动。
+- 导入一次最多 50 笔，整批保存、整批撤销。`source` 加 `source_id` 相同的账单只导入一次；内容或账本不同返回 `import_source_conflict`。
+- 成员变更、邀请和导出会留下记录，`can_undo` 为 false；尝试撤销返回 `undo_not_supported`。邀请码不进入记录，只在第一次响应里出现。
 - 操作记录中，私人账户和汇率的 `book_id` 为空。
 - 撤销时，之后又被改过的内容跳过并返回 `changed_since`。恢复已删除的内容会得到新编号。密钥停用后，用户仍可撤销。
 
@@ -49,7 +51,6 @@
 |---|---|---|
 | `ai_key_books_invalid` | 422 | 没有选账本，或同时选了全部账本和具体账本 |
 | `ai_key_permissions_invalid` | 422 | 缺少必须搭配的权限 |
-| `ai_key_permission_unavailable` | 422 | 这项权限还没有开放 |
 | `scope_forbidden` | 403 | 所选账本不可访问 |
 | `reauthentication_failed` | 403 | 完全访问的登录密码缺失或不正确 |
 | `ai_key_limit` | 409 | 有效密钥已达上限 |

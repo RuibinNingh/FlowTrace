@@ -32,9 +32,11 @@ from flowtrace_server.books.permissions import authorize_scope
 from flowtrace_server.currencies.models import ValuationRate
 from flowtrace_server.domain.money import Money
 from flowtrace_server.domain.timezone_rules import instant_business_date
+from flowtrace_server.imports.schemas import UndoRequest
+from flowtrace_server.imports.service import undo_import
 from flowtrace_server.persistence.models import ServerState
 from flowtrace_server.sync.canonical import content_hash
-from flowtrace_server.sync.common import current_entity, visible_entity
+from flowtrace_server.sync.common import current_entity, run_transaction, visible_entity
 from flowtrace_server.sync.input import parse_push_body
 from flowtrace_server.sync.models import LedgerEntry, SyncEntity
 from flowtrace_server.sync.projections import NONFINANCIAL_FIELDS, account_links, public_bill
@@ -126,7 +128,7 @@ def _operation(identifier: UUID, draft: Draft, entity_id: UUID) -> dict:
     }
 
 
-class _Request:
+class Request:
     """One write request of a key: what it already did, and its log."""
 
     def __init__(self, session, principal, tool: str, request_id: str, arguments: dict):
@@ -197,7 +199,7 @@ class _Request:
         return {"change_id": str(self.change_id) if applied else None, "results": ordered}
 
 
-def _writer(principal: Principal) -> Principal:
+def writer(principal: Principal) -> Principal:
     return replace(principal, grant=replace(principal.grant, writing=True))
 
 
@@ -211,7 +213,7 @@ def perform(
     plan: Callable[[frozenset[int]], list[Draft]],
 ) -> dict:
     """``plan`` drafts every item not already done, or raises before anything is written."""
-    request = _Request(session, principal, tool, request_id, arguments)
+    request = Request(session, principal, tool, request_id, arguments)
 
     def read():
         request.load()
@@ -252,7 +254,7 @@ def perform(
     if operations:
         outcomes = _push(
             session,
-            _writer(principal),
+            writer(principal),
             operations,
             before_apply=before_apply,
             before_commit=before_commit,
@@ -276,7 +278,7 @@ def perform(
     return request.answer(results)
 
 
-def _each(items: list, done: frozenset[int], build: Callable[[int, object], Draft]) -> list[Draft]:
+def each(items: list, done: frozenset[int], build: Callable[[int, object], Draft]) -> list[Draft]:
     drafts = []
     for position, item in enumerate(items):
         if position in done:
@@ -291,7 +293,7 @@ def _each(items: list, done: frozenset[int], build: Callable[[int, object], Draf
     return drafts
 
 
-def _writable_book(session: Session, principal: Principal, book_id: UUID) -> Book:
+def writable_book(session: Session, principal: Principal, book_id: UUID) -> Book:
     book = _book(session, principal, book_id)
     if authorize_scope(session, principal, book_id).role == "viewer":
         raise DraftError("book_read_only", 403)
@@ -301,7 +303,7 @@ def _writable_book(session: Session, principal: Principal, book_id: UUID) -> Boo
 def _existing(session, principal, entity_type: str, identifier: UUID, revision: str) -> SyncEntity:
     row = visible_entity(session, principal, identifier, entity_type)
     if row.scope_id != principal.user_id:
-        _writable_book(session, principal, row.scope_id)
+        writable_book(session, principal, row.scope_id)
     if str(row.revision) != revision:
         current = (
             _Names(session, principal, [row.scope_id]).describe(row)
@@ -314,9 +316,9 @@ def _existing(session, principal, entity_type: str, identifier: UUID, revision: 
 
 def create_bills(session, principal, *, request_id, book_id, bills, arguments) -> dict:
     def plan(done):
-        book = _writable_book(session, principal, book_id)
+        book = writable_book(session, principal, book_id)
         drafter = drafting.BillDrafter(session, principal)
-        return _each(
+        return each(
             bills,
             done,
             lambda position, item: Draft(
@@ -352,7 +354,7 @@ def update_bills(session, principal, *, request_id, bills, arguments) -> dict:
             )
 
         # Saving a receipt advances its source bill, so other bills go first.
-        return sorted(_each(bills, done, build), key=lambda d: bool(d.payload.get("allocations")))
+        return sorted(each(bills, done, build), key=lambda d: bool(d.payload.get("allocations")))
 
     return perform(
         session,
@@ -371,7 +373,7 @@ def save(session, principal, *, entity_type, request_id, book_id, id, revision, 
 
     def plan(done):
         def build(position, _):
-            book = _writable_book(session, principal, book_id)
+            book = writable_book(session, principal, book_id)
             row = id and _existing(session, principal, entity_type, id, revision)
             if row is not None and row.scope_id != book.id:
                 raise ApiError("not_found", 404)
@@ -391,7 +393,7 @@ def save(session, principal, *, entity_type, request_id, book_id, id, revision, 
                 str(row.revision) if row else "0",
             )
 
-        return _each([None], done, build)
+        return each([None], done, build)
 
     return perform(
         session,
@@ -410,7 +412,7 @@ def _one(session, principal, tool, request_id, arguments, build: Callable[[], Dr
         tool=tool,
         request_id=request_id,
         arguments=arguments,
-        plan=lambda done: _each([None], done, lambda *_: build()),
+        plan=lambda done: each([None], done, lambda *_: build()),
     )
 
 
@@ -438,7 +440,7 @@ def _today(session: Session, principal: Principal, book: Book | None = None) -> 
 
 def adjust_balance(session, principal, *, request_id, book_id, account_id, given, arguments):
     def build():
-        book = _writable_book(session, principal, book_id)
+        book = writable_book(session, principal, book_id)
         account = visible_entity(session, principal, account_id, "account")
         values = {**given, "date": given.get("date") or _today(session, principal, book)}
         return Draft(
@@ -490,7 +492,7 @@ def move_bills(session, principal, *, request_id, target_book_id, bills, argumen
         raise DraftError("duplicate_items")
 
     def plan(done):
-        target = _writable_book(session, principal, target_book_id)
+        target = writable_book(session, principal, target_book_id)
         mover = drafting.MoveDrafter(session, target)
         drafter = drafting.BillDrafter(session, principal)
 
@@ -513,7 +515,7 @@ def move_bills(session, principal, *, request_id, target_book_id, bills, argumen
                 target.id,
             )
 
-        return _each(bills, done, build)
+        return each(bills, done, build)
 
     return perform(
         session,
@@ -553,7 +555,7 @@ def _configure(session, principal, action, model, fields, identifier=None, befor
 
 def save_rate(session, principal, *, request_id, given, arguments) -> dict:
     """Set the rate of one pair on one day, replacing the one already there."""
-    request = _Request(session, principal, "save_rate", request_id, arguments)
+    request = Request(session, principal, "save_rate", request_id, arguments)
     _snapshot(session, principal, request.load)
     if request.done:
         return request.answer(request.done)
@@ -582,7 +584,7 @@ def save_rate(session, principal, *, request_id, given, arguments) -> dict:
 
     _configure(
         session,
-        _writer(principal),
+        writer(principal),
         "rates.replace",
         RateCommand,
         {"rate": fields},
@@ -609,7 +611,7 @@ def delete_items(session, principal, *, request_id, items, arguments) -> dict:
             rows[position] = row
             return Draft(position, row.scope_id, kind, "delete", {}, row.id, str(row.revision))
 
-        drafts = _each(items, done, build)
+        drafts = each(items, done, build)
         # Each bill deleted first advances the revision of its accounts and settled bills.
         settled = Counter(
             touched
@@ -660,7 +662,9 @@ def _described(change: AiChange, items: list[AiChangeItem], key_name: str, limit
         "tool": change.tool,
         "created_at": change.created_at,
         "undo_until": deadline,
-        "can_undo": undone < len(items) and now() < deadline,
+        "can_undo": undone < len(items)
+        and now() < deadline
+        and not any(item.entity_type in NOT_UNDOABLE for item in items),
         "item_count": len(items),
         "undone_count": undone,
         "items": [
@@ -863,6 +867,10 @@ def _reverted(session: Session, principal: Principal, row: SyncEntity, payload: 
     return payload
 
 
+# Nothing to bring back, or not ours to bring back without the people concerned.
+NOT_UNDOABLE = {"member", "invite", "export"}
+
+
 def undo_change(session: Session, principal: Principal, change_id: UUID) -> dict:
     """Reverse one request, last item first. Items edited since then stay as they are."""
 
@@ -872,7 +880,11 @@ def undo_change(session: Session, principal: Principal, change_id: UUID) -> dict
             raise ApiError("not_found", 404)
         if change.created_at <= now() - timedelta(days=UNDO_DAYS):
             raise DraftError("undo_expired", 409)
-        items = session.scalars(select(AiChangeItem).where(AiChangeItem.change_id == change_id))
+        items = list(
+            session.scalars(select(AiChangeItem).where(AiChangeItem.change_id == change_id))
+        )
+        if any(item.entity_type in NOT_UNDOABLE for item in items):
+            raise DraftError("undo_not_supported", 409)
         ordered = sorted(
             items,
             key=lambda item: (
@@ -925,6 +937,20 @@ def _undo_rate(session, writer, key: tuple[UUID, int], replaced_id: str | None) 
     return {"index": key[1], "status": "undone"}
 
 
+def _undo_import(session, acting, key: tuple[UUID, int], batch_id: UUID) -> dict:
+    def before_commit(_):
+        session.get(AiChangeItem, key, populate_existing=True).undone_at = now()
+        session.flush()
+
+    epoch = session.scalar(select(ServerState.sync_epoch))
+    session.rollback()
+    body = UndoRequest(client_id=str(acting.client_id), sync_epoch=str(epoch))
+    result = undo_import(session, acting, batch_id, body, before_commit=before_commit)
+    if result["replayed"]:  # Already undone from the app's own import history.
+        run_transaction(session, lambda: before_commit(result))
+    return {"index": key[1], "status": "undone"}
+
+
 def _undo_item(session, principal, writer, change_id: UUID, position: int) -> dict:
     key = (change_id, position)
 
@@ -934,12 +960,16 @@ def _undo_item(session, principal, writer, change_id: UUID, position: int) -> di
             return UNDONE
         if item.entity_type == "rate":
             return item.before["replaced_id"]
+        if item.entity_type == "import":
+            return item.entity_id
         return _undo_draft(session, writer, item)
 
     try:
         planned = _snapshot(session, principal, read)
         if planned is UNDONE:
             return {"index": position, "status": "undone"}
+        if isinstance(planned, UUID):
+            return _undo_import(session, writer, key, planned)
         if planned is None or isinstance(planned, str):
             return _undo_rate(session, writer, key, planned)
         draft, extra, lost = planned

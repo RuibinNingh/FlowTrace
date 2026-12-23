@@ -27,6 +27,7 @@ def make_key(engine, owner, permissions=("bills.read",), books=None):
                 permissions=list(permissions),
                 all_books=books is None,
                 book_ids=books or [],
+                password="Synthetic-password-2026-only",
             ),
         )
         session.commit()

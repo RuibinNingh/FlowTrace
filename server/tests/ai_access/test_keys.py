@@ -126,11 +126,6 @@ def test_use_time_is_recorded_at_most_once_a_minute(case):
         ({"book_ids": [str(uuid4())]}, 422, "ai_key_books_invalid"),
         ({"permissions": ["bills.write"]}, 422, "ai_key_permissions_invalid"),
         ({"permissions": ["bills.read", "delete"]}, 422, "ai_key_permissions_invalid"),
-        (
-            {"permissions": ["bills.read", "members.manage"]},
-            422,
-            "ai_key_permission_unavailable",
-        ),
         ({"all_books": False, "book_ids": [str(uuid4())]}, 403, "scope_forbidden"),
         ({"permissions": ["admin"]}, 422, None),
         ({"days": 3650}, 422, None),
@@ -146,8 +141,7 @@ def test_invalid_requests_create_nothing(case, changes, status, code):
     assert case.client.get(URL, headers=case.headers).json()["items"] == []
 
 
-def test_full_access_needs_the_current_password(case, monkeypatch):
-    monkeypatch.setattr(service, "AVAILABLE_PERMISSIONS", ALL_PERMISSIONS)
+def test_full_access_needs_the_current_password(case):
     everything = {"permissions": list(ALL_PERMISSIONS)}
     for password in ({}, {"password": "Wrong-password-2026"}):
         response = case.create(**everything, **password)

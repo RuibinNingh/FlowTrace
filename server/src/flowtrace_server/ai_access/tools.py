@@ -10,7 +10,7 @@ from mcp_types import CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy.orm import Session
 
-from flowtrace_server.ai_access import permissions, reading, writing
+from flowtrace_server.ai_access import members, permissions, reading, transfers, writing
 from flowtrace_server.ai_access.messages import explain
 from flowtrace_server.ai_access.schemas import AiChangeList
 from flowtrace_server.auth.dependencies import WRITE_PERMISSIONS, Principal
@@ -98,8 +98,7 @@ class WriteArguments(Arguments):
     request_id: str = Field(
         min_length=8,
         max_length=64,
-        pattern=r"^[A-Za-z0-9_.:-]+$",
-        description="这次请求的唯一标识，例如 UUID。重试同一次请求时保持不变",
+        description="这次请求的唯一标识，8 到 64 个字符，例如 UUID。重试同一次请求时保持不变",
     )
 
 
@@ -291,6 +290,50 @@ class DeleteArguments(WriteArguments):
     items: list[DeletedItem] = Field(min_length=1, max_length=100)
 
 
+class InviteArguments(WriteArguments, BookArguments):
+    role: Literal["editor", "viewer"] = Field(
+        default="viewer", description="editor 可以记账，viewer 只能查看"
+    )
+    days: int = Field(default=7, ge=1, le=30, description="邀请码几天内有效")
+
+
+class MemberArguments(WriteArguments, BookArguments):
+    user_id: UUID
+
+
+class MemberRoleArguments(MemberArguments):
+    role: Literal["editor", "viewer"]
+
+
+class ImportedBill(NewBill):
+    source_id: str = Field(
+        min_length=1, max_length=100, description="在来源里的唯一编号，例如交易单号"
+    )
+    category: Name | None = Field(
+        default=None, description="已有分类的名称，或“上级/下级”。给出后不看 category_id"
+    )
+    tags: list[Name] | None = Field(
+        default=None, max_length=100, description="已有标签的名称。给出后不看 tag_ids"
+    )
+
+
+class ImportArguments(WriteArguments, BookArguments):
+    source: str = Field(
+        min_length=1,
+        max_length=60,
+        pattern=r"\S",
+        description="来源的名称，例如“支付宝”。以后从同一来源导入时保持不变",
+    )
+    preview: bool = Field(default=False, description="true 时只检查，不保存")
+    bills: list[ImportedBill] = Field(min_length=1, max_length=50)
+
+
+class ExportArguments(BookArguments):
+    from_date: Day | None = Field(default=None, description="开始日期，包含当天")
+    to_date: Day | None = Field(default=None, description="结束日期，包含当天")
+    offset: int = Field(default=0, ge=0, le=10**6, description="翻页时填上次返回的 next_offset")
+
+
 class ChangesArguments(Arguments):
     offset: int = Field(default=0, ge=0, le=10000)
     limit: int = Field(default=20, ge=1, le=50)
@@ -380,6 +423,19 @@ def _move_bills(session, principal, parsed: MoveArguments, arguments: dict) -> d
     )
 
 
+def _import_bills(session, principal, parsed: ImportArguments, arguments: dict) -> dict:
+    return transfers.import_bills(
+        session,
+        principal,
+        request_id=parsed.request_id,
+        book_id=parsed.book_id,
+        source=parsed.source,
+        preview=parsed.preview,
+        bills=[_given(item) for item in parsed.bills],
+        arguments=arguments,
+    )
+
+
 def _delete_items(session, principal, parsed: DeleteArguments, arguments: dict) -> dict:
     return writing.delete_items(
         session,
@@ -390,8 +446,8 @@ def _delete_items(session, principal, parsed: DeleteArguments, arguments: dict) 
     )
 
 
-def _list_changes(session, principal, parsed: ChangesArguments, _) -> dict:
-    found = writing.list_changes(session, principal, offset=parsed.offset, limit=parsed.limit)
+def _list_changes(session, principal, *, offset: int, limit: int) -> dict:
+    found = writing.list_changes(session, principal, offset=offset, limit=limit)
     return AiChangeList.model_validate(found).model_dump(mode="json")
 
 
@@ -410,6 +466,7 @@ class ToolDefinition:
     run: Callable[..., dict]
     read_only: bool = True
     destructive: bool = False
+    open_world: bool = False  # Reaches people other than the user.
 
     def allowed(self, principal: Principal) -> bool:
         needed = {self.permission} if isinstance(self.permission, str) else self.permission
@@ -425,14 +482,15 @@ class ToolDefinition:
                 read_only_hint=self.read_only,
                 destructive_hint=self.destructive,
                 idempotent_hint=True,
-                open_world_hint=False,
+                open_world_hint=self.open_world,
             ),
         )
 
 
 READ, ASSETS = permissions.BILLS_READ, permissions.ASSETS_READ
 BILLS, CATALOG = permissions.BILLS_WRITE, permissions.CATALOG_WRITE
-ANY_WRITE = frozenset(WRITE_PERMISSIONS.values())
+MEMBERS, DATA = permissions.MEMBERS_MANAGE, permissions.DATA_TRANSFER
+ANY_WRITE = frozenset(WRITE_PERMISSIONS.values()) | {MEMBERS, DATA}
 TOOLS = {
     tool.name: tool
     for tool in (
@@ -649,6 +707,68 @@ TOOLS = {
             destructive=True,
         ),
         ToolDefinition(
+            "list_members",
+            "成员列表",
+            "列出一个账本的成员和角色。",
+            MEMBERS,
+            BookArguments,
+            members.list_members,
+        ),
+        ToolDefinition(
+            "invite_member",
+            "邀请成员",
+            "生成一个邀请码。对方在应用里输入后，就能看到这个账本的全部内容。"
+            "邀请码只在这次返回，不能撤销。只有所有者可以邀请。",
+            MEMBERS,
+            InviteArguments,
+            _writes(members.invite_member, "book_id", "role", "days"),
+            read_only=False,
+            open_world=True,
+        ),
+        ToolDefinition(
+            "change_member_role",
+            "修改成员角色",
+            "把成员改为可记账或只读。不能撤销，只有所有者可以修改。",
+            MEMBERS,
+            MemberRoleArguments,
+            _writes(members.change_member_role, "book_id", "user_id", "role"),
+            read_only=False,
+            destructive=True,
+            open_world=True,
+        ),
+        ToolDefinition(
+            "remove_member",
+            "移出成员",
+            "把成员移出账本。对方记过的账单会保留。不能撤销，只有所有者可以操作。",
+            MEMBERS,
+            MemberArguments,
+            _writes(members.remove_member, "book_id", "user_id"),
+            read_only=False,
+            destructive=True,
+            open_world=True,
+        ),
+        ToolDefinition(
+            "import_bills",
+            "导入账单",
+            "从账单文件等来源导入，一次最多 50 笔，更多时分批调用。"
+            "同一来源里 source_id 相同的账单只会导入一次。"
+            "整批一起保存，有一笔不正确就都不保存，撤销时也整批撤销。"
+            "文件很大时，请用户在应用里导入。",
+            DATA,
+            ImportArguments,
+            _import_bills,
+            read_only=False,
+        ),
+        ToolDefinition(
+            "export_bills",
+            "导出账单",
+            "按日期从旧到新导出一个账本的账单，每页最多 1000 笔，每行的值与 columns 对应。"
+            "每次导出都会留下操作记录。",
+            DATA,
+            ExportArguments,
+            transfers.export_bills,
+        ),
+        ToolDefinition(
             "list_changes",
             "操作记录",
             "列出这把密钥最近 90 天的写入记录，每条最多显示前 5 项。",
@@ -713,7 +833,7 @@ def call_tool(
     except ValueError:
         return failure("arguments_invalid", "文字里有无法保存的字符。")
     try:
-        if tool.permission in {READ, ASSETS}:
+        if tool.read_only:
             value = tool.run(
                 session,
                 principal,

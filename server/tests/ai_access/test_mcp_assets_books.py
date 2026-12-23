@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sync.helpers import account, actor, share
 
-from flowtrace_server.ai_access.permissions import AVAILABLE_PERMISSIONS
+from flowtrace_server.ai_access.permissions import ALL_PERMISSIONS
 from flowtrace_server.attachments.models import AttachmentRef
 from flowtrace_server.currencies.models import ValuationRate
 from flowtrace_server.sync.models import SyncEntity
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.postgres
 @pytest.fixture
 def world(client, postgres_engine):
     owner = actor(postgres_engine)
-    key, _ = make_key(postgres_engine, owner, AVAILABLE_PERMISSIONS)
+    key, _ = make_key(postgres_engine, owner, ALL_PERMISSIONS)
 
     def use(name, /, **arguments):
         return call(client, key, name, request_id=str(uuid4()), **arguments)
@@ -240,7 +240,7 @@ def test_moving_bills_matches_names_and_can_be_undone(client, postgres_engine, w
 def test_a_key_for_chosen_books_stays_inside_them(client, postgres_engine):
     owner, other = actor(postgres_engine), actor(postgres_engine)
     share(postgres_engine, other, owner)
-    key, _ = make_key(postgres_engine, owner, AVAILABLE_PERMISSIONS, books=[owner.book_id])
+    key, _ = make_key(postgres_engine, owner, ALL_PERMISSIONS, books=[owner.book_id])
     values = {"request_id": str(uuid4())}
     assert code(call(client, key, "create_book", name="x", **values)) == "all_books_required"
     moved = bill(postgres_engine, owner)

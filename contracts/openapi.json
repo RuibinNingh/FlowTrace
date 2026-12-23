@@ -14742,7 +14742,8 @@
           },
           "can_undo": {
             "type": "boolean",
-            "title": "Can Undo"
+            "title": "Can Undo",
+            "description": "成员变更、邀请和导出始终不能撤销"
           },
           "item_count": {
             "type": "integer",
@@ -14791,7 +14792,11 @@
               "budget",
               "account",
               "book",
-              "rate"
+              "rate",
+              "import",
+              "export",
+              "member",
+              "invite"
             ],
             "title": "Type"
           },
@@ -14848,7 +14853,7 @@
           "name": {
             "type": "string",
             "title": "Name",
-            "description": "名称；账单为备注的第一行，可能为空"
+            "description": "名称；账单为备注的第一行，导入为来源，可能为空"
           },
           "date": {
             "anyOf": [
@@ -14870,7 +14875,20 @@
                 "type": "null"
               }
             ],
-            "title": "Type"
+            "title": "Type",
+            "description": "账单为类型，成员和邀请为角色"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count",
+            "description": "导入或导出的账单数"
           },
           "amount": {
             "anyOf": [

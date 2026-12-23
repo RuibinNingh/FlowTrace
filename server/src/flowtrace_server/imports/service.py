@@ -9,7 +9,7 @@ from uuid import UUID, uuid5
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from flowtrace_server.auth.dependencies import Principal
+from flowtrace_server.auth.dependencies import CLIENT_PURPOSES, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal, now
 from flowtrace_server.books.permissions import authorize_scope
@@ -155,7 +155,10 @@ def operations_for(
 
 
 def _principal(session, principal):
-    if principal.purpose not in {"api_native", "api_web"}:
+    # ``ai_access`` alone may act for a key, and only with a document of bills.
+    if principal.purpose not in CLIENT_PURPOSES and not (
+        principal.grant is not None and principal.grant.writing
+    ):
         raise ApiError("session_purpose_invalid", 403)
     assert_active_principal(session, principal, lock=True)
 

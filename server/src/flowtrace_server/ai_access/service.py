@@ -8,7 +8,6 @@ from flowtrace_server.admin.service import audit
 from flowtrace_server.ai_access.models import AiKey
 from flowtrace_server.ai_access.permissions import (
     ALL_PERMISSIONS,
-    AVAILABLE_PERMISSIONS,
     is_coherent,
     is_full_access,
 )
@@ -45,8 +44,6 @@ def create_key(
         user = session.get(User, principal.user_id)
         if body.password is None or not PASSWORDS.verify(body.password, user.password_hash):
             raise ApiError("reauthentication_failed", 403)
-    if not permissions.issubset(AVAILABLE_PERMISSIONS):
-        raise ApiError("ai_key_permission_unavailable", 422)
     if book_ids:
         visible = set(
             session.scalars(

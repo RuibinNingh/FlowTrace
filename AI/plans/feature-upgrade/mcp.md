@@ -116,7 +116,7 @@
 | `assets.write` | `save_account`、`adjust_balance`、`save_rate` |
 | `books.manage` | `create_book`、`update_book`、`move_bills`、`delete_empty_book` |
 | `members.manage` | `list_members`、`invite_member`、`change_member_role`、`remove_member` |
-| `data.transfer` | `import_bills`、`undo_import`、`export_data` |
+| `data.transfer` | `import_bills`、`export_bills`；整批撤销导入用 `undo_change` |
 | 任一写权限 | `list_changes`、`undo_change`，仅限这把密钥自己的操作 |
 
 - 工具列表只返回密钥有权使用的工具，每个工具标明只读或有破坏性。

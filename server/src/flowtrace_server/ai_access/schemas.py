@@ -61,16 +61,29 @@ class AiKeyCreated(StrictModel):
 
 
 class AiChangeLabel(StrictModel):
-    name: str = Field(description="名称；账单为备注的第一行，可能为空")
+    name: str = Field(description="名称；账单为备注的第一行，导入为来源，可能为空")
     date: str | None = None
-    type: str | None = None
+    type: str | None = Field(default=None, description="账单为类型，成员和邀请为角色")
+    count: int | None = Field(default=None, description="导入或导出的账单数")
     amount: str | None = None
     currency: str | None = None
 
 
 class AiChangeItemInfo(StrictModel):
     index: int
-    type: Literal["bill", "category", "tag", "budget", "account", "book", "rate"]
+    type: Literal[
+        "bill",
+        "category",
+        "tag",
+        "budget",
+        "account",
+        "book",
+        "rate",
+        "import",
+        "export",
+        "member",
+        "invite",
+    ]
     action: Literal["create", "update", "delete"]
     id: UUID
     book_id: UUID | None = Field(description="私人账户和汇率不属于任何账本，为空")
@@ -85,7 +98,7 @@ class AiChangeInfo(StrictModel):
     tool: str
     created_at: datetime
     undo_until: datetime
-    can_undo: bool
+    can_undo: bool = Field(description="成员变更、邀请和导出始终不能撤销")
     item_count: int
     undone_count: int
     items: list[AiChangeItemInfo]

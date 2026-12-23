@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from flowtrace_server.ai_access import service, writing
 from flowtrace_server.ai_access.models import AiKey
-from flowtrace_server.ai_access.permissions import AVAILABLE_PERMISSIONS
+from flowtrace_server.ai_access.permissions import ALL_PERMISSIONS
 from flowtrace_server.ai_access.schemas import (
     AiChangeInfo,
     AiChangeList,
@@ -44,7 +44,7 @@ def list_ai_keys(request: Request, session: Session = Depends(get_session)):
     principal = authenticated_request(session, request)
     return {
         "items": [described(*row) for row in service.list_keys(session, principal.user_id)],
-        "available_permissions": AVAILABLE_PERMISSIONS,
+        "available_permissions": ALL_PERMISSIONS,
     }
 
 

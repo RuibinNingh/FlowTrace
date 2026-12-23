@@ -552,17 +552,16 @@ def book_payload(row: SyncEntity | None, given: dict) -> dict:
     return checked("book", payload)
 
 
-class MoveDrafter:
-    """Finds the same categories and tags, by name, in the book bills move to."""
+class Catalog:
+    """The categories and tags of one book that new bills may use, by name."""
 
-    def __init__(self, session: Session, target: Book):
-        self.session, self.target = session, target
+    def __init__(self, session: Session, book: Book):
         self.categories, self.tags = {}, {}
         rows = {
             str(row.id): row.payload
             for row in session.scalars(
                 select(SyncEntity).where(
-                    SyncEntity.scope_id == target.id,
+                    SyncEntity.scope_id == book.id,
                     SyncEntity.entity_type.in_(["category", "tag"]),
                     SyncEntity.deleted.is_(False),
                 )
@@ -578,6 +577,40 @@ class MoveDrafter:
             elif payload.get("kind", "tag") == "tag":
                 self.tags.setdefault(payload["name"], identifier)
 
+    def category_named(self, kind: str, text: str) -> str:
+        """``上级/下级``, or one name when only one category has it."""
+        parts = [part.strip() for part in text.split("/")]
+        found = [
+            (parent, name, identifier)
+            for (its_kind, parent, name), identifier in self.categories.items()
+            if its_kind == kind and [parent, name][-len(parts) :] == parts
+        ]
+        if not found:  # The name itself may contain a slash.
+            found = [
+                (parent, name, identifier)
+                for (its_kind, parent, name), identifier in self.categories.items()
+                if its_kind == kind and name == text.strip()
+            ]
+        if not found:
+            raise DraftError("category_missing", names=[text])
+        if len(found) > 1:
+            names = ["/".join(filter(None, item[:2])) for item in found]
+            raise DraftError("category_ambiguous", names=names)
+        return found[0][2]
+
+    def tags_named(self, names: list[str], code: str = "tag_missing") -> list[str]:
+        if missing := [name for name in names if name.strip() not in self.tags]:
+            raise DraftError(code, names=missing)
+        return list(dict.fromkeys(self.tags[name.strip()] for name in names))
+
+
+class MoveDrafter:
+    """Finds the same categories and tags, by name, in the book bills move to."""
+
+    def __init__(self, session: Session, target: Book):
+        self.session, self.target = session, target
+        self.catalog = Catalog(session, target)
+
     def _payload(self, identifier: str) -> dict:
         return self.session.get(SyncEntity, UUID(identifier)).payload
 
@@ -586,7 +619,7 @@ class MoveDrafter:
             return None
         payload = self._payload(identifier)
         parent = payload["parent_id"] and self._payload(payload["parent_id"])["name"]
-        found = self.categories.get((payload["kind"], parent, payload["name"]))
+        found = self.catalog.categories.get((payload["kind"], parent, payload["name"]))
         if found is None:
             raise DraftError("move_category_missing", names=[payload["name"]])
         return found
@@ -607,9 +640,7 @@ class MoveDrafter:
             payload["tag_ids"] = [str(value) for value in given["tag_ids"] or []]
         else:
             names = [self._payload(value)["name"] for value in payload.get("tag_ids", [])]
-            if missing := [name for name in names if name not in self.tags]:
-                raise DraftError("move_tag_missing", names=missing)
-            payload["tag_ids"] = list(dict.fromkeys(self.tags[name] for name in names))
+            payload["tag_ids"] = self.catalog.tags_named(names, "move_tag_missing")
         if payload.get("fee"):
             payload["fee"]["category_id"] = (
                 given["fee_category_id"] and str(given["fee_category_id"])

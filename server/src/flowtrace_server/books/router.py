@@ -225,14 +225,10 @@ def join_book(body: JoinInput, request: Request, session: Session = Depends(get_
     return {"book_id": str(invitation.book_id), "role": membership.role, "replayed": False}
 
 
-@router.post("/{book_id}/invites", status_code=201, response_model=BookInviteResult)
-def invite_member(
-    book_id: UUID,
-    body: MemberInviteInput,
-    request: Request,
-    session: Session = Depends(get_session),
-):
-    principal = authenticated_request(session, request)
+def create_invite(
+    session: Session, principal, book_id: UUID, role: str, days: int
+) -> tuple[str, BookInvite]:
+    """The code is returned once and only its digest is kept. The caller commits."""
     assert_active_principal(session, principal)
     grant = authorize_scope(session, principal, book_id, write=True, lock=True)
     if grant.role != "owner":
@@ -242,15 +238,27 @@ def invite_member(
         id=uuid4(),
         book_id=book_id,
         token_hash=digest(token),
-        role=body.role,
+        role=role,
         created_by=principal.user_id,
-        expires_at=now() + timedelta(days=body.days),
+        expires_at=now() + timedelta(days=days),
         revoked_at=None,
         consumed_by=None,
     )
     session.add(record)
     session.get(Book, book_id).shared = True
     audit(session, principal.user_id, "book.invite", book_id)
+    return token, record
+
+
+@router.post("/{book_id}/invites", status_code=201, response_model=BookInviteResult)
+def invite_member(
+    book_id: UUID,
+    body: MemberInviteInput,
+    request: Request,
+    session: Session = Depends(get_session),
+):
+    principal = authenticated_request(session, request)
+    token, record = create_invite(session, principal, book_id, body.role, body.days)
     session.commit()
     return {
         "id": str(record.id),

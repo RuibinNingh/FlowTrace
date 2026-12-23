@@ -498,6 +498,7 @@ def test_changes_belong_to_their_key_and_user(client, postgres_engine):
         "type": "expense",
         "amount": "10.00",
         "currency": "CNY",
+        "count": None,
     }
     assert call(client, two, "list_changes")["changes"] == []
     assert code(undo(client, two, made)) == "not_found"

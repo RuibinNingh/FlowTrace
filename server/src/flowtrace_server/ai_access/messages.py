@@ -117,7 +117,18 @@ MESSAGES = {
     "move_private_finance_forbidden": "这笔账单用到其他成员的账户，不能移动。",
     "move_category_missing": "目标账本没有同名的分类。请先新建，或给出 category_id（可为 null）。",
     "move_tag_missing": "目标账本没有同名的标签。请先新建，或给出 tag_ids。",
+    # Members
+    "member_not_found": "这个账本里没有这位成员。请用 list_members 查看。",
+    "book_owner_protected": "不能修改或移出账本所有者。",
+    # Imports
+    "category_missing": "账本里没有这个分类。请先新建，或不填分类。",
+    "category_ambiguous": "有多个同名的分类，请写成“上级/下级”。",
+    "tag_missing": "账本里没有这些标签。请先新建，或不填标签。",
+    "import_source_conflict": "这个来源里相同的 source_id 已经导入过，但内容或账本不同。",
+    "import_source_modified": "这笔账单导入后又被改过，没有重复导入。请重试。",
+    "import_undo_conflict": "这批账单里有内容之后被改过，不能整批撤销。",
     # Undo
+    "undo_not_supported": "成员变更、邀请和导出不能撤销，请在应用里处理。",
     "undo_expired": "已超过可以撤销的期限。",
     "changed_since": "这项内容之后又被改过，没有撤销。",
     # Server

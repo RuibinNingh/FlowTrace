@@ -137,6 +137,31 @@ CASES = [
         OWNER,
         lambda w: {"book_id": w["empty"], "revision": w["empty_revision"]},
     ),
+    reads("list_members", {MEMBERS}, VIEW, lambda w: {"book_id": w["book"]}),
+    Case("invite_member", {MEMBERS}, OWNER, lambda w: {"book_id": w["book"]}),
+    Case(
+        "change_member_role",
+        {MEMBERS},
+        OWNER,
+        lambda w: {"book_id": w["book"], "user_id": w["member"], "role": "viewer"},
+    ),
+    Case(
+        "remove_member",
+        {MEMBERS},
+        OWNER,
+        lambda w: {"book_id": w["book"], "user_id": w["member"]},
+    ),
+    Case(
+        "import_bills",
+        {DATA},
+        EDIT,
+        lambda w: {
+            "book_id": w["book"],
+            "source": "合成",
+            "bills": [{"source_id": w["bill"], "type": "expense", "amount": "1", "date": DAY}],
+        },
+    ),
+    reads("export_bills", {DATA}, VIEW, lambda w: {"book_id": w["book"]}),
     Case(
         "move_bills",
         {BOOKS},
@@ -154,8 +179,8 @@ SHARED_BY_WRITERS = {"list_changes", "undo_change"}
 def everything(engine, *users):
     """All content of the given users' books and private scopes."""
     with Session(engine) as session:
-        members = select(BookMembership).where(BookMembership.user_id.in_(users))
-        rows = list(session.scalars(members))
+        mine = select(BookMembership.book_id).where(BookMembership.user_id.in_(users))
+        rows = list(session.scalars(select(BookMembership).where(BookMembership.book_id.in_(mine))))
         scopes = {row.book_id for row in rows} | set(users)
         return (
             sorted(
@@ -243,6 +268,8 @@ def test_matrix(client, postgres_engine, fresh_limits, monkeypatch, role):
         revoke(postgres_engine, owner, user)
     books = [own_book] if role == "excluded" else None
     users = {owner.principal.user_id, user.principal.user_id}
+    member = actor(postgres_engine)
+    share(postgres_engine, owner, member)
 
     for case in CASES:
         everything_else = [set(ALL_PERMISSIONS) - {permission} for permission in case.needed]
@@ -250,6 +277,11 @@ def test_matrix(client, postgres_engine, fresh_limits, monkeypatch, role):
         attempts += [(permissions, False) for permissions in everything_else]
         for permissions, enough in attempts:
             empty = new_book(postgres_engine, owner)
+            with Session(postgres_engine) as session:
+                key_of_member = (owner.book_id, member.principal.user_id)
+                row = session.get(BookMembership, key_of_member)
+                row.role, row.active = "editor", True
+                session.commit()
             world = {
                 "book": str(owner.book_id),
                 "book_revision": revision(postgres_engine, owner.book_id),
@@ -259,6 +291,7 @@ def test_matrix(client, postgres_engine, fresh_limits, monkeypatch, role):
                 "empty": empty,
                 "empty_revision": revision(postgres_engine, empty),
                 "own_book": own_book,
+                "member": str(member.principal.user_id),
             }
             arguments = case.arguments(world)
             if "name" in arguments:
