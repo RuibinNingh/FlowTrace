@@ -10,7 +10,7 @@
 
 2026-12-24 `com.flowtrace/windows-runtime` 增加 `setMaterial`（`enabled`、`dark`），开启液态玻璃时让系统绘制窗口材质，侧栏变为半透明。只有 Windows 11 22H2 以上且系统开着透明效果时返回真，否则保持纸面窗口。从没开过玻璃的窗口不会调用它。见[本次记录](../logs/2026-12-24_feature-upgrade-glass.md)。
 
-2026-12-22 正式 Windows x64 下载已更新至 `0.1.5+6`。解包、逐文件校验及新隔离资料目录启动已验证。见[本次上线记录](../logs/2026-12-22_qianji-reimport-production.md)。
+2026-12-24 正式 Windows x64 下载已更新至 `0.2.0+7`，包清单和正式下载摘要已核对，未单独启动该包（[记录](../logs/2026-12-24_feature-upgrade-release.md)）。2026-12-22 的 `0.1.5+6`：解包、逐文件校验及新隔离资料目录启动已验证。见[本次上线记录](../logs/2026-12-22_qianji-reimport-production.md)。
 
 2026-12-20，0.1.4+5 官方 x64 ZIP 带 `FlowTrace.Update.exe`。前版先手动完整解压。之后用户确认，由客户端从主服务器下载并校验。助手在相邻目录准备，核对新旧清单，遇到额外文件则拒绝替换。父进程完成握手且正常退出后换包，重启时保持隔离资料参数。保留 `previous`，启动后 8 秒内非零退出则尝试恢复并重启旧版。程序没有 Authenticode 签名。见[更新模块](client-updates.md)和[本次验收](../logs/2026-12-20_client-updates.md)。
 

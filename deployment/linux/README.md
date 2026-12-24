@@ -1,6 +1,6 @@
 # FlowTrace Linux 生产运行手册
 
-正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-22 23:33:01 北京时间已发布 Web、Windows、Android `0.1.5+6` 和签名更新清单。后端指向 `20261222-qianji-reimport-2119f40`，数据库为 `0019_import_source_history`。发布记录见[本包回执](../../AI/logs/2026-12-22_qianji-reimport-production.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
+正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-24 22:53:21 北京时间已发布 Web、Windows、Android `0.2.0+7` 和签名更新清单。后端指向 `20261222-qianji-reimport-2119f40`，数据库为 `0019_import_source_history`。发布记录见[本包回执](../../AI/logs/2026-12-22_qianji-reimport-production.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
 
 ## 管理后台单独更新
 
@@ -29,7 +29,7 @@
 从 0.1.4+5 起，按[客户端发布手册](../updates/README.md)在发布电脑执行 `python deployment/updates/release.py publish --folder $folder`，`$folder` 为已验收的同版冻结目录。脚本执行下面的静态发布步骤，核对实际迁移版本和服务状态。涉及后端时先另行完成兼容升级。可用 `python deployment/updates/release.py verify --folder $folder` 复核更新清单的签名和全部正式文件。将版本下载写入原有目录或只替换 Web 会使客户端与签名清单不一致。
 
 1. 正式客户端交付包含 18473 的 Web、同版 Windows/Android 下载和所需的兼容后端。用明确的提交和冻结产物发布，记录版本、后端需求、全部摘要和隔离验收结果。多 Agent 同时工作时，先约定切换顺序和各自负责的产物。
-2. 先上传到独立目录并校验。Web 使用 `/www/wwwroot/flowtrace/releases/<发行标识>/`，原生包放入新的 `downloads/<版本-构建号>/`，同目录提供 `SHA256SUMS.txt`。核对 Web 运行资源和 Nginx 运行身份的读取权限。涉及后端时，安装到全新的发行环境，以服务用户和 systemd 工作目录预检。涉及迁移时，先做一致备份并演练旧版本到新版本的升级。
+2. 先上传到独立目录并校验。Web 使用 `/www/wwwroot/flowtrace/releases/<发行标识>/`，原生包放入新的 `downloads/<版本-构建号>/`，同目录提供 `SHA256SUMS.txt`。核对 Web 运行资源和 Nginx 运行身份的读取权限。涉及后端时，在 Windows 上用 `git -c core.autocrlf=false archive` 导出源码再打包，避免换行被改成 CRLF。安装到全新的发行环境，以服务用户和 systemd 工作目录预检。涉及迁移时，先做一致备份并演练旧版本到新版本的升级。
 3. 在生产机用 `flock` 持有 `/run/lock/flowtrace-release.lock`。持锁后重新读取 Web/后端 `current` 及交付清单，核对仍指向预期基线。后端迁移和重启就绪后再原子切换 Web 指针、公开版本下载。纯客户端发布保留清单中实际运行的后端和数据库字段。
 4. 在正式域名运行 `python deployment/linux/verify_client_release.py <Web.zip> <Windows.zip> <Android.apk>`。公开文件名与本地包不同时指定 `--windows-name` 和 `--android-name`。按版本追加每项 `--require-capability`。脚本校验正式根页面、Web 版本及全部运行资源、两个下载的完整内容和清单、API 就绪及所需能力。浏览器用独立配置检查主路径。验收后更新生产交付清单，在 `updates/<发行标识>/` 保存本次回执，并向接续的 Agent 报告实际版本。
 
@@ -73,7 +73,7 @@ journalctl -u flowtrace-api -u flowtrace-worker -n 80 --no-pager
 systemctl restart flowtrace-api.service flowtrace-worker.service
 ```
 
-API的绑定是`127.0.0.1:18210`。Nginx只代理`/api/`、`/admin/`、`/health/`和`/mcp`（`/mcp`随下一次后端更新启用，目前生产还没有）；`/downloads/`单独指向公开版本目录，主入口仍为固定Web文件，未知404。静态目录不含环境文件、密码和数据库。没有新增API访问日志；journal输出有服务限速，Nginx只写`/www/wwwlogs/flowtrace.error.log` warn级错误。
+API的绑定是`127.0.0.1:18210`。Nginx只代理`/api/`、`/admin/`、`/health/`和`/mcp`（`/mcp`于2026-12-24启用）；`/downloads/`单独指向公开版本目录，主入口仍为固定Web文件，未知404。静态目录不含环境文件、密码和数据库。没有新增API访问日志；journal输出有服务限速，Nginx只写`/www/wwwlogs/flowtrace.error.log` warn级错误。
 
 脱敏诊断现已开启：`FLOWTRACE_DIAGNOSTICS_ENABLED=true`且数据库运行开关为true；两者均允许才收集。私有目录`/var/lib/flowtrace/diagnostics`为0700、JSONL为0600。每条仅固定事件/路由模板/错误码、状态/耗时、行字段/数量及合法UUID；不记录原文件名、备注、正文、图片、密码或token。1MiB×3轮换、含当天7个UTC日期/合计8MiB的既有上限保持，容量可能更早淘汰记录。
 
