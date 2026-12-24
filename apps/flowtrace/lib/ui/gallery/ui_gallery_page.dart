@@ -14,6 +14,14 @@ class UiGalleryPage extends StatefulWidget {
 class _UiGalleryPageState extends State<UiGalleryPage> {
   String _kind = 'expense';
   String _filter = 'all';
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
   bool _busy = false;
   String _color = FtColorSwatch.palette.first;
 
@@ -216,6 +224,27 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
               const FtTag('已关联', tone: FtTagTone.income),
             ],
           ),
+        ),
+        const FtSectionHeader(
+          '标签与条件',
+          caption: 'FtTagChip / FtConditionChip / FtNoteField',
+        ),
+        FtChipRow(
+          children: [
+            FtTagChip('出差', color: '#2279D7', selected: true, onTap: () {}),
+            FtTagChip('待报销', color: '#FF8800', onTap: () {}),
+            FtTagChip('标签', create: true, onTap: () {}),
+            FtConditionChip(
+              '11月1日 – 11月30日',
+              hint: '上个月',
+              onTap: () {},
+              onRemove: () {},
+            ),
+          ],
+        ),
+        Padding(
+          padding: ftPagePadding(context, top: 12),
+          child: FtNoteField(controller: _note, hint: '备注，输入 # 加标签'),
         ),
         const FtSectionHeader('柱状图', caption: 'FtBarChart'),
         Padding(

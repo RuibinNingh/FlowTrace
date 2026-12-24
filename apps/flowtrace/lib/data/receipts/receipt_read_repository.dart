@@ -83,7 +83,11 @@ final class ReceiptBookAuthority {
 }
 
 final class ReceiptBookAuthorityRead {
-  const ReceiptBookAuthorityRead._(this.reason, this.canonical, this.snapshotFingerprint);
+  const ReceiptBookAuthorityRead._(
+    this.reason,
+    this.canonical,
+    this.snapshotFingerprint,
+  );
   final String? reason, snapshotFingerprint;
   final ReceiptBookAuthority? canonical;
   bool get ready => canonical != null;
@@ -92,8 +96,10 @@ final class ReceiptBookAuthorityRead {
 /// The opaque fingerprint invalidates local pagination; it grants no authority
 /// and never substitutes for a ready source read or its causal proof.
 final class ReceiptSourceReadBatch {
-  ReceiptSourceReadBatch._(List<ReceiptSourceRead> reads, this.snapshotFingerprint)
-    : reads = List.unmodifiable(reads);
+  ReceiptSourceReadBatch._(
+    List<ReceiptSourceRead> reads,
+    this.snapshotFingerprint,
+  ) : reads = List.unmodifiable(reads);
   final List<ReceiptSourceRead> reads;
   final String? snapshotFingerprint;
 }
@@ -169,44 +175,88 @@ final class ReceiptReadRepository {
 
   Future<_Rows> _loadRows(ReceiptReadLease lease) async {
     final space = lease.space;
-    final entities = await (_db.select(_db.localEntities)..where(
-      (t) => t.spaceId.equals(space.id) & t.entityType.equals('bill'),
-    )).get();
-    final shadows = await (_db.select(_db.serverShadows)..where(
-      (t) => t.spaceId.equals(space.id) & t.entityType.equals('bill'),
-    )).get();
-    final operations = await (_db.select(_db.pendingOperations)
-      ..where((t) => t.spaceId.equals(space.id) & t.entityType.equals('bill'))
-      ..orderBy([(t) => OrderingTerm.asc(t.sequence)])).get();
-    final state = await (_db.select(_db.syncStates)
-      ..where((t) => t.spaceId.equals(space.id))).getSingleOrNull();
-    final settings = await (_db.select(_db.appSettings)..where(
-      (t) => t.key.equals('sync.scope-details.${space.id}') |
-        t.key.equals('sync.scopes.${space.id}') |
-        t.key.like('${receiptAckProofPrefix(space)}%') |
-        t.key.like('${receiptBindingsPrefix(space)}%'),
-    )).get();
+    final entities =
+        await (_db.select(_db.localEntities)..where(
+              (t) => t.spaceId.equals(space.id) & t.entityType.equals('bill'),
+            ))
+            .get();
+    final shadows =
+        await (_db.select(_db.serverShadows)..where(
+              (t) => t.spaceId.equals(space.id) & t.entityType.equals('bill'),
+            ))
+            .get();
+    final operations =
+        await (_db.select(_db.pendingOperations)
+              ..where(
+                (t) => t.spaceId.equals(space.id) & t.entityType.equals('bill'),
+              )
+              ..orderBy([(t) => OrderingTerm.asc(t.sequence)]))
+            .get();
+    final state = await (_db.select(
+      _db.syncStates,
+    )..where((t) => t.spaceId.equals(space.id))).getSingleOrNull();
+    final settings =
+        await (_db.select(_db.appSettings)..where(
+              (t) =>
+                  t.key.equals('sync.scope-details.${space.id}') |
+                  t.key.equals('sync.scopes.${space.id}') |
+                  t.key.like('${receiptAckProofPrefix(space)}%') |
+                  t.key.like('${receiptBindingsPrefix(space)}%'),
+            ))
+            .get();
     return _Rows(entities, shadows, operations, state, {
       for (final row in settings) row.key: row.value,
     });
   }
 
   String _fingerprint(_Rows rows) {
-    final entities = [...rows.entities]..sort((a, b) => a.entityId.compareTo(b.entityId));
-    final shadows = rows.shadows.where((row) => _public(row.dataJson) != null).toList()
-      ..sort((a, b) => '${a.scopeId}:${a.entityId}'.compareTo('${b.scopeId}:${b.entityId}'));
+    final entities = [...rows.entities]
+      ..sort((a, b) => a.entityId.compareTo(b.entityId));
+    final shadows =
+        rows.shadows.where((row) => _public(row.dataJson) != null).toList()
+          ..sort(
+            (a, b) => '${a.scopeId}:${a.entityId}'.compareTo(
+              '${b.scopeId}:${b.entityId}',
+            ),
+          );
     // Local input is hashed only as an invalidation signal, never interpreted
     // as canonical history. Private finance shadows are deliberately excluded.
     return syncContentHash({
-      'entities': [for (final row in entities)
-        [row.scopeId, row.entityId, row.serverRevision, row.deleted, row.dataJson]],
-      'public_shadows': [for (final row in shadows)
-        [row.scopeId, row.entityId, row.revision, row.deleted, row.dataJson]],
-      'operations': [for (final row in rows.operations)
-        [row.operationId, row.state, row.operationJson, row.frozenRequestJson,
-         row.baseDataJson, row.appliedRevision, row.predecessorId]],
-      'state': rows.state == null ? null : [rows.state!.clientId, rows.state!.epoch,
-        rows.state!.status, rows.state!.cursorsJson, rows.state!.revokedScopesJson],
+      'entities': [
+        for (final row in entities)
+          [
+            row.scopeId,
+            row.entityId,
+            row.serverRevision,
+            row.deleted,
+            row.dataJson,
+          ],
+      ],
+      'public_shadows': [
+        for (final row in shadows)
+          [row.scopeId, row.entityId, row.revision, row.deleted, row.dataJson],
+      ],
+      'operations': [
+        for (final row in rows.operations)
+          [
+            row.operationId,
+            row.state,
+            row.operationJson,
+            row.frozenRequestJson,
+            row.baseDataJson,
+            row.appliedRevision,
+            row.predecessorId,
+          ],
+      ],
+      'state': rows.state == null
+          ? null
+          : [
+              rows.state!.clientId,
+              rows.state!.epoch,
+              rows.state!.status,
+              rows.state!.cursorsJson,
+              rows.state!.revokedScopesJson,
+            ],
       'settings': rows.settings,
     });
   }
@@ -219,9 +269,9 @@ final class ReceiptReadRepository {
     if (frozen.isEmpty || frozen.length > 100) {
       throw ArgumentError('Receipt source batch requires 1–100 queries.');
     }
-    ReceiptSourceReadBatch hidden(String reason) => ReceiptSourceReadBatch._(
-      [for (final _ in frozen) ReceiptSourceRead._hidden(reason)], null,
-    );
+    ReceiptSourceReadBatch hidden(String reason) => ReceiptSourceReadBatch._([
+      for (final _ in frozen) ReceiptSourceRead._hidden(reason),
+    ], null);
     if (!lease.isCurrent()) {
       return hidden('identity_changed');
     }
@@ -241,25 +291,38 @@ final class ReceiptReadRepository {
       });
       return lease.isCurrent() ? result : hidden('identity_changed');
     } on Object {
-      return hidden(lease.isCurrent() ? 'receipt_read_unavailable' : 'identity_changed');
+      return hidden(
+        lease.isCurrent() ? 'receipt_read_unavailable' : 'identity_changed',
+      );
     }
   }
 
-  Future<ReceiptBookAuthorityRead> readBookAuthority(ReceiptReadLease lease, String scopeId) async {
+  Future<ReceiptBookAuthorityRead> readBookAuthority(
+    ReceiptReadLease lease,
+    String scopeId,
+  ) async {
     syncIdentifier(scopeId);
-    if (!lease.isCurrent()) return const ReceiptBookAuthorityRead._('identity_changed', null, null);
+    if (!lease.isCurrent())
+      return const ReceiptBookAuthorityRead._('identity_changed', null, null);
     try {
       final result = await _db.readSnapshot(() async {
         final rows = await _loadRows(lease);
         final value = _bookAuthority(lease, scopeId, rows);
-        return ReceiptBookAuthorityRead._(value.reason, value.canonical,
-          value.ready ? _fingerprint(rows) : null);
+        return ReceiptBookAuthorityRead._(
+          value.reason,
+          value.canonical,
+          value.ready ? _fingerprint(rows) : null,
+        );
       });
-      return lease.isCurrent() ? result
-        : const ReceiptBookAuthorityRead._('identity_changed', null, null);
+      return lease.isCurrent()
+          ? result
+          : const ReceiptBookAuthorityRead._('identity_changed', null, null);
     } on Object {
-      return ReceiptBookAuthorityRead._(lease.isCurrent() ? 'receipt_read_unavailable'
-        : 'identity_changed', null, null);
+      return ReceiptBookAuthorityRead._(
+        lease.isCurrent() ? 'receipt_read_unavailable' : 'identity_changed',
+        null,
+        null,
+      );
     }
   }
 
@@ -370,8 +433,13 @@ final class ReceiptReadRepository {
     return output.stream;
   }
 
-  ReceiptBookAuthorityRead _bookAuthority(ReceiptReadLease lease, String scopeId, _Rows rows) {
-    ReceiptBookAuthorityRead hidden(String reason) => ReceiptBookAuthorityRead._(reason, null, null);
+  ReceiptBookAuthorityRead _bookAuthority(
+    ReceiptReadLease lease,
+    String scopeId,
+    _Rows rows,
+  ) {
+    ReceiptBookAuthorityRead hidden(String reason) =>
+        ReceiptBookAuthorityRead._(reason, null, null);
     final state = rows.state;
     if (!lease.space.verified || state == null) {
       return hidden('sync_state_missing');
@@ -384,8 +452,7 @@ final class ReceiptReadRepository {
     }
     final revoked = (jsonDecode(state.revokedScopesJson) as List)
         .cast<String>();
-    if (revoked.contains(scopeId) ||
-        revoked.contains(lease.space.userId)) {
+    if (revoked.contains(scopeId) || revoked.contains(lease.space.userId)) {
       return hidden('scope_revoked');
     }
     final permissions = syncVector(
@@ -418,10 +485,16 @@ final class ReceiptReadRepository {
     if (checkpoint == null) {
       return hidden('scope_checkpoint_missing');
     }
-    return ReceiptBookAuthorityRead._(null, ReceiptBookAuthority(
-      scopeId: scopeId, permissionVersion: permissions[scopeId]!, role: scope['role'] as String,
-      checkpoint: ReceiptScopeCheckpoint(scopeId: scopeId, value: checkpoint),
-    ), null);
+    return ReceiptBookAuthorityRead._(
+      null,
+      ReceiptBookAuthority(
+        scopeId: scopeId,
+        permissionVersion: permissions[scopeId]!,
+        role: scope['role'] as String,
+        checkpoint: ReceiptScopeCheckpoint(scopeId: scopeId, value: checkpoint),
+      ),
+      null,
+    );
   }
 
   ReceiptSourceRead _project(
@@ -605,7 +678,7 @@ final class ReceiptReadRepository {
         entityRevision: shadow.revision,
         checkpoint: ReceiptScopeCheckpoint(
           scopeId: query.scopeId,
-            value: book.checkpoint.value,
+          value: book.checkpoint.value,
         ),
         permissionVersion: book.permissionVersion,
         role: book.role,

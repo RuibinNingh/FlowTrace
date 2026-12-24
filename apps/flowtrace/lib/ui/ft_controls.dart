@@ -268,7 +268,12 @@ class FtTag extends StatelessWidget {
         color: background,
         borderRadius: BorderRadius.circular(6),
       ),
-      child: Text(text, style: FlowText.tag.copyWith(color: foreground)),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: FlowText.tag.copyWith(color: foreground),
+      ),
     );
   }
 }
@@ -354,12 +359,16 @@ class FtColorSwatch extends StatelessWidget {
     '#455A64',
   ];
 
+  /// 保存的 `#RRGGBB`；格式不对时返回 null。
+  static Color? parse(String? value) =>
+      RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(value ?? '')
+      ? Color(int.parse(value!.substring(1), radix: 16) | 0xFF000000)
+      : null;
+
   @override
   Widget build(BuildContext context) {
     final raw = value ?? '';
-    final color = RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(raw)
-        ? Color(int.parse(raw.substring(1), radix: 16) | 0xFF000000)
-        : context.ft.accent;
+    final color = parse(value) ?? context.ft.accent;
     final selectable = onTap != null;
     return Semantics(
       label: selectable ? '选择颜色$raw' : null,

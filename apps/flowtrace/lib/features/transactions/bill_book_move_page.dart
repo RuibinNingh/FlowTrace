@@ -9,6 +9,7 @@ import '../../core/network/api_failure.dart';
 import '../../data/attachments/attachment_transfer.dart';
 import '../../data/ledger/ledger_book_move.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../domain/search/note_text.dart';
 
 class BillBookMovePage extends StatefulWidget {
   const BillBookMovePage({
@@ -398,7 +399,7 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
             ),
             const SizedBox(height: 6),
             Text(
-              '${widget.app.preferences.value.formatMoney(Money.fromJson(payload['money']))} ${Money.fromJson(payload['money']).currency} · ${payload['note']}',
+              '${widget.app.preferences.value.formatMoney(Money.fromJson(payload['money']))} ${Money.fromJson(payload['money']).currency} · ${noteLine(payload['note'] as String? ?? '')}',
               style: FlowText.amount.copyWith(
                 color: payload['bill_type'] == 'expense'
                     ? widget.app.preferences.value.expenseColor

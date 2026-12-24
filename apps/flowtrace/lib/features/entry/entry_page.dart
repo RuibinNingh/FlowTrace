@@ -21,12 +21,14 @@ import '../../data/sync/snapshot_protocol.dart' show canonicalSyncJson;
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/postings.dart';
 import '../../domain/assets/asset_config.dart';
+import '../../domain/search/note_text.dart';
 import '../../domain/ledger/timezone_rules.dart';
 import '../assets/assets_page.dart';
 import '../attachments/attachment_panel.dart';
 import '../management/management_page.dart';
 import '../shared/money_format.dart';
 import '../../ui/ui.dart';
+import 'entry_tags.dart';
 import 'exact_calculator.dart';
 
 class EntryPage extends StatefulWidget {
@@ -69,6 +71,9 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
   String? _category, _account, _from, _to, _feeAccount, _draftId, _parent;
   TimeOfDay? _time;
   Set<String> _tags = {};
+  // Tags picked here that do not exist yet; they are written with the bill.
+  final _createdTags = <String, NewTag>{};
+  final _noteFocus = FocusNode();
   List<String> _attachments = [];
   bool _excludeStats = false,
       _excludeBudget = false,
@@ -230,6 +235,16 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       }
     }
     _tags = (payload['tag_ids'] as List? ?? []).cast<String>().toSet();
+    if (ui['new_tags'] case final Map<String, Object?> created) {
+      for (final MapEntry(:key, :value) in created.entries) {
+        if (value case {
+          'name': final String name,
+          'color': final String color,
+        } when _tags.contains(key)) {
+          _createdTags[key] = (name: name, color: color);
+        }
+      }
+    }
     _attachments = (payload['attachment_ids'] as List? ?? [])
         .cast<String>()
         .toList();
@@ -392,6 +407,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     _draftTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     WidgetsBinding.instance.removeObserver(this);
+    _noteFocus.dispose();
     for (final field in [
       _note,
       _fee,
@@ -474,7 +490,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         'exclude_from_statistics': _excludeStats,
         'exclude_from_budget': _excludeBudget,
       },
-      'note': _note.text,
+      'note': normalizeNote(_note.text),
       'reporting': validate ? reporting(amount) : null,
     };
     if (!_dateTimeEdited && _originalTemporal != null) {
@@ -646,6 +662,11 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
           if (_editingBaseRevision != null)
             'editing_base_revision': _editingBaseRevision,
           'entry_entity_id': _entityId,
+          if (_createdTags.isNotEmpty)
+            'new_tags': {
+              for (final MapEntry(:key, :value) in _createdTags.entries)
+                key: {'name': value.name, 'color': value.color},
+            },
         },
       );
       if (!_current) throw const DomainError('identity_changed');
@@ -713,14 +734,20 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         throw const DomainError('draft.missing_revision');
       }
       final savedId = _entityId, space = widget.space, app = widget.app;
-      final operation = await app.ledger.save(
-        space,
-        entityType: 'bill',
-        scopeId: widget.bookId,
-        entityId: _entityId,
-        baseRevision: _editingBaseRevision,
-        payload: payload,
-      );
+      // New and restored tags belong to the same local write as the bill.
+      final (tagWrites, tagIds) = await _tagWrites();
+      if (!_current) throw const DomainError('identity_changed');
+      payload['tag_ids'] = tagIds;
+      final operation = (await app.ledger.saveBatch(space, [
+        ...tagWrites,
+        LedgerWrite(
+          entityType: 'bill',
+          scopeId: widget.bookId,
+          entityId: _entityId,
+          baseRevision: _editingBaseRevision,
+          payload: payload,
+        ),
+      ])).last;
       final savedDraft = _draftId;
       if (savedDraft != null) {
         await widget.app.ledger.deleteDraft(widget.space, savedDraft);
@@ -749,6 +776,8 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
           _fee.clear();
           _discount.clear();
           _attachments = [];
+          _tags = tagIds.toSet();
+          _createdTags.clear();
           _dirty = false;
         });
       } else {
@@ -778,6 +807,131 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // ---------- 标签 ----------
+
+  /// What has to be written before the bill, and the bill's final tag ids. A
+  /// tag of the same name that arrived meanwhile is used instead of a second.
+  Future<(List<LedgerWrite>, List<String>)> _tagWrites() async {
+    if (_tags.isEmpty) return (const <LedgerWrite>[], const <String>[]);
+    final view = await widget.app.ledger.read(widget.space);
+    final writes = <LedgerWrite>[], ids = <String>{};
+    for (final id in _tags) {
+      final created = _createdTags[id];
+      final tag =
+          view.find('tag', id) ??
+          (created == null
+              ? null
+              : tagNamed(view, widget.bookId, created.name));
+      if (tag == null) {
+        ids.add(id);
+        if (created == null) continue;
+        writes.add(
+          LedgerWrite(
+            entityType: 'tag',
+            scopeId: widget.bookId,
+            entityId: id,
+            payload: {
+              'name': created.name,
+              'color': created.color,
+              'kind': 'tag',
+              'group_id': null,
+              'archived': false,
+              'sort_order': entryTags(view, widget.bookId).length,
+            },
+          ),
+        );
+        continue;
+      }
+      ids.add(tag.id);
+      final kept = (_originalPayload['tag_ids'] as List? ?? const []).contains(
+        tag.id,
+      );
+      if (!tag.effectiveArchived || kept) continue;
+      final group = tag.payload['group_id'];
+      writes.add(
+        LedgerWrite(
+          entityType: 'tag',
+          scopeId: widget.bookId,
+          entityId: tag.id,
+          baseRevision: tag.revision,
+          payload: {
+            ...tag.payload,
+            'archived': false,
+            // Leaving an archived group is what makes the tag usable again.
+            'group_id':
+                group is String &&
+                    view.find('tag', group)?.effectiveArchived == true
+                ? null
+                : group,
+          },
+        ),
+      );
+    }
+    return (writes, ids.toList());
+  }
+
+  void _useTag(String id, HashWord? hash) {
+    if (_busy) return;
+    setState(() {
+      if (!_tags.remove(id)) {
+        _tags.add(id);
+      } else {
+        _createdTags.remove(id);
+      }
+      _changed();
+    });
+    if (hash != null) _dropHash(hash);
+  }
+
+  void _createTag(String name, HashWord? hash) {
+    if (_busy || _latest == null) return;
+    final trimmed = name.trim();
+    final existing = tagNamed(_latest!, widget.bookId, trimmed);
+    if (existing != null) {
+      if (!_tags.contains(existing.id)) return _useTag(existing.id, hash);
+      if (hash != null) _dropHash(hash);
+      return;
+    }
+    if (trimmed.isEmpty || trimmed.length > 80) return;
+    setState(() {
+      final id = const Uuid().v4();
+      final used = entryTags(_latest!, widget.bookId).length;
+      _createdTags[id] = (
+        name: trimmed,
+        color:
+            FtColorSwatch.palette[(used + _createdTags.length) %
+                FtColorSwatch.palette.length],
+      );
+      _tags.add(id);
+      _changed();
+    });
+    if (hash != null) _dropHash(hash);
+  }
+
+  void _dropHash(HashWord hash) {
+    final (text, cursor) = removeHashWord(_note.text, hash);
+    _note.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+    _noteFocus.requestFocus();
+  }
+
+  /// “＋标签”：在光标处开始输入 `#`，候选随即出现。
+  void _startHash() {
+    if (_busy) return;
+    final text = _note.text, selection = _note.selection;
+    final at = selection.isValid ? selection.end : text.length;
+    final gap = at > 0 && !RegExp(r'\s').hasMatch(text[at - 1]) ? ' #' : '#';
+    if (hashWordAt(text, at) == null && text.length + gap.length <= 2000) {
+      _note.value = TextEditingValue(
+        text: text.replaceRange(at, at, gap),
+        selection: TextSelection.collapsed(offset: at + gap.length),
+      );
+    }
+    _noteFocus.requestFocus();
   }
 
   void _changeType(String value) {
@@ -1099,6 +1253,9 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     }
     _save(again);
   }
+
+  void _submitNote() =>
+      _type == 'balance_adjustment' ? _save(false) : _submit(false);
 
   void _press(String key) {
     if (_busy || _attachmentBusy || _type == 'balance_adjustment') return;
@@ -1474,7 +1631,6 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
             _discount.text.isNotEmpty,
           )) ||
       _twoAccounts ||
-      _showField('tags', _preferences.tagsEnabled, _tags.isNotEmpty) ||
       _showField(
         'flags',
         _preferences.billFlagsEnabled,
@@ -1495,7 +1651,6 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       _concealAmounts ? '优惠' : '优惠 ${_discount.text.trim()}',
     if (_twoAccounts && _fee.text.trim().isNotEmpty)
       _concealAmounts ? '手续费' : '手续费 ${_fee.text.trim()}',
-    if (_tags.isNotEmpty) '${_tags.length} 个标签',
     if (_attachments.isNotEmpty) '${_attachments.length} 张图片',
     if (_excludeStats) '不计入收支',
     if (_excludeBudget) '不计入预算',
@@ -1712,48 +1867,6 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
-        ],
-        if (_showField('tags', _preferences.tagsEnabled, _tags.isNotEmpty)) ...[
-          const FtPickGroup('标签'),
-          Padding(
-            padding: ftPagePadding(context),
-            child: Wrap(
-              key: const Key('entry-tags'),
-              spacing: FlowSpace.x2,
-              runSpacing: FlowSpace.x2,
-              children: [
-                for (final tag in view.tags.where(
-                  (tag) =>
-                      (!tag.effectiveArchived || _tags.contains(tag.id)) &&
-                      tag.payload['kind'] != 'group',
-                ))
-                  FtFilterChip(
-                    tag.name,
-                    selected: _tags.contains(tag.id),
-                    onTap: () => setState(() {
-                      _tags.contains(tag.id)
-                          ? _tags.remove(tag.id)
-                          : _tags.add(tag.id);
-                      _changed();
-                    }),
-                  ),
-                for (final id in _tags.where(
-                  (id) => view.find('tag', id) == null,
-                ))
-                  Tooltip(
-                    message: '点按移除这个标签',
-                    child: FtFilterChip(
-                      '原有标签',
-                      selected: true,
-                      onTap: () => setState(() {
-                        _tags.remove(id);
-                        _changed();
-                      }),
-                    ),
-                  ),
-              ],
-            ),
-          ),
         ],
         if (view.epoch != null &&
             _showField(
@@ -2073,6 +2186,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     final t = context.ft;
     final x = FlowSpace.page(context);
     final bookCurrency = _bookCurrency;
+    final tags = _showField('tags', _preferences.tagsEnabled, _tags.isNotEmpty);
     return AbsorbPointer(
       absorbing: _busy,
       child: Column(
@@ -2107,15 +2221,28 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
                       ),
                     ),
                   if (_moreOpen) _more(view),
-                  _field(
-                    TextField(
-                      key: const Key('entry-note'),
-                      controller: _note,
-                      maxLength: 2000,
-                      decoration: const InputDecoration(
-                        hintText: '备注（可不填）',
-                        counterText: '',
+                  if (tags)
+                    Padding(
+                      padding: const EdgeInsets.only(top: FlowSpace.x3),
+                      child: EntryTagBar(
+                        view: view,
+                        bookId: widget.bookId,
+                        note: _note,
+                        selected: _tags,
+                        created: _createdTags,
+                        canCreate: view.canCreate('tag', widget.bookId),
+                        onToggle: _useTag,
+                        onCreate: _createTag,
+                        onHash: _startHash,
                       ),
+                    ),
+                  _field(
+                    FtNoteField(
+                      fieldKey: const Key('entry-note'),
+                      controller: _note,
+                      focusNode: _noteFocus,
+                      hint: tags ? '备注，输入 # 加标签' : '备注（可不填）',
+                      onSubmit: _canSave ? _submitNote : null,
                     ),
                   ),
                 ],

@@ -12,6 +12,7 @@ export 'ft_bars.dart';
 export 'ft_controls.dart';
 export 'ft_feedback.dart';
 export 'ft_glyph.dart';
+export 'ft_input.dart';
 export 'ft_meter.dart';
 export 'ft_overlays.dart';
 export 'ft_page.dart';

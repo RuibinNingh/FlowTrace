@@ -11,9 +11,11 @@ import '../../data/local/local_repository.dart' show billUndoWindow;
 import '../shared/bill_undo.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/calendar_rules.dart';
+import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
 import '../attachments/attachment_panel.dart';
 import '../entry/entry_page.dart';
+import '../search/search_page.dart';
 import '../shared/money_format.dart';
 import 'bill_batch_page.dart';
 
@@ -207,7 +209,7 @@ class _BillDetailPageState extends State<BillDetailPage> {
     final flags = payload['flags'] as Map;
     final basic = _typeLabels.containsKey(type);
     final tone = MoneyFormat.tone(type);
-    final note = (payload['note'] as String? ?? '').trim();
+    final note = normalizeNote(payload['note'] as String? ?? '').trim();
     String account(Object? id) =>
         id is String ? view.find('account', id)?.name ?? '你无法查看的账户' : '未关联账户';
     final target = payload['target_money'] == null
@@ -259,7 +261,7 @@ class _BillDetailPageState extends State<BillDetailPage> {
             ),
           ),
         ),
-      ('备注', note.isEmpty ? '—' : note),
+      if (note.isEmpty) ('备注', '—'),
       ('统计', excluded.isEmpty ? '计入收支和预算' : '不计入${excluded.join('和')}'),
       ('来源', _sourceLabels[payload['source']] ?? '其他'),
     ];
@@ -441,22 +443,49 @@ class _BillDetailPageState extends State<BillDetailPage> {
             ],
           ],
         ),
+        if (note.isNotEmpty)
+          Padding(
+            padding: ftPagePadding(context, bottom: FlowSpace.x4),
+            child: SelectableText(
+              note,
+              key: const Key('bill-detail-note'),
+              style: FlowText.body.copyWith(color: t.ink, height: 1.7),
+            ),
+          ),
+        if (tagIds.isNotEmpty)
+          Padding(
+            padding: ftPagePadding(context, bottom: FlowSpace.x4),
+            child: Wrap(
+              spacing: FlowSpace.x2,
+              runSpacing: FlowSpace.x2,
+              children: [
+                for (final id in tagIds)
+                  FtTagChip(
+                    view.find('tag', id)?.name ?? '原有标签',
+                    key: ValueKey('bill-detail-tag-$id'),
+                    color: view.find('tag', id)?.payload['color'] as String?,
+                    onTap: view.find('tag', id) == null
+                        ? null
+                        : () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => SearchPage(
+                                app: widget.app,
+                                space: widget.space,
+                                initialBookId: bill.scopeId,
+                                initialWords: [
+                                  '#${view.find('tag', id)!.name}',
+                                ],
+                              ),
+                            ),
+                          ),
+                  ),
+              ],
+            ),
+          ),
         FtGroup(
           children: [
             for (final (label, value) in rows) _DetailRow(label, value),
-            if (tagIds.isNotEmpty)
-              _DetailRow.custom(
-                '标签',
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final id in tagIds)
-                      FtTag(view.find('tag', id)?.name ?? '原有标签'),
-                  ],
-                ),
-              ),
           ],
         ),
         if (bill.editMode == 'metadata')
@@ -514,11 +543,8 @@ class _BillDetailPageState extends State<BillDetailPage> {
 
 /// 详情里的一行“名称 ……… 值”，下方 1px 细线。
 class _DetailRow extends StatelessWidget {
-  const _DetailRow(this.label, String this.value) : child = null;
-  const _DetailRow.custom(this.label, Widget this.child) : value = null;
-  final String label;
-  final String? value;
-  final Widget? child;
+  const _DetailRow(this.label, this.value);
+  final String label, value;
 
   @override
   Widget build(BuildContext context) {
@@ -538,13 +564,11 @@ class _DetailRow extends StatelessWidget {
           ),
           const SizedBox(width: FlowSpace.x3),
           Expanded(
-            child:
-                child ??
-                Text(
-                  value!,
-                  textAlign: TextAlign.right,
-                  style: FlowText.body.copyWith(color: t.ink),
-                ),
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: FlowText.body.copyWith(color: t.ink),
+            ),
           ),
         ],
       ),

@@ -6,6 +6,7 @@ import '../../core/money/money.dart';
 import '../../data/assets/asset_read_repository.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/calendar_rules.dart';
+import '../../domain/search/note_text.dart';
 import '../transactions/bill_detail_page.dart';
 import 'asset_history_page.dart';
 import '../../ui/ui.dart';
@@ -284,7 +285,7 @@ class _AssetAccountPageState extends State<AssetAccountPage> {
           '${entry.businessDate} · ${entry.component == 'fee' ? '手续费' : category?.name ?? '本金'}',
       subtitle: entry.detailAvailable
           ? [
-              if (entry.note!.isNotEmpty) entry.note!,
+              if (noteLine(entry.note!).isNotEmpty) noteLine(entry.note!),
               if (tags.isNotEmpty) tags.join('、'),
               if (!canOpen) '同步后可打开账单',
             ].join(' · ')

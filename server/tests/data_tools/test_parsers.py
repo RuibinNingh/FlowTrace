@@ -6,7 +6,14 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from flowtrace_server.imports.parsers import HEADERS, ImportFormatError, parse_csv, parse_json
+from flowtrace_server.exports.service import json_bytes, xlsx_bytes
+from flowtrace_server.imports.parsers import (
+    HEADERS,
+    ImportFormatError,
+    parse_csv,
+    parse_json,
+    parse_xlsx,
+)
 from flowtrace_server.imports.qianji_template import TemplateMapping, parse_qianji_csv
 from flowtrace_server.imports.schemas import ImportDocument
 
@@ -48,6 +55,20 @@ def test_raw_money_and_field_absence_survive_json():
 def test_bad_json_rejected(bad):
     with pytest.raises((ImportFormatError, ValidationError)):
         parse_json(bad)
+
+
+def test_a_note_keeps_its_line_breaks_through_json_excel_and_csv():
+    item = row()
+    item["payload"]["note"] = "第一行\n第二行，有逗号和\"引号\"\n\n最后一行"
+    document = {"format": "flowtrace-data-v1", "source_namespace": "synthetic", "rows": [item]}
+    exported = {"format": "flowtrace-export-v1", "document": document, "attachments": []}
+    cells = {**item, "payload": json.dumps(item["payload"], ensure_ascii=False)}
+    for parsed in (
+        parse_json(json_bytes(document)),
+        parse_xlsx(xlsx_bytes(exported), "synthetic").document,
+        parse_csv(table([cells]), "synthetic").document,
+    ):
+        assert parsed.rows[0].payload["note"] == item["payload"]["note"]
 
 
 def test_csv_row_error_has_location_and_no_partial_document():

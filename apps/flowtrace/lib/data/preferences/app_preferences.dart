@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money/money.dart';
+import '../../domain/search/note_text.dart';
 
 enum IncomeExpenseColors { expenseRed, incomeRed }
 
@@ -232,7 +233,10 @@ class BillPresentation {
     required String category,
     String? parentCategory,
     String note = '',
+    Iterable<String> searchWords = const [],
   }) {
+    // A note may span several lines; a list row has room for one.
+    final line = noteLine(note, words: searchWords);
     final full =
         preferences.showFullCategory &&
             parentCategory != null &&
@@ -240,14 +244,14 @@ class BillPresentation {
             parentCategory != category
         ? '$parentCategory / $category'
         : category;
-    final useNote = preferences.preferNote && note.trim().isNotEmpty;
+    final useNote = preferences.preferNote && line.isNotEmpty;
     return BillPresentation(
-      title: useNote ? note : full,
+      title: useNote ? line : full,
       subtitle: useNote
           ? full
-          : note.isEmpty
+          : line.isEmpty
           ? null
-          : note,
+          : line,
     );
   }
 }

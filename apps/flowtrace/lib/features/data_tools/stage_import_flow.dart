@@ -2039,8 +2039,10 @@ class StageImportFlow extends ChangeNotifier {
                 _jobs?.forAction('preview')?.status == 'succeeded')) ||
         (status == 'ready' && _previewVersion != record.version) ||
         // The job can finish between reading the stage and reading its jobs.
-        (status == 'ready' && _jobs?.forAction('apply')?.status == 'succeeded') ||
-        (status == 'applied' && _jobs?.forAction('undo')?.status == 'succeeded') ||
+        (status == 'ready' &&
+            _jobs?.forAction('apply')?.status == 'succeeded') ||
+        (status == 'applied' &&
+            _jobs?.forAction('undo')?.status == 'succeeded') ||
         _jobs?.active == true;
   }
 

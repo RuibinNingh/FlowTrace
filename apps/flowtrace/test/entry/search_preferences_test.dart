@@ -146,14 +146,12 @@ void main() {
           find.byKey(const ValueKey('search-bill-$_bill')),
         );
         expect(row.title, '合成隐私晚餐');
-        expect(row.subtitle, '2026-11-15 · 餐饮 / 晚餐');
+        expect(row.subtitle, '餐饮 / 晚餐');
+        expect(find.textContaining('11月15日'), findsOneWidget);
         expect(row.leading, isNull);
         expect(
-          tester
-              .widget<Text>(find.text('CNY 90,071,992,547,409.93'))
-              .style!
-              .color,
-          app.preferences.value.expenseColor,
+          tester.widget<Text>(find.text('−90,071,992,547,409.93')).style!.color,
+          FlowTokens.light.income,
         );
         await tester.tap(find.byKey(const ValueKey('search-bill-$_bill')));
         await tester.pumpAndSettle();
@@ -321,7 +319,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('CNY 90,071,992,547,409.93'), findsOneWidget);
+        expect(find.text('−90,071,992,547,409.93'), findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
         await _close(tester, app);

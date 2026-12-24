@@ -14,6 +14,24 @@ EdgeInsets ftPagePadding(
   return EdgeInsets.fromLTRB(x, top, x, bottom);
 }
 
+/// 把 [marks] 标出的文字加上强调色浅底，其余原样。
+TextSpan ftMarked(BuildContext context, String text, List<(int, int)> marks) {
+  if (marks.isEmpty) return TextSpan(text: text);
+  final style = TextStyle(
+    backgroundColor: context.ft.accent.withValues(alpha: .2),
+  );
+  final spans = <TextSpan>[];
+  var at = 0;
+  for (final (start, end) in marks) {
+    if (start < at || end > text.length) continue;
+    if (start > at) spans.add(TextSpan(text: text.substring(at, start)));
+    spans.add(TextSpan(text: text.substring(start, end), style: style));
+    at = end;
+  }
+  if (at < text.length) spans.add(TextSpan(text: text.substring(at)));
+  return TextSpan(children: spans);
+}
+
 /// 日表头：“今天 12月20日 周日 ……… 支出 48.00 收入 200.00”，下方 1px 细线。
 class FtDayHeader extends StatelessWidget {
   const FtDayHeader({
@@ -88,6 +106,9 @@ class FtLedgerRow extends StatefulWidget {
     this.onLongPress,
     this.highlight = false,
     this.divider = true,
+    this.tags = const [],
+    this.titleMarks = const [],
+    this.subtitleMarks = const [],
     super.key,
   });
 
@@ -106,6 +127,12 @@ class FtLedgerRow extends StatefulWidget {
 
   /// 行底部是否画细线（从字标右侧开始）。
   final bool divider;
+
+  /// 标题后的用户标签（搜索结果里显示），放不下时截断。
+  final List<String> tags;
+
+  /// 标题、副标题里要标出来的 [起, 止) 位置（搜索命中的文字）。
+  final List<(int, int)> titleMarks, subtitleMarks;
 
   @override
   State<FtLedgerRow> createState() => _FtLedgerRowState();
@@ -166,13 +193,17 @@ class _FtLedgerRowState extends State<FtLedgerRow>
                   Row(
                     children: [
                       Flexible(
-                        child: Text(
-                          widget.title,
+                        child: Text.rich(
+                          ftMarked(context, widget.title, widget.titleMarks),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: FlowText.body.copyWith(color: t.ink),
                         ),
                       ),
+                      for (final tag in widget.tags) ...[
+                        const SizedBox(width: 6),
+                        Flexible(child: FtTag('#$tag')),
+                      ],
                       if (widget.tag != null) ...[
                         const SizedBox(width: 6),
                         FtTag(widget.tag!),
@@ -180,8 +211,8 @@ class _FtLedgerRowState extends State<FtLedgerRow>
                     ],
                   ),
                   if (widget.subtitle != null && widget.subtitle!.isNotEmpty)
-                    Text(
-                      widget.subtitle!,
+                    Text.rich(
+                      ftMarked(context, widget.subtitle!, widget.subtitleMarks),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: FlowText.captionSmall.copyWith(color: t.ink2),

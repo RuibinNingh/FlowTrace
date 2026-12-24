@@ -15,6 +15,7 @@ import '../../data/local/local_repository.dart';
 import '../../data/sync/snapshot_protocol.dart';
 import '../../data/sync/sync_engine.dart';
 import '../../data/sync/sync_store.dart';
+import '../../domain/search/note_text.dart';
 
 class SyncPage extends StatefulWidget {
   const SyncPage({required this.app, required this.engine, super.key});
@@ -589,7 +590,7 @@ String _recordLabel(Map<String, Object?> raw) {
   final data = payload is Map<String, Object?> ? payload : raw;
   final words = [
     data['name'],
-    data['note'],
+    if (data['note'] is String) noteLine(data['note']! as String),
     data['business_date'],
   ].whereType<String>().where((v) => v.isNotEmpty).toList();
   final money = data['money'];

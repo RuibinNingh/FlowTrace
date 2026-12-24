@@ -150,13 +150,18 @@ final class BillQueryCurrencyTotals {
 final class BillQueryResult {
   BillQueryResult({
     required List<LedgerEntity> bills,
+    required List<String> dates,
     required Map<String, BillQueryCurrencyTotals> totalsByCurrency,
     required Map<String, String> issues,
   }) : bills = List.unmodifiable(bills),
+       dates = List.unmodifiable(dates),
        ids = List.unmodifiable(bills.map((bill) => bill.id)),
        totalsByCurrency = Map.unmodifiable(totalsByCurrency),
        issues = Map.unmodifiable(issues);
   final List<LedgerEntity> bills;
+
+  /// The business date of each bill, already decoded for grouping by day.
+  final List<String> dates;
   final List<String> ids;
   Set<String> get idSet => Set.unmodifiable(ids);
   final Map<String, BillQueryCurrencyTotals> totalsByCurrency;
@@ -456,6 +461,7 @@ BillQueryResult queryBills(
   }
   return BillQueryResult(
     bills: [for (final bill in matches) bill.entity],
+    dates: [for (final bill in matches) bill.date],
     totalsByCurrency: totals,
     issues: issues,
   );

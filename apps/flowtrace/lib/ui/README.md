@@ -66,6 +66,9 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtSegmented<T>` | 二到四选一（月/年、支出/收入/转账） |
 | `FtFilterChip` + `FtChipRow` | 列表上方的筛选（带计数） |
 | `FtPillButton` | 一行轻量选项按钮（日期、账户、更多） |
+| `FtNoteField` | 可以换行的备注：回车换行，一到五行，Ctrl+回车触发 `onSubmit` |
+| `FtTagChip` | 用户标签：颜色圆点 + 名称；`selected` 带“×”，`create` 是“＋标签 / 新建” |
+| `FtConditionChip` | 搜索条件：点文字改回普通词，点“×”去掉 |
 | `FtTag` | 小标签：同名 / 将新建（`FtTagTone.accent`）/ 退款 / 有冲突（`danger`） |
 | `FtRankItem` | 分类排行行 |
 | `FtBarChart` + `FtBar` | 每日 / 每月柱状图（自带提示、截断、键盘） |
@@ -112,6 +115,8 @@ FtLedgerRow(
   onTap: () => _open(bill),
 ),
 ```
+
+搜索结果用 `titleMarks` / `subtitleMarks` 标出命中的文字，`tags` 显示用户标签。带换行的备注先用 `noteLine`（`domain/search/note_text.dart`）取一行，`BillPresentation` 已经这样做。
 
 收入：`FtGlyph(..., tone: FtGlyphTone.income)` + `FtAmount('+200.00', tone: FtTone.income)`。
 

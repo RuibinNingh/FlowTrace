@@ -116,6 +116,11 @@ final class LedgerView {
   List<LedgerEntity> get budgets => List.unmodifiable(
     _entities.where((entity) => entity.type == 'budget' && !entity.deleted),
   );
+
+  /// Every live tag, archived ones included, whatever the query asked for.
+  List<LedgerEntity> get allTags => List.unmodifiable(
+    _entities.where((entity) => entity.type == 'tag' && !entity.deleted),
+  );
   final Map<String, LedgerBalance> balances;
   final Map<String, String> scopeRoles;
   String? roleFor(String scopeId) => scopeRoles[scopeId];

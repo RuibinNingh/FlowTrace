@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-12-24 新增 `FtNoteField`、`FtTagChip`、`FtConditionChip`（`ft_input.dart`）；`FtLedgerRow` 可以显示用户标签和标出命中文字；`FtTag` 过长时省略。
+
 2026-12-20 FtPillButton 支持长按。showFtToast 显式使用浮动样式，操作提示也在 3.2 秒后消失。账单的短时撤销统一走 features/shared/bill_undo.dart。
 
 2026-12-20 建立。`FlowTokens`（`ThemeExtension`）提供亮/暗两套颜色；`FlowText`、`FlowSpace`、`FlowRadius`、`FlowMotion`、`FlowLayout`（880 宽屏断点）提供字体、间距、圆角、时长和布局常量。`AppTheme.build` 由令牌显式生成 `ColorScheme` 和全部常用 Material 控件主题，所以尚未迁移的旧页面也自动换成新底色、按钮、输入框、对话框和弹层样式。数字和拉丁字母使用内置 Manrope（OFL，来源与 hash 见 `assets/fonts/README.md`），中文回落到内置 Noto Sans CJK SC Regular；中文粗体依赖引擎合成，未另带 Medium 字重。

@@ -9,6 +9,7 @@ import '../../data/data_tools/stage_import_mutation_models.dart';
 import '../../data/data_tools/stage_import_requirements.dart';
 import '../../data/data_tools/stage_import_store.dart';
 import '../../data/data_tools/stage_import_summary.dart';
+import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
 import '../shared/money_format.dart';
 import 'stage_import_flow.dart';
@@ -1273,14 +1274,16 @@ final class StageViews {
           if (sourcePayload['business_date'] is String)
             stageDay(sourcePayload['business_date'] as String),
           flow.resourceName(sourcePayload['category_id'] as String?) ??
-              (sourcePayload['note'] is String ? sourcePayload['note'] : ''),
-        ].where((part) => '$part'.isNotEmpty).join(' ');
+              (sourcePayload['note'] is String
+                  ? noteLine(sourcePayload['note'] as String)
+                  : ''),
+        ].where((part) => part.isNotEmpty).join(' ');
       }
     }
     final subtitle = [
       if (date is String) stageDay(date),
       ?original,
-      if (note is String && note.trim().isNotEmpty) note.trim(),
+      if (note is String && note.trim().isNotEmpty) noteLine(note),
       ?account,
     ].join(' · ');
     Money? money;

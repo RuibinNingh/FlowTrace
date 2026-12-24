@@ -8,6 +8,7 @@ import '../../data/ledger/ledger_query.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/timezone_rules.dart';
+import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
 import '../assets/assets_page.dart';
 import '../drafts/drafts_page.dart';
@@ -292,7 +293,12 @@ class _HomePageState extends State<HomePage> {
                   for (final draft in drafts)
                     FtLedgerRow(
                       key: ValueKey('draft-${draft.id}'),
-                      title: draft.payload['note'] as String? ?? '没记完的账单',
+                      title:
+                          noteLine(
+                            draft.payload['note'] as String? ?? '',
+                          ).isEmpty
+                          ? '没记完的账单'
+                          : noteLine(draft.payload['note']! as String),
                       subtitle:
                           '${draft.payload['business_date'] ?? ''} · ${_preferences.hideAmounts ? '金额已隐藏' : draft.ui['expression'] ?? ''}',
                       onTap: () async {

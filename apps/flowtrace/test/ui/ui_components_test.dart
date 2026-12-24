@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowtrace/app/app_theme.dart';
 import 'package:flowtrace/ui/ui.dart';
@@ -51,6 +52,51 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('tag, condition and note controls stay usable at large text', (
+    tester,
+  ) async {
+    final note = TextEditingController();
+    addTearDown(note.dispose);
+    var submitted = 0, removed = 0, reverted = 0;
+    await _pump(
+      tester,
+      Column(
+        children: [
+          Wrap(
+            children: [
+              FtTagChip('很长很长很长很长很长的标签名称', color: '#2279D7', onTap: () {}),
+              FtTagChip('坏颜色', color: 'bad', selected: true, onTap: () {}),
+              FtConditionChip(
+                '11月1日 – 11月30日',
+                hint: '上个月',
+                onTap: () => reverted++,
+                onRemove: () => removed++,
+              ),
+            ],
+          ),
+          FtNoteField(controller: note, onSubmit: () => submitted++),
+          const FtLedgerRow(
+            title: '餐饮',
+            subtitle: '发票已开',
+            subtitleMarks: [(0, 2)],
+            tags: ['出差', '一个非常非常长的标签名称'],
+          ),
+        ],
+      ),
+      width: 360,
+      textScale: 1.8,
+    );
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await tester.tap(find.textContaining('11月1日'));
+    expect((removed, reverted), (1, 1));
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(submitted, 1);
+    expect(find.textContaining('发票已开'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   test('glyph uses a whole grapheme', () {
     expect(FtGlyph.glyphFor('👩‍🍳餐饮'), '👩‍🍳');
     expect(FtGlyph.glyphFor('工资', 'e\u0301'), 'e\u0301');

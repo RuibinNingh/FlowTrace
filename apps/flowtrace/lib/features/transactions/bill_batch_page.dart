@@ -7,6 +7,7 @@ import '../../core/config/data_space.dart';
 import '../../core/money/money.dart';
 import '../../data/ledger/ledger_batch.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../domain/search/note_text.dart';
 
 class BillBatchPage extends StatefulWidget {
   const BillBatchPage({
@@ -64,7 +65,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
         ? const BillChange.unchanged()
         : _noteMode == 'clear'
         ? const BillChange.clear()
-        : BillChange.set(_note.text),
+        : BillChange.set(normalizeNote(_note.text)),
     tagIds: _tagMode == 'unchanged'
         ? const BillChange.unchanged()
         : _tagMode == 'clear'
@@ -154,7 +155,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        '${item.before['business_date'] ?? ''} · ${item.before['note'] ?? ''}',
+                                        '${item.before['business_date'] ?? ''} · ${noteLine(item.before['note'] as String? ?? '')}',
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -374,13 +375,10 @@ class _BillBatchPageState extends State<BillBatchPage> {
                             if (_noteMode == 'set')
                               Padding(
                                 padding: const EdgeInsets.only(top: 12),
-                                child: TextField(
-                                  key: const Key('batch-note'),
+                                child: FtNoteField(
+                                  fieldKey: const Key('batch-note'),
                                   controller: _note,
-                                  maxLength: 2000,
-                                  decoration: const InputDecoration(
-                                    labelText: '新备注',
-                                  ),
+                                  label: '新备注',
                                 ),
                               ),
                             const SizedBox(height: 16),
