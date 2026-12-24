@@ -132,11 +132,71 @@ const url = pathToFileURL(path.join(root, 'AI/plans/feature-upgrade/prototype/in
     if (viewport === desk) assert.equal(await p.app.locator('.ft-sheet').evaluate((el) => getComputedStyle(el).backdropFilter), 'none', '电脑端弹窗是纸面');
     await p.close();
   }
+  /* 手机导航的玻璃水滴：点击、按住拖动、键盘、关闭动效、磨砂、关闭玻璃 */
+  async function nav(tweaks, tag) {
+    const p = await open({ glass: 'on', ...tweaks }, phone);
+    const lens = p.app.locator('.up-lens'), bar = await p.app.locator('.ft-tabbar').boundingBox();
+    const active = () => p.app.locator('.ft-tab.is-active').innerText();
+    const state = () => p.page.evaluate(() => { const l = window.__apps[0].lens; return { x: l.x.at, to: l.x.to, up: l.lift.at, tab: l.mid(l.tabs.find((t) => t.classList.contains('is-active'))) }; });
+    const at = (i) => bar.x + bar.width * (0.1 + 0.2 * i), y = bar.y + bar.height / 2;
+    const landed = async (name) => {
+      await p.page.waitForTimeout(900);
+      const now = await state();
+      assert.equal(await active(), name);
+      assert.ok(Math.abs(now.x - now.tab) < 0.5 && now.up === 0, `水滴落在“${name}”上`);
+      assert.equal(await lens.evaluate((el) => el.style.backdropFilter), 'none');
+    };
+    const fab = await p.app.locator('.ft-fab').boundingBox();
+    assert.ok(Math.abs(fab.x + fab.width / 2 - bar.x - bar.width / 2) < 1, '“记一笔”在正中');
+    await p.page.mouse.click(at(4), y);
+    await landed('我的');
+    await p.page.mouse.move(at(4), y);
+    await p.page.mouse.down();
+    await p.page.mouse.move(at(2) + 14, y, { steps: 6 });
+    await p.shot(tag + '-over-add');
+    await p.page.mouse.move(at(1) + 20, y, { steps: 8 });
+    await p.page.waitForTimeout(500);
+    assert.equal(await active(), '我的', '松手前不切换');
+    if (!tweaks.motion && tweaks.glass !== 'frost') {
+      assert.ok((await state()).up > 0.95, '按住时浮起');
+      assert.match(await lens.evaluate((el) => el.style.backdropFilter), /lg-drop/);
+    }
+    await p.shot(tag + '-drag');
+    await p.page.mouse.up();
+    await landed('统计');
+    await p.page.mouse.down();
+    await p.page.mouse.move(at(2) + 6, y, { steps: 6 });
+    await p.page.mouse.up();
+    await landed('资产');
+    assert.equal(await p.app.locator('.ft-overlay').count(), 0, '在“+”上松手只切换页面，不打开记一笔');
+    await p.act('tab', 'stats');
+    await landed('统计');
+    await p.app.locator('.ft-tab', { hasText: '资产' }).focus();
+    await p.page.keyboard.press('Enter');
+    await landed('资产');
+    await p.act('entry');
+    assert.ok(await lens.isHidden(), '弹层打开时收起水滴');
+    await p.act('close');
+    await p.page.waitForTimeout(400);
+    assert.ok(await lens.isVisible());
+    await p.close();
+  }
+  async function navOff() {
+    const p = await open({}, phone);
+    assert.ok(await p.app.locator('.up-lens').isHidden());
+    const fab = await p.app.locator('.ft-fab').boundingBox(), bar = await p.app.locator('.ft-tabbar').boundingBox();
+    assert.ok(Math.abs(fab.x + fab.width / 2 - bar.x - bar.width / 2) < 1, '关闭玻璃时“记一笔”仍在中间');
+    await p.act('tab', 'stats');
+    assert.equal(await p.app.locator('.ft-tab.is-active').innerText(), '统计');
+    await p.close();
+  }
   const dark = { theme: 'dark' }, wide = { view: 'desk' };
   await Promise.all([notes({}, phone, 'phone-light'), search({}, phone, 'phone-light'), ai({}, phone, 'phone-light')]);
   await Promise.all([notes({ ...wide, ...dark }, desk, 'desk-dark'), search({ ...wide }, desk, 'desk-light'), ai({ ...wide, ...dark }, desk, 'desk-dark')]);
   await Promise.all([glass({}, phone, 'glass-phone-light'), glass(dark, phone, 'glass-phone-dark'), glass(wide, desk, 'glass-desk-light')]);
   await Promise.all([glass({ ...wide, ...dark, wall: 'dusk' }, desk, 'glass-desk-dark'), glass({ ...wide, shell: 'web' }, desk, 'glass-web-light')]);
+  await Promise.all([nav({}, 'nav-light'), nav(dark, 'nav-dark')]);
+  await Promise.all([nav({ motion: 'off' }, 'nav-still'), nav({ glass: 'frost' }, 'nav-frost'), navOff()]);
   await browser.close();
   assert.deepEqual(errors, []);
   console.log('prototype ok', out);

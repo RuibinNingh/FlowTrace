@@ -40,12 +40,18 @@
     setTweaks(t) {
       super.setTweaks(t);
       this.el.dataset.glass = t.glass;
-      if (this.s) { this.render(); G.paint(this.el, t.glass); }
+      if (this.s) { this.render(); G.paint(this.el, t.glass); this.lens.sync(); }
     }
     render() {
+      const order = ['home', 'stats', 'assets', 'me'], from = this.shownTab;
       super.render();
+      this.shownTab = this.s.page ? null : this.s.tab;
+      if (this.tweaks.glass !== 'off' && !this.desktop && from && this.shownTab && from !== this.shownTab) {
+        this.main.firstElementChild.classList.add(order.indexOf(from) < order.indexOf(this.shownTab) ? 'from-right' : 'from-left');
+      }
       this.el.classList.toggle('has-overlay', !!this.s.overlay);
       G.paint(this.el, this.tweaks.glass);
+      (this.lens ||= new window.FT_LENS(this)).sync();
       const area = this.overlayHost.querySelector('textarea');
       if (area) this.grow(area);
     }
