@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'flow_tokens.dart';
 import 'ft_controls.dart';
+import 'ft_glass.dart';
 
 /// 空状态：一句标题、一句说明、最多一个主按钮（加一个文字按钮）。
 class FtEmpty extends StatelessWidget {
@@ -358,6 +359,9 @@ void showFtToast(
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   final wide = FlowLayout.isWide(context);
+  final t = context.ft;
+  // Only phones: on wide windows a toast stays paper, like dialogs.
+  final glass = !wide && context.glass != FtGlassMode.off;
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -367,6 +371,8 @@ void showFtToast(
         persist: false,
         duration: const Duration(milliseconds: 3200),
         width: wide ? 420 : null,
+        backgroundColor: glass ? t.ink.withValues(alpha: .86) : null,
+        shape: glass ? const StadiumBorder() : null,
         action: action == null
             ? null
             : SnackBarAction(label: action, onPressed: onAction ?? () {}),

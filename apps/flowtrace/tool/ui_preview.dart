@@ -1,6 +1,5 @@
 // Synthetic UI acceptance entry point. Never connects to an API or opens the
 // normal application database. Production builds continue to use lib/main.dart.
-import 'package:drift/wasm.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flowtrace/app/app_controller.dart';
@@ -10,11 +9,16 @@ import 'package:flowtrace/core/config/server_address.dart';
 import 'package:flowtrace/data/local/app_database.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
 
+import 'preview_host_native.dart'
+    if (dart.library.js_interop) 'preview_host_web.dart';
+import 'preview_steps.dart';
+
 String _id(int n) => '77777777-7777-4777-8777-${n.toString().padLeft(12, '0')}';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final run = Uri.base.queryParameters['run'];
+  final options = previewQuery(args);
+  final run = options['run'];
   if (run == null || !RegExp(r'^[a-z0-9-]{8,60}$').hasMatch(run)) {
     runApp(
       const MaterialApp(
@@ -23,12 +27,7 @@ Future<void> main() async {
     );
     return;
   }
-  final opened = await WasmDatabase.open(
-    databaseName: 'flowtrace-ui-preview-$run',
-    sqlite3Uri: Uri.parse('sqlite3.wasm'),
-    driftWorkerUri: Uri.parse('drift_worker.js'),
-  );
-  final app = AppController(AppDatabase(opened.resolvedExecutor))
+  final app = AppController(AppDatabase(await openPreviewDatabase(run)))
     ..space = DataSpace(
       server: ServerAddress.parse('http://127.0.0.1:18207'),
       serverInstanceId: 'synthetic-ui-preview',
@@ -41,12 +40,11 @@ Future<void> main() async {
   await app.preferences.initialize();
   await app.preferences.update(
     app.preferences.value.copyWith(
-      themeMode: Uri.base.queryParameters['theme'] == 'dark'
-          ? ThemeMode.dark
-          : ThemeMode.light,
+      themeMode: options['theme'] == 'dark' ? ThemeMode.dark : ThemeMode.light,
       groupThousands: true,
     ),
   );
+  await app.labs.setGlass(options['glass'] == 'on');
   await app.protection.initialize();
   final existing = await app.ledger.read(space);
   if (existing.books.isEmpty) {
@@ -193,4 +191,9 @@ Future<void> main() async {
     );
   }
   runApp(FlowTraceApp(controller: app));
+  final steps = options['steps'];
+  if (steps != null) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await playSteps(steps, (text) => previewReport(options, text));
+  }
 }

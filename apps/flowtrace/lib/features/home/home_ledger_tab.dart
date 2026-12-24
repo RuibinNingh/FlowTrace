@@ -208,13 +208,16 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
         (_prefs.showHomeSummary ||
             _prefs.showHomeBudget ||
             _prefs.showHomeTrend);
-    final list = RefreshIndicator(
+    Widget list(BuildContext context) => RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
         key: const Key('home-transactions-list'),
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 120),
+        padding: EdgeInsets.only(
+          top: MediaQuery.paddingOf(context).top,
+          bottom: 120,
+        ),
         children: [
           if (!wide && _prefs.showHomeSummary) _hero(context, query, report),
           if (!wide && !_prefs.showHomeSummary && _prefs.showHomeBudget)
@@ -236,26 +239,31 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
             key: const Key('home-desktop-panes'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: list),
+              Expanded(child: Builder(builder: list)),
               SizedBox(
                 width: FlowLayout.aside + FlowSpace.x8,
                 child: Scrollbar(
                   controller: _asideScroll,
                   child: SingleChildScrollView(
                     controller: _asideScroll,
-                    padding: const EdgeInsets.fromLTRB(0, 4, FlowSpace.x8, 80),
+                    padding: EdgeInsets.fromLTRB(
+                      0,
+                      FtBarLayout.floats(context) ? 20 : 4,
+                      FlowSpace.x8,
+                      80,
+                    ),
                     child: _aside(context, query, report),
                   ),
                 ),
               ),
             ],
           )
-        : list;
-    return Column(
-      children: [
-        top,
-        Expanded(child: body),
-      ],
+        : Builder(builder: list);
+    return FtBarLayout(
+      bar: top,
+      // The bar stays above the bills, so that they pass under it.
+      barRight: showAside ? FlowLayout.aside + FlowSpace.x8 : 0,
+      child: body,
     );
   }
 
@@ -267,7 +275,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     }
   }
 
-  Widget _topBar(BuildContext context, bool wide) {
+  FtTopBar _topBar(BuildContext context, bool wide) {
     final t = context.ft;
     final canMove = _mode != 'all';
     final atEnd =
@@ -285,6 +293,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
             )
           : null,
       titleWidget: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
             child: InkWell(
@@ -319,7 +328,6 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
               onPressed: atEnd ? null : () => _shiftPeriod(1),
               icon: const Icon(Icons.chevron_right_rounded),
             ),
-          const Spacer(),
         ],
       ),
       actions: [

@@ -11,6 +11,11 @@ const _patterns = {
   'fontSize: <number>': r'fontSize:\s*\d',
   'BoxShadow': r'BoxShadow\(',
   'LinearGradient': r'LinearGradient\(',
+  // Glass and menus have shared components; see README §四 4.8.
+  'BackdropFilter': r'BackdropFilter\(',
+  'FragmentProgram': r'Fragment(Program|Shader)',
+  'PopupMenuButton': r'PopupMenuButton[<(]',
+  'showMenu': r'(?<!\w)showMenu[<(]',
 };
 
 int _count(String text) {
@@ -55,11 +60,13 @@ void main() {
   test('style guard catches all forbidden families', () {
     expect(
       _count(
-        'Color(0xFFFFFFFF) Colors.black fontSize: 16 BoxShadow( LinearGradient(',
+        'Color(0xFFFFFFFF) Colors.black fontSize: 16 BoxShadow( LinearGradient( '
+        'BackdropFilter( FragmentProgram PopupMenuButton<String>( showMenu<int>(',
       ),
-      5,
+      9,
     );
     expect(_count('FlowText.body.copyWith(color: context.ft.ink)'), 0);
+    expect(_count('showFtMenu<int>( FtMenuButton<String>('), 0);
   });
 
   test('ui kit is exported from one barrel and documented', () {

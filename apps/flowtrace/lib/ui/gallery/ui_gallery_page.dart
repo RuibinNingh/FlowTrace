@@ -131,6 +131,19 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
           divider: false,
           onTap: () {},
         ),
+        const FtSectionHeader('菜单', caption: 'FtMenuButton'),
+        FtListItem(
+          title: '更多操作',
+          subtitle: '开启液态玻璃后，菜单是一小块玻璃',
+          trailing: FtMenuButton<int>(
+            tooltip: '示例菜单',
+            onSelected: (_) {},
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 1, child: Text('编辑')),
+              PopupMenuItem(value: 2, child: Text('复制')),
+            ],
+          ),
+        ),
         const FtSectionHeader('字标', caption: 'FtGlyph'),
         Padding(
           padding: ftPagePadding(context),

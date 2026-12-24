@@ -10,6 +10,7 @@ import '../core/config/server_address.dart';
 import '../data/local/app_database.dart';
 import '../data/local/local_repository.dart';
 import '../data/ledger/ledger_repository.dart';
+import '../data/preferences/labs_controller.dart';
 import '../data/preferences/preferences_controller.dart';
 import '../data/attachments/attachment_repository.dart';
 import '../data/attachments/attachment_transfer.dart';
@@ -49,6 +50,7 @@ final class AppController extends ChangeNotifier {
   final AppDatabase database;
   final LocalRepository repository;
   late final preferences = PreferencesController(repository);
+  late final labs = LabsController(repository);
   late final protection = ProtectionController(
     store: LocalProtectionStore(repository),
     supported: kIsWeb || defaultTargetPlatform == TargetPlatform.windows,
@@ -394,6 +396,7 @@ final class AppController extends ChangeNotifier {
       space = DataSpace.provisional(server);
       await repository.registerSpace(space!);
       await preferences.initialize();
+      await labs.initialize();
       await protection.initialize();
       await reloadDrafts();
       if (identity != null) unawaited(identity!.configure(space!.server));
@@ -607,6 +610,7 @@ final class AppController extends ChangeNotifier {
     identity?.dispose();
     preferences.removeListener(_preferencesChanged);
     preferences.dispose();
+    labs.dispose();
     protection.removeListener(autoSync.refresh);
     protection.dispose();
     autoSync.dispose();

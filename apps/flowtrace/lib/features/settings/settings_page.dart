@@ -59,6 +59,7 @@ class _SettingsPageState extends State<SettingsPage> {
     animation: Listenable.merge([
       widget.controller,
       if (widget.preferences != null) widget.preferences!,
+      widget.controller.labs,
     ]),
     builder: (context, _) => _scaffold(context),
   );
@@ -98,6 +99,24 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ],
+        const FtSectionHeader('实验室', caption: '还在试验，随时可以关掉'),
+        FtGroup(
+          children: [
+            FtSwitchItem(
+              key: const Key('labs-glass'),
+              title: '液态玻璃（测试版）',
+              subtitle: _glassNote(context),
+              value: widget.controller.labs.glass,
+              onChanged: (value) async {
+                try {
+                  await widget.controller.labs.setGlass(value);
+                } catch (_) {
+                  if (context.mounted) showFtToast(context, '没能保存，请再试一次。');
+                }
+              },
+            ),
+          ],
+        ),
         const FtSectionHeader('安全与账号'),
         FtGroup(
           children: [
@@ -161,6 +180,13 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     );
   }
+
+  String _glassNote(BuildContext context) => switch (context.glass) {
+    // Said plainly, so that nobody wonders why nothing bends.
+    FtGlassMode.frost => '这台设备上改用磨砂效果',
+    _ when kIsWeb => '导航、菜单像玻璃一样透出背后的内容。手机浏览器上可能会卡',
+    _ => '导航、菜单像玻璃一样透出背后的内容。只对这台设备生效',
+  };
 
   Future<void> _savePreferences(AppPreferences next) async {
     try {

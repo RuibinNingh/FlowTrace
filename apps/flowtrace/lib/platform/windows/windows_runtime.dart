@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
+import 'windows_runtime_channel.dart';
 
 /// The native runner owns the directory lease before any database is opened.
 /// There is deliberately no fallback: a missing channel must not open a second
 /// unlocked database or silently switch user data directories.
 abstract final class WindowsRuntime {
-  static const channel = MethodChannel('com.flowtrace/windows-runtime');
+  static const channel = windowsRuntimeChannel;
 
   static Future<Directory> dataDirectory() async {
     if (!Platform.isWindows) {

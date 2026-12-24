@@ -41,7 +41,9 @@ class MePage extends StatelessWidget {
         Expanded(
           child: ListView(
             key: const Key('me-list'),
-            padding: const EdgeInsets.only(bottom: 48),
+            padding: EdgeInsets.only(
+              bottom: 48 + MediaQuery.paddingOf(context).bottom,
+            ),
             children: [
               FtReadable(
                 child: Column(

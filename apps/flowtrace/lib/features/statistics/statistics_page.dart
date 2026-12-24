@@ -746,7 +746,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   // ---------------------------------------------------------------- 外壳
 
-  PreferredSizeWidget _topBar() {
+  FtTopBar _topBar() {
     final t = context.ft;
     final wide = FlowLayout.isWide(context);
     final q = _query;
@@ -762,6 +762,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
               icon: Icon(Icons.chevron_left_rounded, color: t.ink2),
             ),
       titleWidget: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
             child: InkWell(
@@ -811,7 +812,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
     );
   }
 
-  Widget _body(LedgerView view, LedgerEntity book, ReportResult? report) {
+  Widget _body(
+    BuildContext context,
+    LedgerView view,
+    LedgerEntity book,
+    ReportResult? report,
+  ) {
     final q = _query!;
     final prefs = _prefs;
     final Widget content;
@@ -850,9 +856,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
     } else {
       content = _statsView(view, report);
     }
+    final around = MediaQuery.paddingOf(context);
     return ListView(
       key: const Key('stats-list'),
-      padding: const EdgeInsets.only(bottom: FlowSpace.x12),
+      padding: EdgeInsets.only(
+        top: around.top,
+        bottom: FlowSpace.x12 + around.bottom,
+      ),
       children: [
         Padding(
           padding: ftPagePadding(context, top: 4, bottom: 4),
@@ -900,7 +910,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
               stream: _stream,
               builder: (context, reportSnapshot) => reportSnapshot.hasError
                   ? const FtEmpty(title: '统计暂时读不出来', message: '请返回后再试一次。')
-                  : _body(view, book, reportSnapshot.data),
+                  : _body(context, view, book, reportSnapshot.data),
+            );
+          }
+          if (FtBarLayout.floats(context)) {
+            return Scaffold(
+              body: FtBarLayout(bar: _topBar(), child: body),
             );
           }
           return Scaffold(appBar: _topBar(), body: body);

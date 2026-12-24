@@ -398,7 +398,7 @@ class StageImportPanelState extends State<StageImportPanel>
                 : const SizedBox.shrink(),
           ),
           if (showSteps)
-            PopupMenuButton<String>(
+            FtMenuButton<String>(
               key: const Key('import-menu'),
               tooltip: '更多',
               icon: const Icon(Icons.more_horiz_rounded),

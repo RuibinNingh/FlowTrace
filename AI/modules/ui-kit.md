@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-12-24 新增测试版液态玻璃，默认关闭。`FtGlass`（`ft_glass.dart`）截取背后一小块画面，交给 `shaders/ft_glass.frag` 折射，三端同一做法；`FtNavBar`（`ft_nav.dart`）、`FtMenuButton` / `showFtMenu`（`ft_menu.dart`）、`FtBarLayout`（`ft_page.dart`）和弹层、提示会按 `context.glass` 自己切换，页面不写玻璃代码。画面跟不上时自动退回磨砂。守门测试另外禁止页面直接使用 `BackdropFilter`、着色器、`PopupMenuButton` 和 `showMenu`。用法见组件库 README 4.8，证据见[本次记录](../logs/2026-12-24_feature-upgrade-glass.md)。
+
 2026-12-24 新增 `FtNoteField`、`FtTagChip`、`FtConditionChip`（`ft_input.dart`）；`FtLedgerRow` 可以显示用户标签和标出命中文字；`FtTag` 过长时省略。
 
 2026-12-20 FtPillButton 支持长按。showFtToast 显式使用浮动样式，操作提示也在 3.2 秒后消失。账单的短时撤销统一走 features/shared/bill_undo.dart。

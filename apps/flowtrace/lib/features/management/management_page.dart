@@ -433,7 +433,7 @@ class _ManagementPageState extends State<ManagementPage> {
                       _status(book),
                     ].where((s) => s.isNotEmpty).join(' · '),
                     onTap: () => _select(book.id),
-                    trailing: PopupMenuButton<String>(
+                    trailing: FtMenuButton<String>(
                       tooltip: '账本操作 ${book.name}',
                       onSelected: (action) {
                         if (action == 'edit') {
@@ -587,7 +587,7 @@ class _ManagementPageState extends State<ManagementPage> {
                   onTap: editable
                       ? () => _edit(view, item.type, entity: item, book: book)
                       : null,
-                  trailing: PopupMenuButton<String>(
+                  trailing: FtMenuButton<String>(
                     tooltip:
                         '${item.type == 'category' ? '分类' : '标签'}操作 ${item.name}',
                     onSelected: (action) {

@@ -53,6 +53,7 @@ class _HomePageState extends State<HomePage> {
   Set<String>? _knownBills;
   Set<String> _freshBills = const {};
   (int, bool)? _observed;
+  final _behindNav = FtGlassLink();
 
   AppPreferences get _preferences => widget.app.preferences.value;
   bool get _current =>
@@ -361,13 +362,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _billMenu(LedgerEntity bill, Offset position) async {
-    final box = Overlay.of(context).context.findRenderObject()! as RenderBox;
-    final action = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromRect(
-        Rect.fromLTWH(position.dx, position.dy, 1, 1),
-        Offset.zero & box.size,
-      ),
+    final action = await showFtMenu<String>(
+      context,
+      at: position & const Size(1, 1),
       items: const [
         PopupMenuItem(value: 'detail', child: Text('打开账单详情')),
         PopupMenuItem(value: 'day', child: Text('查看当天流水')),
@@ -460,6 +457,10 @@ class _HomePageState extends State<HomePage> {
               child: Focus(
                 autofocus: true,
                 child: Scaffold(
+                  extendBody: !wide && context.glass != FtGlassMode.off,
+                  backgroundColor: wide && context.glassPane
+                      ? Colors.transparent
+                      : null,
                   body: snapshot.hasError
                       ? const FtEmpty(
                           title: '本机账本读取失败',
@@ -487,20 +488,38 @@ class _HomePageState extends State<HomePage> {
                               ),
                             ),
                             VerticalDivider(width: 1, color: context.ft.line),
-                            Expanded(child: _content(view, selectedBook)),
+                            Expanded(
+                              child: ColoredBox(
+                                color: context.ft.ground,
+                                child: _content(view, selectedBook),
+                              ),
+                            ),
                           ],
                         )
-                      : SafeArea(
-                          bottom: false,
-                          child: _content(view, selectedBook),
+                      : FtGlassSource(
+                          link: _behindNav,
+                          child: SafeArea(
+                            bottom: false,
+                            child: FtNavShift(
+                              index: _tab.index,
+                              child: _content(view, selectedBook),
+                            ),
+                          ),
                         ),
                   bottomNavigationBar: wide || view == null
                       ? null
-                      : _BottomNav(
-                          tab: _tab,
-                          canEntry: canEntry,
-                          onTab: (tab) => setState(() => _tab = tab),
-                          onEntry: () => _entry(),
+                      : FtNavBar(
+                          behind: _behindNav,
+                          items: const [
+                            FtNavItem('流水'),
+                            FtNavItem('统计', key: Key('open-statistics')),
+                            FtNavItem('资产'),
+                            FtNavItem('我的'),
+                          ],
+                          selected: _tab.index,
+                          onSelected: (index) =>
+                              setState(() => _tab = HomeTab.values[index]),
+                          onAdd: canEntry ? () => _entry() : null,
                         ),
                 ),
               ),
@@ -608,120 +627,6 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// 手机底部导航：文字 + 当前项下方强调色圆点，中间是记一笔。
-class _BottomNav extends StatelessWidget {
-  const _BottomNav({
-    required this.tab,
-    required this.canEntry,
-    required this.onTab,
-    required this.onEntry,
-  });
-  final HomeTab tab;
-  final bool canEntry;
-  final ValueChanged<HomeTab> onTab;
-  final VoidCallback onEntry;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    Widget item(HomeTab value, String label, {Key? key}) {
-      final active = value == tab;
-      return Expanded(
-        child: Semantics(
-          selected: active,
-          button: true,
-          label: label,
-          excludeSemantics: true,
-          child: InkWell(
-            key: key,
-            onTap: () => onTab(value),
-            child: SizedBox(
-              height: 60,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Text(
-                    label,
-                    style: FlowText.caption.copyWith(
-                      color: active ? t.ink : t.ink2,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                  ),
-                  if (active)
-                    Positioned(
-                      bottom: 10,
-                      child: TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: 1),
-                        duration: FlowMotion.of(context, FlowMotion.base),
-                        curve: FlowMotion.ease,
-                        builder: (context, v, child) =>
-                            Transform.scale(scale: v, child: child),
-                        child: Container(
-                          width: 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: t.accent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: t.ground,
-        border: Border(top: BorderSide(color: t.line)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 60,
-          child: Row(
-            children: [
-              item(HomeTab.ledger, '流水'),
-              item(HomeTab.stats, '统计', key: const Key('open-statistics')),
-              Expanded(
-                child: Center(
-                  child: Tooltip(
-                    message: '记一笔（Ctrl+Alt+N）',
-                    child: Material(
-                      color: canEntry ? t.accent : t.surface2,
-                      borderRadius: BorderRadius.circular(FlowRadius.fab),
-                      child: InkWell(
-                        key: const Key('new-entry'),
-                        borderRadius: BorderRadius.circular(FlowRadius.fab),
-                        onTap: canEntry ? onEntry : null,
-                        child: SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: Icon(
-                            Icons.add_rounded,
-                            semanticLabel: '记一笔',
-                            color: canEntry ? t.onAccent : t.ink3,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              item(HomeTab.assets, '资产'),
-              item(HomeTab.me, '我的'),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 宽屏侧栏：Logo、记一笔、主导航、工具，底部同步状态和当前账本。
 class _Sidebar extends StatelessWidget {
   const _Sidebar({
@@ -759,7 +664,11 @@ class _Sidebar extends StatelessWidget {
                 height: 38,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: active ? t.surface2 : null,
+                  color: !active
+                      ? null
+                      : context.glassPane
+                      ? t.ink.withValues(alpha: .07)
+                      : t.surface2,
                   borderRadius: BorderRadius.circular(FlowRadius.segment + 1),
                 ),
                 child: Row(
@@ -790,8 +699,13 @@ class _Sidebar extends StatelessWidget {
             ),
           ),
         );
-    return SizedBox(
+    return Container(
       width: FlowLayout.sidebar,
+      color: context.glassPane
+          ? t.ground.withValues(
+              alpha: FlowGlass.paneTint(Theme.of(context).brightness),
+            )
+          : null,
       child: SafeArea(
         right: false,
         child: Padding(

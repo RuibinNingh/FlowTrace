@@ -2111,7 +2111,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _menu() => PopupMenuButton<String>(
+  Widget _menu() => FtMenuButton<String>(
     tooltip: '更多操作',
     enabled: !_busy,
     icon: const Icon(Icons.more_horiz_rounded),

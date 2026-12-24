@@ -14,6 +14,7 @@ import '../features/sync/sync_page.dart';
 import '../features/updates/update_prompt.dart';
 import '../platform/updates/client_updates.dart';
 import '../platform/web/update_bridge.dart';
+import '../platform/windows/window_material.dart';
 import '../ui/ui.dart';
 import '../ui/gallery/ui_gallery_page.dart';
 import '../data/preferences/preferences_scope.dart';
@@ -102,31 +103,43 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
         darkTheme: AppTheme.dark(),
         themeMode: controller.themeMode,
         navigatorObservers: [_navigation],
-        builder: (context, child) => AppProtectionGate(
-          controller: controller.protection,
-          child: Stack(
-            children: [
-              AbsorbPointer(
-                absorbing: controller.preparingUpdate,
-                child: ExcludeFocus(
-                  excluding: controller.preparingUpdate,
-                  child: child ?? const SizedBox.shrink(),
-                ),
-              ),
-              if (controller.preparingUpdate) ...[
-                ModalBarrier(dismissible: false, color: context.ft.scrim),
-                Center(
-                  child: Material(
-                    color: context.ft.surface,
-                    borderRadius: BorderRadius.circular(FlowRadius.dialog),
-                    child: Padding(
-                      padding: const EdgeInsets.all(FlowSpace.x6),
-                      child: Text('正在保存草稿并准备更新…', style: FlowText.body),
-                    ),
+        builder: (context, child) => ListenableBuilder(
+          listenable: controller.labs,
+          builder: (context, page) => WindowMaterial(
+            enabled: controller.labs.glass,
+            dark: Theme.of(context).brightness == Brightness.dark,
+            builder: (context, pane) => FtGlassHost(
+              enabled: controller.labs.glass,
+              pane: pane,
+              child: page!,
+            ),
+          ),
+          child: AppProtectionGate(
+            controller: controller.protection,
+            child: Stack(
+              children: [
+                AbsorbPointer(
+                  absorbing: controller.preparingUpdate,
+                  child: ExcludeFocus(
+                    excluding: controller.preparingUpdate,
+                    child: child ?? const SizedBox.shrink(),
                   ),
                 ),
+                if (controller.preparingUpdate) ...[
+                  ModalBarrier(dismissible: false, color: context.ft.scrim),
+                  Center(
+                    child: Material(
+                      color: context.ft.surface,
+                      borderRadius: BorderRadius.circular(FlowRadius.dialog),
+                      child: Padding(
+                        padding: const EdgeInsets.all(FlowSpace.x6),
+                        child: Text('正在保存草稿并准备更新…', style: FlowText.body),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         home: AnimatedBuilder(

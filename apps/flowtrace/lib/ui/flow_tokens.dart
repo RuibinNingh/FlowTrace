@@ -203,6 +203,94 @@ abstract final class FlowMotion {
       : value;
 }
 
+/// 测试版液态玻璃的参数。只由 `lib/ui/ft_glass*.dart` 使用。
+///
+/// 底色浓度按最不利的背景（浅色主题压在墨色上，深色主题压在浅字上）取值，
+/// 玻璃上的字仍能看清。
+@immutable
+final class FlowGlass {
+  const FlowGlass({
+    required this.tint,
+    required this.tintDark,
+    this.soften = 5,
+    this.bend = 24,
+    this.band = 28,
+    this.spread = .03,
+    this.saturation = 1.5,
+    this.solid = false,
+  });
+
+  /// 纸色底的浓度。
+  final double tint, tintDark;
+
+  /// 中间部分的模糊；0 表示不模糊，整块都折射（导航水滴）。
+  final double soften;
+  final double bend, band, spread, saturation;
+
+  /// 用墨色作底（轻提示）。
+  final bool solid;
+
+  static const nav = FlowGlass(
+    tint: .6,
+    tintDark: .66,
+    bend: 16,
+    spread: .015,
+    saturation: 1.4,
+  );
+  static const bar = FlowGlass(
+    tint: .62,
+    tintDark: .68,
+    band: 20,
+    bend: 12,
+    spread: .015,
+  );
+  static const menu = FlowGlass(tint: .66, tintDark: .72, soften: 7);
+  static const sheet = FlowGlass(tint: .8, tintDark: .84, soften: 14);
+  static const toast = FlowGlass(
+    tint: .78,
+    tintDark: .78,
+    soften: 12,
+    solid: true,
+  );
+  static const lens = FlowGlass(
+    tint: 0,
+    tintDark: 0,
+    soften: 0,
+    band: 58,
+    spread: .045,
+    saturation: 1.3,
+  );
+
+  /// 导航选中项下面那块底：先垫一层纸色，选中的彩色文字才压得住背后的内容。
+  static Color patch(FlowTokens t, double lift) => Color.alphaBlend(
+    t.ink.withValues(alpha: .08 - .07 * lift),
+    t.surface.withValues(alpha: .62 * (1 - lift)),
+  );
+
+  /// 导航选中项的文字：比强调色深一些。
+  static Color selected(FlowTokens t) => Color.lerp(t.accent, t.ink, .3)!;
+
+  static const double navHeight = 60;
+  static const double navSide = 14;
+  static const double navBottom = 24;
+  static const double barHeight = 44;
+  static const double barTop = 12;
+  static const double sheetSide = 8;
+  static const double sheetRadius = 34;
+
+  /// 侧栏盖在系统窗口材质上的纸色浓度。
+  static double paneTint(Brightness brightness) =>
+      brightness == Brightness.dark ? .5 : .42;
+
+  static Color shine(Brightness brightness) =>
+      Color.fromRGBO(255, 255, 255, brightness == Brightness.dark ? .42 : .95);
+  static Color shineEnd(Brightness brightness) =>
+      Color.fromRGBO(255, 255, 255, brightness == Brightness.dark ? .2 : .7);
+  static Color shadow(Brightness brightness) => brightness == Brightness.dark
+      ? const Color(0x66000000)
+      : const Color(0x261C1C1A);
+}
+
 /// 断点：按应用宽度，不按设备类型。
 abstract final class FlowLayout {
   static const double wide = 880;

@@ -52,6 +52,11 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtPage` | 所有二级页面：顶栏 + 可滚动内容（宽屏自动居中限宽）+ 可选底部操作栏 |
 | `FtTopBar` | 自己搭 `Scaffold` 时的顶栏；`actions` 放 `IconButton` |
 | `FtReadable` | 宽屏时把一块内容限宽居中 |
+| `FtBarLayout` | 顶栏 + 列表的主页面（流水、统计）：平时上下排，宽屏开玻璃时顶栏悬浮 |
+| `FtNavBar` + `FtNavItem` + `FtNavShift` | 手机底部导航和切换时的页面轻移；只在应用外壳用一次 |
+| `FtMenuButton` / `showFtMenu` | “更多”菜单和右键菜单；菜单项仍用 `PopupMenuItem` |
+| `FtGlass` + `FtGlassSource` + `FtGlassLink` | 玻璃底板和它背后的画面，见 4.8 |
+| `FtGlassHost` / `FtGlassTransitions` | 应用根部和主题里各放一个，页面不用管 |
 | `FtHeroBlock` + `FtHeroNumber` + `FtKeyValues` + `FtMeter` | 页面顶部的大数字区 |
 | `FtLabel` | 大数字上方的小标签 |
 | `FtDayHeader` | 列表分组头（日、月） |
@@ -179,8 +184,19 @@ FtGroup(children: [
 
 直接用 `TextField` / `DropdownButtonFormField`，主题已配好（`surface2` 底、无边框、聚焦时强调色描边）。不要再设 `border:` 或 `filled:`。
 
+### 4.8 液态玻璃（测试版）
+
+开关在“设置 → 实验室”，三端默认关闭，存在单独的 `app.labs.v1`。关闭时所有组件都走原来的纸面代码。
+
+- **页面不用写任何玻璃代码**：导航、工具条、弹层、菜单、轻提示的共享组件会自己切换。
+- 只有浮起来的层可以是玻璃；账单、金额、正文始终是纸面。宽屏的弹窗、记一笔和提示也保持纸面。
+- `context.glass` 是当前模式：`off` 关闭、`frost` 磨砂退路、`liquid` 折射。着色器加载失败或发布版连续掉帧时自动退回磨砂；系统开启高对比度时用实色。
+- 玻璃不能放在它自己折射的 `FtGlassSource` 里面。
+- 可能被悬浮导航或工具条盖住的主列表，要把 `MediaQuery.paddingOf(context)` 的上、下边距加进列表边距。
+
 ## 五、禁止事项
 
+- `lib/features/` 里不直接用 `BackdropFilter`、着色器、`PopupMenuButton` 和 `showMenu`。
 - `lib/features/` 里不写 `Color(0x…)`、`Colors.xxx`（`Colors.transparent` 除外）、裸数字 `fontSize:`、`BoxShadow`、`LinearGradient`。需要新颜色或字号先在 `flow_tokens.dart` 加令牌，并在设计规范登记。
 - 不用 `Card` 包列表；不用 `ListTile` 做账单行（用 `FtLedgerRow`）。
 - 不在每行重复“待同步”；同步状态只用 `FtSyncBadge` 放在顶栏或侧栏。

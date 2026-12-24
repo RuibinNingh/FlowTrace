@@ -16,6 +16,14 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+/// Material drawn by the system behind the window, Windows 11 22H2 and later.
+/// Older versions refuse the attribute.
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE 38
+#endif
+constexpr int kBackdropAuto = 0;
+constexpr int kBackdropMica = 2;
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 
 /// Registry key for app theme preference.
@@ -25,6 +33,7 @@ constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
+constexpr const wchar_t kTransparencyRegValue[] = L"EnableTransparency";
 
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
@@ -51,6 +60,21 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
     enable_non_client_dpi_scaling(hwnd);
   }
   FreeLibrary(user32_module);
+}
+
+void SetDarkFrame(HWND window, bool dark) {
+  BOOL value = dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &value,
+                        sizeof(value));
+}
+
+bool TransparencyEnabled() {
+  DWORD value = 0;
+  DWORD size = sizeof(value);
+  return RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
+                     kTransparencyRegValue, RRF_RT_REG_DWORD, nullptr, &value,
+                     &size) == ERROR_SUCCESS &&
+         value != 0;
 }
 
 }  // namespace
@@ -215,6 +239,9 @@ Win32Window::MessageHandler(HWND hwnd,
 
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
+      if (material_) {
+        SetDarkFrame(hwnd, material_dark_);
+      }
       return 0;
   }
 
@@ -270,6 +297,33 @@ bool Win32Window::OnCreate() {
 
 void Win32Window::OnDestroy() {
   // No-op; provided for subclasses.
+}
+
+bool Win32Window::SetMaterial(bool enabled, bool dark) {
+  HWND window = window_handle_;
+  if (window == nullptr) {
+    return false;
+  }
+  if (enabled && TransparencyEnabled()) {
+    const int backdrop = kBackdropMica;
+    const MARGINS whole = {-1, -1, -1, -1};
+    if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE,
+                                        &backdrop, sizeof(backdrop))) &&
+        SUCCEEDED(DwmExtendFrameIntoClientArea(window, &whole))) {
+      material_ = true;
+      material_dark_ = dark;
+      SetDarkFrame(window, dark);
+      return true;
+    }
+  }
+  const int backdrop = kBackdropAuto;
+  const MARGINS none = {0, 0, 0, 0};
+  DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop,
+                        sizeof(backdrop));
+  DwmExtendFrameIntoClientArea(window, &none);
+  material_ = false;
+  UpdateTheme(window);
+  return false;
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

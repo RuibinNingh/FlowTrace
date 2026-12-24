@@ -36,6 +36,21 @@ bool FlutterWindow::OnCreate() {
   runtime_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() == "setMaterial") {
+          const auto* values =
+              std::get_if<flutter::EncodableMap>(call.arguments());
+          const auto flag = [values](const char* name) {
+            if (values == nullptr) return false;
+            const auto found = values->find(flutter::EncodableValue(name));
+            const bool* value = found == values->end()
+                                    ? nullptr
+                                    : std::get_if<bool>(&found->second);
+            return value != nullptr && *value;
+          };
+          result->Success(flutter::EncodableValue(
+              SetMaterial(flag("enabled"), flag("dark"))));
+          return;
+        }
         if (call.method_name() != "dataDirectory") {
           result->NotImplemented();
           return;

@@ -71,6 +71,11 @@ class Win32Window {
   // Called when Destroy is called.
   virtual void OnDestroy();
 
+  // Lets the system draw its window material behind the content. Returns
+  // whether it is shown: false before Windows 11 22H2, or when the user has
+  // turned transparency effects off. Disabling restores the plain window.
+  bool SetMaterial(bool enabled, bool dark);
+
  private:
   friend class WindowClassRegistrar;
 
@@ -91,6 +96,10 @@ class Win32Window {
   static void UpdateTheme(HWND const window);
 
   bool quit_on_close_ = false;
+
+  // Whether the window material is shown, and in which theme.
+  bool material_ = false;
+  bool material_dark_ = false;
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;

@@ -220,7 +220,7 @@ class _AssetsPageState extends State<AssetsPage> {
             : null,
         icon: const Icon(Icons.add_rounded),
       ),
-      PopupMenuButton<String>(
+      FtMenuButton<String>(
         tooltip: '资产设置',
         icon: const Icon(Icons.more_horiz_rounded),
         onSelected: _open,
@@ -262,7 +262,10 @@ class _AssetsPageState extends State<AssetsPage> {
               } else {
                 body = ListView(
                   key: const Key('assets-list'),
-                  padding: const EdgeInsets.only(bottom: FlowSpace.x12),
+                  padding: EdgeInsets.only(
+                    bottom:
+                        FlowSpace.x12 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   children: [
                     for (final child in _content(context, data))
                       FtReadable(child: child),
@@ -470,7 +473,7 @@ class _AssetsPageState extends State<AssetsPage> {
             tone: owing ? FtTone.expense : FtTone.neutral,
           ),
           if (account.canEdit)
-            PopupMenuButton<String>(
+            FtMenuButton<String>(
               tooltip: '${account.name}操作',
               icon: Icon(Icons.more_vert_rounded, size: 18, color: t.ink3),
               onSelected: (action) async {

@@ -40,6 +40,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/ft_glass.frag
   assets:
     - assets/updates/ed25519.pub
     - assets/branding/flowtrace-icon.png

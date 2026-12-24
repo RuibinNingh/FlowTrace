@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'flow_tokens.dart';
 import 'ft_controls.dart';
+import 'ft_glass.dart';
+
+/// 正在显示的玻璃弹层数量；悬浮导航据此让开。
+final ftOpenSheets = ValueNotifier(0);
 
 /// 自适应弹层：手机从底部升起，宽屏（≥880）居中显示为 440 宽的对话框。
 ///
@@ -58,6 +62,21 @@ Future<T?> showFtSheet<T>(
       ),
     );
   }
+  if (context.glass != FtGlassMode.off) {
+    final behind = FtGlassSource.maybeOf(context);
+    ftOpenSheets.value++;
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: false,
+      backgroundColor: const Color(0x00000000),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .92,
+      ),
+      builder: (context) => _GlassSheet(behind: behind, child: frame(context)),
+    ).whenComplete(() => ftOpenSheets.value--);
+  }
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -67,6 +86,59 @@ Future<T?> showFtSheet<T>(
     ),
     builder: frame,
   );
+}
+
+/// 手机上的玻璃弹层：四边离开屏幕一点，浮在页面上。
+class _GlassSheet extends StatelessWidget {
+  const _GlassSheet({required this.behind, required this.child});
+  final FtGlassLink? behind;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(FlowGlass.sheetRadius);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        FlowGlass.sheetSide,
+        0,
+        FlowGlass.sheetSide,
+        FlowGlass.sheetSide + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: FtGlass(
+        style: FlowGlass.sheet,
+        radius: FlowGlass.sheetRadius,
+        sources: [?behind],
+        child: ClipRRect(
+          borderRadius: radius,
+          child: Material(
+            type: MaterialType.transparency,
+            child: MediaQuery.removePadding(
+              context: context,
+              removeBottom: true,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: SizedBox(
+                      width: 36,
+                      height: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.ft.lineStrong,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Flexible(child: child),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 弹层标题行：标题 + 关闭按钮。

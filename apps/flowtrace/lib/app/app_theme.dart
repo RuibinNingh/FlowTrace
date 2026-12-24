@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ui/flow_tokens.dart';
+import '../ui/ft_glass.dart';
 
 /// 由 [FlowTokens] 生成 Material 主题。
 ///
@@ -91,11 +92,21 @@ abstract final class AppTheme {
       visualDensity: VisualDensity.standard,
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.android: FtGlassTransitions(
+            FadeForwardsPageTransitionsBuilder(),
+          ),
+          TargetPlatform.windows: FtGlassTransitions(
+            FadeForwardsPageTransitionsBuilder(),
+          ),
+          TargetPlatform.linux: FtGlassTransitions(
+            FadeForwardsPageTransitionsBuilder(),
+          ),
+          TargetPlatform.macOS: FtGlassTransitions(
+            CupertinoPageTransitionsBuilder(),
+          ),
+          TargetPlatform.iOS: FtGlassTransitions(
+            CupertinoPageTransitionsBuilder(),
+          ),
         },
       ),
       appBarTheme: AppBarTheme(
