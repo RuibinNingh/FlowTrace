@@ -335,6 +335,7 @@ class FtListItem extends StatelessWidget {
   const FtListItem({
     required this.title,
     this.subtitle,
+    this.warning,
     this.value,
     this.leading,
     this.trailing,
@@ -346,6 +347,9 @@ class FtListItem extends StatelessWidget {
   });
   final String title;
   final String? subtitle, value;
+
+  /// 副标题下面的风险说明，用警示色。
+  final String? warning;
   final Widget? leading, trailing;
   final VoidCallback? onTap;
 
@@ -392,6 +396,11 @@ class FtListItem extends StatelessWidget {
                       subtitle!,
                       style: FlowText.captionSmall.copyWith(color: t.ink2),
                     ),
+                  if (warning != null)
+                    Text(
+                      warning!,
+                      style: FlowText.captionSmall.copyWith(color: t.danger),
+                    ),
                 ],
               ),
             ),
@@ -427,10 +436,11 @@ class FtSwitchItem extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.subtitle,
+    this.warning,
     super.key,
   });
   final String title;
-  final String? subtitle;
+  final String? subtitle, warning;
   final bool value;
 
   /// 为 null 时禁用。
@@ -442,6 +452,7 @@ class FtSwitchItem extends StatelessWidget {
     child: FtListItem(
       title: title,
       subtitle: subtitle,
+      warning: warning,
       chevron: false,
       onTap: onChanged == null ? null : () => onChanged!(!value),
       trailing: Switch.adaptive(value: value, onChanged: onChanged),

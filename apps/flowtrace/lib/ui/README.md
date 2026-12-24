@@ -68,6 +68,7 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtPillButton` | 一行轻量选项按钮（日期、账户、更多） |
 | `FtNoteField` | 可以换行的备注：回车换行，一到五行，Ctrl+回车触发 `onSubmit` |
 | `FtTagChip` | 用户标签：颜色圆点 + 名称；`selected` 带“×”，`create` 是“＋标签 / 新建” |
+| `FtCopyField` | 只读内容加“复制”：地址、密钥 |
 | `FtConditionChip` | 搜索条件：点文字改回普通词，点“×”去掉 |
 | `FtTag` | 小标签：同名 / 将新建（`FtTagTone.accent`）/ 退款 / 有冲突（`danger`） |
 | `FtRankItem` | 分类排行行 |

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/semantics.dart' show SemanticsHandle;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../features/ai_access/ai_access_page.dart';
 import '../features/drafts/drafts_page.dart';
 import '../features/home/home_page.dart';
 import '../features/settings/settings_page.dart';
@@ -194,6 +195,18 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
           ),
           if (controller.identity != null)
             '/data-tools': (_) => AppDataToolsPage(app: controller),
+          if (controller.identity != null)
+            '/ai-access': (context) {
+              final book = ModalRoute.of(context)?.settings.arguments;
+              return AiAccountGuard(
+                app: controller,
+                title: '连接 AI',
+                builder: (_) => AiAccessPage(
+                  app: controller,
+                  bookId: book is String ? book : null,
+                ),
+              );
+            },
           if (controller.identity != null)
             '/account': (_) => AccountPage(app: controller),
           if (controller.identity != null)

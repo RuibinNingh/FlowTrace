@@ -118,6 +118,19 @@ class MePage extends StatelessWidget {
                               arguments: 'export',
                             ),
                           ),
+                          if (identity.online &&
+                              identity.serverIdentity?.supports('mcp-v1') ==
+                                  true)
+                            FtListItem(
+                              key: const Key('me-ai'),
+                              title: '连接 AI',
+                              subtitle: '让 AI 帮你查账和记账',
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                '/ai-access',
+                                arguments: book?.id,
+                              ),
+                            ),
                         ],
                       ),
                     ],

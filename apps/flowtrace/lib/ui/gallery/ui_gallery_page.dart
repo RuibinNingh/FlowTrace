@@ -246,6 +246,14 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
           padding: ftPagePadding(context, top: 12),
           child: FtNoteField(controller: _note, hint: '备注，输入 # 加标签'),
         ),
+        const FtSectionHeader('可复制的内容', caption: 'FtCopyField'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: const FtCopyField(
+            label: '地址',
+            value: 'https://example.com/mcp',
+          ),
+        ),
         const FtSectionHeader('柱状图', caption: 'FtBarChart'),
         Padding(
           padding: ftPagePadding(context),
