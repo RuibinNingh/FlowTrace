@@ -25,6 +25,10 @@
   };
 
   class UpgradeApp extends Base {
+    constructor(...args) {
+      super(...args);
+      this.el.addEventListener('contextmenu', (e) => this.openRowMenu(e));
+    }
     reset() {
       super.reset();
       Object.assign(this.s, {
@@ -44,6 +48,21 @@
       G.paint(this.el, this.tweaks.glass);
       const area = this.overlayHost.querySelector('textarea');
       if (area) this.grow(area);
+    }
+    /* 顶栏右侧按钮放进一组，电脑端开启玻璃时成为一块悬浮玻璃 */
+    renderHome() {
+      return super.renderHome().replace(/(<button class="ft-icon-btn" data-act="view"[\s\S]*?)(<\/header>)/, '<span class="up-tools">$1</span>$2');
+    }
+    renderStats() {
+      return super.renderStats().replace('<div class="ft-seg" role="tablist">', '<div class="ft-seg up-tools" role="tablist">');
+    }
+    openRowMenu(e) {
+      const row = e.target.closest('.ft-row[data-id]');
+      if (!row || !this.desktop) return;
+      e.preventDefault();
+      const box = this.el.getBoundingClientRect(), k = box.width / this.el.offsetWidth;
+      const x = Math.min((e.clientX - box.left) / k, this.el.offsetWidth - 212), y = Math.min((e.clientY - box.top) / k, this.el.offsetHeight - 150);
+      this.set({ overlay: { type: 'rowmenu', id: row.dataset.id, x, y } });
     }
     toast(...args) {
       super.toast(...args);
@@ -255,10 +274,12 @@
     pageLab() {
       const on = this.tweaks.glass !== 'off';
       return `${this.top('实验室')}<div class="ft-narrow"><p class="ft-note" style="padding:4px var(--pad) 12px">还在打磨的功能，只影响这台设备，随时可以关掉。</p>
-        <div class="ft-group"><button class="ft-item" role="switch" aria-checked="${on}" data-act="glass"><span class="ft-item-main">液态玻璃<small>导航、弹层和提示变得通透${this.desktop ? '' : '，底部导航会悬浮起来'}</small><small>手机浏览器上可能会卡</small></span><span class="up-switch${on ? ' is-on' : ''}"></span></button></div></div>`;
+        <div class="ft-group"><button class="ft-item" role="switch" aria-checked="${on}" data-act="glass"><span class="ft-item-main">液态玻璃<small>${!this.desktop ? '导航、弹层和提示变得通透，底部导航会悬浮起来' : this.tweaks.shell === 'web' ? '顶部工具条悬浮起来，菜单变得通透' : '侧栏透出桌面壁纸的颜色，顶部工具条悬浮起来'}</small>${this.desktop ? '' : '<small>手机浏览器上可能会卡</small>'}</span><span class="up-switch${on ? ' is-on' : ''}"></span></button></div></div>`;
     }
 
     renderOverlay(ov) {
+      if (ov.type === 'rowmenu') return `<div class="ft-overlay is-clear" data-act="scrim"><div class="ft-menu is-row" style="left:${ov.x}px;top:${ov.y}px" data-act="noop" role="menu">
+        <button role="menuitem" data-act="detail" data-id="${ov.id}">打开账单详情</button><button role="menuitem" data-act="row-day" data-arg="${ov.id}">查看当天流水</button></div></div>`;
       const chosen = RISKY.filter((p) => this.s.draft.perms.includes(p.id));
       const list = (a) => `<ul class="up-risks">${a.map((p) => `<li><b>${p.name}</b>${p.risk}</li>`).join('')}</ul>`;
       const dialog = (title, body, actions, cls = '') => `<div class="ft-overlay is-center" data-act="scrim"><div class="ft-dialog ${cls}" data-act="noop" role="alertdialog" aria-label="${title}"><h3>${title}</h3>${body}<div class="ft-dialog-actions"><button class="ft-btn is-text" data-act="close">取消</button>${actions}</div></div></div>`;
@@ -334,6 +355,12 @@
         case 'tag-search': {
           const x = this.tag(arg);
           s.search = { q: '', book: 'daily', chips: [{ type: 'tag', word: '#' + x.name, id: x.id, label: '#' + x.name }] };
+          return this.set({ page: '搜索账单', overlay: null });
+        }
+        case 'row-day': {
+          const [, m, d] = s.txs.find((x) => x.id === arg).date.split('-').map(Number);
+          s.search = { q: `${m}月${d}日`, book: 'daily', chips: [] };
+          this.absorb(true);
           return this.set({ page: '搜索账单', overlay: null });
         }
         case 'eg': q.q = arg; this.absorb(true); return this.paintSearch();

@@ -89,6 +89,27 @@
   .ft-app:not([data-glass='off']):not(.is-pushed) .ft-toast { bottom: 102px; }
   .ft-app:not([data-glass='off']) .ft-sheet { width: calc(100% - 16px); margin: 0 8px 8px; border-radius: 34px; }
 }
+/* 电脑端：窗口材质由外壳提供，这里只管悬浮工具条和菜单；弹窗、记一笔和提示仍是纸面 */
+span.up-tools { display: inline-flex; align-items: center; gap: 8px; }
+.ft-app .ft-overlay.is-clear.is-clear { background: transparent; }
+.ft-menu.is-row { right: auto; transform-origin: top left; }
+@container app (min-width: 880px) {
+  .ft-app:not([data-glass='off']) .ft-overlay { background: var(--scrim); }
+  .ft-app:not([data-glass='off']) :is(.ft-sheet, .ft-dialog) { background: var(--surface); box-shadow: var(--shadow-pop); backdrop-filter: none; }
+  .ft-app:not([data-glass='off']) .ft-toast { background: var(--ink); box-shadow: none; backdrop-filter: none; }
+  .ft-app:not([data-glass='off']) .ft-menu { background: color-mix(in srgb, var(--surface) 66%, transparent); }
+  .ft-app:not([data-glass='off']) .ft-menu button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+  .ft-app:not([data-glass='off']) .ft-top:has(.ft-month) { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; pointer-events: none; padding: 12px calc(var(--pad) - 14px); }
+  .ft-app:not([data-glass='off']) .ft-top:has(.ft-month) > * { pointer-events: auto; }
+  .ft-app:not([data-glass='off']) :is(.ft-month, .up-tools) { height: 44px; margin: 0; padding: 0 4px; border-radius: 22px; gap: 2px; align-items: center; background: color-mix(in srgb, var(--surface) 58%, transparent); box-shadow: var(--glass-edge); }
+  .ft-app:not([data-glass='off']) :is(.ft-month, .up-tools) .ft-icon-btn { width: 36px; height: 36px; }
+  .ft-app:not([data-glass='off']) :is(.ft-month, .up-tools) .ft-icon-btn:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  .ft-app:not([data-glass='off']) .ft-seg.up-tools button { height: 36px; border-radius: 18px; color: var(--ink); }
+  .ft-app[data-glass='frost'] :is(.ft-month, .up-tools) { backdrop-filter: blur(20px) saturate(1.4); }
+  /* 首页：工具条停在账单列上方，账单才会从下面经过；右栏顺势上移 */
+  .ft-app:not([data-glass='off']) .ft-screen:has(.ft-home-aside) .ft-top { padding-right: calc(340px + 40px + var(--pad) * 2 - 14px); }
+  .ft-app:not([data-glass='off']) .ft-screen:has(.ft-home-aside):not(:has(.ft-banner)) .ft-home-aside { top: 16px; margin-top: -52px; }
+}
 @media (prefers-contrast: more) {
   .ft-app { --glass: var(--surface) !important; --glass-strong: var(--surface) !important; }
 }

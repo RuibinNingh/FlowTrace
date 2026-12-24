@@ -47,12 +47,14 @@
   window.FT_GLASS = {
     refract,
     paint(root, mode) {
-      root.querySelectorAll('.ft-tabbar, .ft-sheet, .ft-menu, .ft-dialog, .ft-toast').forEach((el) => {
+      // 电脑端只有悬浮工具条和菜单是玻璃；弹窗、记一笔和提示仍是纸面
+      const wide = root.clientWidth >= 880, used = wide ? '.ft-month, .up-tools, .ft-menu' : '.ft-tabbar, .ft-sheet, .ft-menu, .ft-dialog, .ft-toast';
+      root.querySelectorAll('.ft-month, .up-tools, .ft-tabbar, .ft-sheet, .ft-menu, .ft-dialog, .ft-toast').forEach((el) => {
         const w = el.offsetWidth, h = el.offsetHeight;
-        if (mode !== 'on' || !w || !h) { el.style.backdropFilter = ''; return; }
+        if (mode !== 'on' || !w || !h || !el.matches(used)) { el.style.backdropFilter = ''; return; }
         const big = el.matches('.ft-sheet, .ft-dialog');
         const r = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, w / 2, h / 2);
-        el.style.backdropFilter = refract ? `url(#${filterFor(w, h, r)}) blur(${big ? 12 : 1}px) saturate(1.5)` : 'blur(18px) saturate(1.5)';
+        el.style.backdropFilter = refract ? `url(#${filterFor(w, h, r)}) blur(${big ? 12 : !wide ? 1 : el.matches('.ft-menu') ? 5 : 2.5}px) saturate(1.5)` : 'blur(18px) saturate(1.5)';
       });
     },
   };

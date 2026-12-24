@@ -112,14 +112,31 @@ const url = pathToFileURL(path.join(root, 'AI/plans/feature-upgrade/prototype/in
     const p = await open({ ...tweaks, glass: 'on' }, viewport);
     await p.app.locator('.ft-main').evaluate((el) => (el.scrollTop = 430));
     await p.shot(tag + '-home');
+    if (viewport === desk) {
+      const row = p.app.locator('.ft-row').locator('visible=true').nth(7), at = await row.boundingBox();
+      await p.page.mouse.click(at.x + 260, at.y + 20, { button: 'right' });
+      const menu = await p.app.locator('.ft-menu').boundingBox();
+      assert.ok(Math.abs(menu.x - at.x - 260) < 6, '菜单出现在鼠标处');
+      await p.shot(tag + '-menu');
+      await p.act('row-day');
+      assert.equal(await p.app.locator('.up-cond').count(), 1);
+      assert.ok(await p.app.locator('[data-role="found"] .ft-row').count() > 0);
+      await p.act('tab', 'stats');
+      await p.app.locator('.ft-main').evaluate((el) => (el.scrollTop = 90));
+      await p.shot(tag + '-stats');
+      await p.act('tab', 'home');
+      await p.app.locator('.ft-main').evaluate((el) => (el.scrollTop = 430));
+    }
     await p.app.locator('.ft-row').locator('visible=true').nth(6).click();
     await p.shot(tag + '-sheet');
+    if (viewport === desk) assert.equal(await p.app.locator('.ft-sheet').evaluate((el) => getComputedStyle(el).backdropFilter), 'none', '电脑端弹窗是纸面');
     await p.close();
   }
   const dark = { theme: 'dark' }, wide = { view: 'desk' };
   await Promise.all([notes({}, phone, 'phone-light'), search({}, phone, 'phone-light'), ai({}, phone, 'phone-light')]);
   await Promise.all([notes({ ...wide, ...dark }, desk, 'desk-dark'), search({ ...wide }, desk, 'desk-light'), ai({ ...wide, ...dark }, desk, 'desk-dark')]);
   await Promise.all([glass({}, phone, 'glass-phone-light'), glass(dark, phone, 'glass-phone-dark'), glass(wide, desk, 'glass-desk-light')]);
+  await Promise.all([glass({ ...wide, ...dark, wall: 'dusk' }, desk, 'glass-desk-dark'), glass({ ...wide, shell: 'web' }, desk, 'glass-web-light')]);
   await browser.close();
   assert.deepEqual(errors, []);
   console.log('prototype ok', out);

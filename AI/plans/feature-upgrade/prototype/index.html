@@ -100,6 +100,25 @@
     .desk.dark .desk-bar { background: #1b1b1a; border-color: #2a2a28; color: #a19f97; }
     .desk.white .desk-bar { background: #f6f6f4; }
 
+    /* 模拟桌面壁纸和 Windows 窗口材质：只在开启玻璃且外壳为 Windows 时出现 */
+    .wall { --wp: linear-gradient(135deg, #1d4fb8, #58a6e8 45%, #c9e2f5 70%, #3b6fd0); border-radius: 18px; }
+    .wall[data-wall='dusk'] { --wp: linear-gradient(135deg, #5a2a6e, #d8647a 45%, #f6b27a 72%, #8c3d6b); }
+    .wall[data-wall='forest'] { --wp: linear-gradient(135deg, #17463a, #5f9e6c 45%, #d3dfa4 72%, #2d6a55); }
+    .wall.mica { padding: 40px; background: var(--wp); }
+    .wall.mica .desk { background: rgba(243, 242, 238, .84); backdrop-filter: blur(70px) saturate(1.3); }
+    .wall.mica .desk.dark { background: rgba(26, 26, 25, .82); }
+    .wall.mica .desk-bar { background: none; border-color: transparent; color: #45443f; }
+    .wall.mica .desk.dark .desk-bar { background: none; border-color: transparent; color: #c4c2ba; }
+    .wall.mica .ft-app { background: transparent; }
+    .wall.mica .ft-side { border: 0; }
+    .wall.mica .ft-side-item, .wall.mica .ft-side-label, .wall.mica .ft-side-foot { color: color-mix(in srgb, var(--ink) 78%, transparent); }
+    .wall.mica .ft-side-item:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+    .wall.mica .ft-side-item.is-active { color: var(--ink); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+    .wall.mica .ft-main { background: var(--ground); border-top-left-radius: 10px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); }
+    .desk-url { display: none; }
+    .desk.web .desk-name, .desk.web .ctl { display: none; }
+    .desk.web .desk-url { display: block; width: 420px; margin: 0 auto; padding: 3px 14px; border-radius: 12px; background: rgba(128,128,120,.16); text-align: center; }
+
     /* Tweaks */
     .tweaks {
       position: fixed; right: 20px; bottom: 20px; width: 280px; z-index: 100;
@@ -148,8 +167,8 @@
           <div class="cap">手机 · 390 × 844</div>
         </div>
         <div id="desk-wrap">
-          <div class="desk" id="desk">
-            <div class="desk-bar"><img src="../../../../apps/flowtrace/assets/branding/flowtrace-icon.png" alt="">流迹
+          <div class="wall" id="wall"><div class="desk" id="desk">
+            <div class="desk-bar"><img src="../../../../apps/flowtrace/assets/branding/flowtrace-icon.png" alt=""><span class="desk-name">流迹</span><span class="desk-url">浏览器里的流迹</span>
               <span class="ctl">
                 <span><svg width="10" height="10"><path d="M0 5h10"/></svg></span>
                 <span><svg width="10" height="10"><rect x=".5" y=".5" width="9" height="9"/></svg></span>
@@ -157,8 +176,8 @@
               </span>
             </div>
             <div class="ft-viewport" id="vp-desk"></div>
-          </div>
-          <div class="cap">桌面 / Web · 1280 × 800</div>
+          </div></div>
+          <div class="cap" id="desk-cap"></div>
         </div>
       </div>
     </div>
@@ -171,6 +190,8 @@
     <div class="tw-row"><label>密度</label><div class="seg" data-k="density"><button data-v="comfy">舒适</button><button data-v="compact">紧凑</button></div></div>
     <div class="tw-row"><label>动效</label><div class="seg" data-k="motion"><button data-v="on">开</button><button data-v="off">关</button></div></div>
     <div class="tw-row"><label>液态玻璃</label><div class="seg" data-k="glass"><button data-v="off">关闭</button><button data-v="on">液态</button><button data-v="frost">磨砂</button></div></div>
+    <div class="tw-row"><label>电脑端外壳</label><div class="seg" data-k="shell"><button data-v="win">Windows</button><button data-v="web">浏览器</button></div></div>
+    <div class="tw-row"><label>模拟壁纸（Windows 开启玻璃时）</label><div class="seg" data-k="wall"><button data-v="blue">蓝</button><button data-v="dusk">晚霞</button><button data-v="forest">森林</button></div></div>
     <div class="tw-row"><label>导入场景</label><div class="seg" data-k="scenario"><button data-v="ok">文件正常</button><button data-v="problem">有 2 行错误</button></div>
       <p class="tw-note">切换后从“我的 → 从钱迹导入”重新选择文件即可看到。</p></div>
   </aside>
@@ -187,8 +208,9 @@
       const KEY = 'flowtrace-upgrade-proto-v1';
       const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
       const t = Object.assign(
-        { theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', accent: 'brand', ground: 'paper', density: 'comfy', motion: 'on', glass: 'off', scenario: 'ok', view: innerWidth >= 1500 ? 'both' : 'phone' },
+        { theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', accent: 'brand', ground: 'paper', density: 'comfy', motion: 'on', glass: 'off', shell: 'win', wall: 'blue', scenario: 'ok', view: innerWidth >= 1500 ? 'both' : 'phone' },
         saved,
+        Object.fromEntries(new URLSearchParams(location.search)), // 例如 ?view=desk&glass=on
       );
       const apps = [new FlowApp(document.getElementById('vp-phone'), t), new FlowApp(document.getElementById('vp-desk'), t)];
 
@@ -203,6 +225,11 @@
           el.classList.toggle('dark', t.theme === 'dark');
           el.classList.toggle('white', t.ground === 'white');
         });
+        const web = t.shell === 'web', wall = document.getElementById('wall');
+        document.getElementById('desk').classList.toggle('web', web);
+        wall.classList.toggle('mica', t.glass !== 'off' && !web);
+        wall.dataset.wall = t.wall;
+        document.getElementById('desk-cap').textContent = (web ? '电脑浏览器' : 'Windows') + ' · 1280 × 800';
         apps.forEach((a) => a.setTweaks(t));
         paintSeg(document.getElementById('view'), t.view);
         paintSeg(document.getElementById('theme'), t.theme);
