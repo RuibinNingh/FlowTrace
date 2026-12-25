@@ -6,8 +6,8 @@
 
 从 0.1.4+5 开始，Windows 和 Android 在启动或回到前台时检查更新，也可在「设置 → 关于流迹 → 检查更新」手动检查。点「稍后再说」后，本次运行仍可在设置里重新打开。升级前先结束同步和导入，处理未保存的输入。个人账本保存在原来的数据位置，自建服务器设置不变。
 
-- **Windows x64**。首选[安装程序](https://home.ruibin-ningh.top:18473/downloads/0.2.1-8/FlowTrace-0.2.1-8-windows-x64-setup.exe)，双击即可安装或升级，旧版一直更新失败时也用它。需要免安装时，先正常退出旧版，再完整解压 [ZIP](https://home.ruibin-ningh.top:18473/downloads/0.2.1-8/FlowTrace-0.2.1-8-windows-x64.zip) 到能写入的独立文件夹，打开 `FlowTrace/flowtrace.exe`。保留清单和助手。不要把个人文件放进程序目录。以后确认更新后会自动下载、校验、替换并重启。旧程序留在旁边 `FlowTrace-update-*/previous`。该 Alpha 版没有 Authenticode 签名。
-- **Android**。旧版使用 [APK](https://home.ruibin-ningh.top:18473/downloads/0.2.1-8/FlowTrace-0.2.1-8-android.apk) 覆盖安装，保留原应用和数据。以后选择「下载并安装」，首次按系统提示允许流迹作为安装来源，在系统安装器确认更新。可以取消。沿用 `com.flowtrace.flowtrace.dev` 和原 Alpha 调试证书。
+- **Windows x64**。首选[安装程序](https://home.ruibin-ningh.top:18473/downloads/0.3.0-9/FlowTrace-0.3.0-9-windows-x64-setup.exe)，双击即可安装或升级，旧版一直更新失败时也用它。需要免安装时，先正常退出旧版，再完整解压 [ZIP](https://home.ruibin-ningh.top:18473/downloads/0.3.0-9/FlowTrace-0.3.0-9-windows-x64.zip) 到能写入的独立文件夹，打开 `FlowTrace/flowtrace.exe`。保留清单和助手。不要把个人文件放进程序目录。以后确认更新后会自动下载、校验、替换并重启。旧程序留在旁边 `FlowTrace-update-*/previous`。该 Alpha 版没有 Authenticode 签名。
+- **Android**。旧版使用 [APK](https://home.ruibin-ningh.top:18473/downloads/0.3.0-9/FlowTrace-0.3.0-9-android.apk) 覆盖安装，保留原应用和数据。以后选择「下载并安装」，首次按系统提示允许流迹作为安装来源，在系统安装器确认更新。可以取消。沿用 `com.flowtrace.flowtrace.dev` 和原 Alpha 调试证书。
 - **Web**。已有页面保存好工作后点「更新」，所有流迹窗口保存完成后一起刷新。无法切换时先结束正在进行的操作，再重试或关闭所有流迹标签重开。保留站点存储。
 
 ## 发布电脑
@@ -25,7 +25,7 @@ $env:PYTHONUTF8 = '1'
 $revision = git rev-parse --verify HEAD
 $notes = '本次更新的用户可见变化'
 python deployment/updates/release.py build --ref $revision --notes $notes
-$folder = 'outputs/releases/FlowTrace-0.2.1+8'
+$folder = 'outputs/releases/FlowTrace-0.3.0+9'
 python deployment/updates/release.py check --folder $folder
 ```
 

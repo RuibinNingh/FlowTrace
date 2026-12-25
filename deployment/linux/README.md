@@ -1,6 +1,6 @@
 # FlowTrace Linux 生产运行手册
 
-正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-25 12:52:10 北京时间已发布 Web、Windows、Android `0.2.1+8` 和签名更新清单。后端指向 `20261222-qianji-reimport-2119f40`，数据库为 `0019_import_source_history`。发布记录见[本包回执](../../AI/logs/2026-12-22_qianji-reimport-production.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
+正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-26 00:54:50 北京时间已发布 Web、Windows、Android `0.3.0+9` 和签名更新清单。后端指向 `20261224-ai-access-3addd04-r2`，数据库为 `0021_ai_changes`。发布记录见[本包回执](../../AI/logs/2026-12-26_ui-v2-client.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
 
 ## 管理后台单独更新
 

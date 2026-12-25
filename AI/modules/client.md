@@ -11,7 +11,7 @@
 
 ## 当前行为
 
-2026-12-25 三端生产版本为 `0.2.1+8`（[记录](../logs/2026-12-25_update-check-after-sync.md)）。自 `0.1.5+6` 起支持钱迹整批撤销后重新导入及旧预览续接。启动检查及「关于流迹 → 检查更新」展示运行中的真实版本。Windows、Android 使用固定官方更新源，账本服务器和资料空间设置独立保留。Web 通过已注册的 Service Worker 升级。详见[客户端更新](client-updates.md)和[正式回执](../logs/2026-12-22_qianji-reimport-production.md)。
+2026-12-26 三端生产版本为 `0.3.0+9`（[记录](../logs/2026-12-26_ui-v2-client.md)）。自 `0.1.5+6` 起支持钱迹整批撤销后重新导入及旧预览续接。启动检查及「关于流迹 → 检查更新」展示运行中的真实版本。Windows、Android 使用固定官方更新源，账本服务器和资料空间设置独立保留。Web 通过已注册的 Service Worker 升级。详见[客户端更新](client-updates.md)和[正式回执](../logs/2026-12-22_qianji-reimport-production.md)。
 
 2026-12-20 正式入口发布已验 0.1.3+4 Web 和原生下载。Android Alpha 升级在构建进程指定 FLOWTRACE_ALPHA_UPGRADE=true，沿用 .dev 和原调试证书，未设置时维持工程普通包名。详见[构建记录](../logs/2026-12-20_ux-delivery.md)和[生产记录](../logs/2026-12-20_production-release-sync.md)。
 

@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-12-26 正式 Windows x64 更新至 `0.3.0+9`。冻结 ZIP 在 0.2.1+8 用过的隔离资料目录上启动并正常退出，数据库 schema 5 完好；安装程序只核对了摘要，没有运行（[记录](../logs/2026-12-26_ui-v2-client.md)）。
+
 2026-12-25 正式 Windows x64 更新至 `0.2.1+8` 并提供安装程序，冻结安装程序已把 0.1.5+6 副本升级并启动（[记录](../logs/2026-12-25_update-check-after-sync.md)）。该版新增 `runner/integrity.*`。`com.flowtrace/windows-runtime` 的 `prepareUpdateDirectory` 只接受安装目录旁的 `FlowTrace-update-*`，把继承来的低完整性改为正常级别。程序自身因所在目录被降权而无法取得数据租约时，可在用户确认后用提权的系统 `icacls` 解除安装目录的限制。被降权的 exe 自己提权仍是低完整性，不能省去这一步。`FlowTrace.Setup.cs` 是按用户安装的单文件安装程序。见[记录](../logs/2026-12-25_windows-low-integrity-update.md)。
 
 2026-12-26 界面第二版去掉左侧栏后，客户端不再调用 `setMaterial`，Dart 侧的 `window_material.dart` 已删除；原生方法保留但没有调用者（[本次记录](../logs/2026-12-26_ui-v2-client.md)）。以下为原说明。
