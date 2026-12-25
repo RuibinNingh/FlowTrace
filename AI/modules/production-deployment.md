@@ -8,6 +8,8 @@
 
 ## 当前部署
 
+2026-12-25 12:52:10（北京时间），三端 `0.2.1+8` 已发布至 18473。Web 发行 `clients-0.2.1-8-a9f6807b-f8d62504`，47 项资源，下载目录 `/downloads/0.2.1-8/` 新增 Windows 安装程序。后端与数据库未变。见[回执](../logs/2026-12-25_update-check-after-sync.md)。
+
 2026-12-24 22:53:21（北京时间），三端 `0.2.0+7` 已发布至 18473。Web 发行 `clients-0.2.0-7-3addd040-9fca456c`，47 项资源，下载目录 `/downloads/0.2.0-7/`。后端为 `20261224-ai-access-3addd04-r2`，数据库为 `0021_ai_changes`，Nginx 已开通 `/mcp`。备份、两次自动退回和未验证项见[本次记录](../logs/2026-12-24_feature-upgrade-release.md)。
 
 2026-12-22 23:33:01（北京时间），三端 `0.1.5+6` 已发布至 18473。Web 发行 `clients-0.1.5-6-502a4e07-927af94f`，46 项资源。下载目录 `/downloads/0.1.5-6/`，签名清单 `/downloads/latest.json`。后端为 `20261222-qianji-reimport-2119f40`，数据库为 `0019_import_source_history`。备份、摘要和隔离账务验证见[本次记录](../logs/2026-12-22_qianji-reimport-production.md)。
