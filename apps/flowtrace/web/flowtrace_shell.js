@@ -73,17 +73,19 @@
     if (registration.waiting) { updateAvailable(); return 'ready'; }
     return registration.installing ? 'downloading' : 'current';
   }
-  function checkWhenVisible() {
+  function checkIfDue(gap) {
     if (!document.hidden && offlinePrepared && registration && !registration.waiting &&
-        !registration.installing && Date.now() - lastCheck >= 3600000) {
+        !registration.installing && Date.now() - lastCheck >= gap) {
       lastCheck = Date.now();
       void registration.update().catch(() => { /* Offline use continues. */ });
     }
   }
+  const checkWhenVisible = () => checkIfDue(3600000);
   document.addEventListener('visibilitychange', checkWhenVisible);
   window.setInterval(checkWhenVisible, 4 * 3600000);
   window.FlowTraceShell = Object.freeze({
     releaseId, clientVersion, ready, status, activateUpdate, checkFromSettings,
+    checkAfterSync: () => checkIfDue(60000),
     checkForUpdate: async () => { await registration?.update(); return Boolean(registration?.waiting); },
     registerUpdateBarrier(value) {
       if (!value || typeof value.prepare !== 'function' || typeof value.resume !== 'function') throw new TypeError('An update barrier requires prepare and resume');

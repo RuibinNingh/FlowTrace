@@ -36,7 +36,15 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
   void Function()? _removeUpdateBridge;
   final _navigation = _UpdateNavigation();
   UpdatePrompts? _prompts;
+  DateTime? _synced;
   AppController get controller => widget.controller;
+
+  void _afterSync() {
+    final synced = controller.autoSync.lastSynced;
+    if (synced == _synced) return;
+    _synced = synced;
+    checkShellAfterSync();
+  }
 
   Future<bool> _prepare() {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -59,6 +67,7 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
         prepare: _prepare,
         resume: () => controller.resumeAfterUpdate(),
       );
+      controller.autoSync.addListener(_afterSync);
     } else if (widget.updates != null) {
       _prompts = UpdatePrompts(
         client: widget.updates!,
@@ -83,6 +92,7 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
   void dispose() {
     _prompts?.dispose();
     _removeUpdateBridge?.call();
+    controller.autoSync.removeListener(_afterSync);
     controller.resumeAfterUpdate();
     _webSemantics?.dispose();
     super.dispose();

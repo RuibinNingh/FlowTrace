@@ -7,6 +7,7 @@ extension type _Shell._(JSObject _) implements JSObject {
   external JSFunction registerUpdateBarrier(_Barrier barrier);
   external JSString? get clientVersion;
   external JSPromise<JSString> checkFromSettings();
+  external void checkAfterSync();
 }
 
 Future<String?> shellVersion() async {
@@ -24,6 +25,12 @@ Future<String?> checkShellUpdate() async {
     'current' => '已是最新版本',
     _ => '暂时无法检查更新，请联网后再试。',
   };
+}
+
+/// The shell limits how often this reaches the network.
+void checkShellAfterSync() {
+  final shell = _flowTraceShell;
+  if (shell != null) _Shell._(shell).checkAfterSync();
 }
 
 extension type _Barrier._(JSObject _) implements JSObject {

@@ -5,3 +5,4 @@ void Function() registerShellUpdateBarrier({
 
 Future<String?> shellVersion() async => null;
 Future<String?> checkShellUpdate() async => null;
+void checkShellAfterSync() {}

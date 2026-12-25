@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flowtrace/app/app_controller.dart';
 import 'package:flowtrace/app/flowtrace_app.dart';
 import 'package:flowtrace/data/local/app_database.dart';
+import 'package:flowtrace/features/updates/update_prompt.dart';
 import 'package:flowtrace/platform/updates/client_updates.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -172,6 +173,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.installs, 0);
     expect(client.cancelled, 1);
+    await end(tester);
+  });
+  testWidgets('a sync also checks for updates, at most once a minute', (
+    tester,
+  ) async {
+    await start(tester, fail: true);
+    var now = DateTime(2026);
+    client = _Client(null);
+    BuildContext? home;
+    final prompts = UpdatePrompts(
+      client: client,
+      app: app,
+      prepare: () async => true,
+      context: (_) => home,
+      clock: () => now,
+    );
+    Future<void> sync(Duration later) async {
+      now = now.add(later);
+      app.autoSync.lastSynced = now;
+      app.autoSync.observe(pendingCount: 0, active: true);
+      // Other progress of the same sync is not another sync.
+      app.autoSync.observe(pendingCount: 0, active: true);
+      await tester.pumpAndSettle();
+    }
+
+    await sync(const Duration(seconds: 1));
+    expect(client.checks, 1);
+    await sync(const Duration(seconds: 30));
+    expect(client.checks, 1);
+    client.fail = true;
+    await sync(const Duration(seconds: 30));
+    expect(client.checks, 2);
+    // An unreachable update server is not retried on every sync.
+    await sync(const Duration(minutes: 9));
+    expect(client.checks, 2);
+    client
+      ..fail = false
+      ..release = await tester.runAsync(offer);
+    await sync(const Duration(minutes: 1));
+    expect(client.checks, 3);
+    // Found while the user is busy: wait, then offer it on the home screen.
+    expect(find.text('更新并重启'), findsNothing);
+    home = tester.element(find.text('还没有草稿'));
+    prompts.schedule();
+    await tester.pumpAndSettle();
+    expect(find.text('更新并重启'), findsOneWidget);
+    await tester.tap(find.text('稍后再说'));
+    await tester.pumpAndSettle();
+    await sync(const Duration(minutes: 2));
+    expect(find.text('更新并重启'), findsNothing);
+    prompts.dispose();
     await end(tester);
   });
   testWidgets('silent offline startup, manual errors, then already current', (

@@ -205,6 +205,22 @@ async function main() {
     page = context.pages()[0]; await page.goto(origin); await loaded(page, 'A');
     await context.setOffline(false);
   });
+  await check('sync-checks-for-updates-at-most-once-a-minute', async () => {
+    const lookups = () => requests.filter((item) => item.key === 'flutter_service_worker.js').length;
+    const afterSync = async (minutes) => {
+      await page.evaluate((offset) => {
+        window.realNow ||= Date.now;
+        Date.now = () => window.realNow.call(Date) + offset;
+        FlowTraceShell.checkAfterSync(); FlowTraceShell.checkAfterSync();
+      }, minutes * 60000);
+      await sleep(700);
+    };
+    await sleep(700);
+    const before = lookups();
+    await afterSync(0); assert.equal(lookups(), before);
+    await afterSync(1.1); assert.equal(lookups(), before + 1);
+    await page.evaluate(() => { Date.now = window.realNow; });
+  });
   await check('bad-hash-retains-complete-old-package', async () => {
     current = 'B'; fault = 'corrupt'; assert.equal(await updateAttempt(page, releases.B.release_id), 'redundant');
     await page.reload(); await loaded(page, 'A');

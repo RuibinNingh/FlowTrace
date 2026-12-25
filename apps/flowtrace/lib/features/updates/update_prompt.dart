@@ -6,7 +6,7 @@ import '../../app/app_controller.dart';
 import '../../platform/updates/client_updates.dart';
 import '../../ui/ui.dart';
 
-/// Check in the background. Show an offer only on an idle home screen. Manual
+/// Check in the background, also after each successful sync. Show an offer only on an idle home screen. Manual
 /// checks can always reopen the same version from Settings.
 final class UpdatePrompts with WidgetsBindingObserver {
   UpdatePrompts({
@@ -14,9 +14,12 @@ final class UpdatePrompts with WidgetsBindingObserver {
     required this.app,
     required this.context,
     required this.prepare,
-  }) {
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now {
     WidgetsBinding.instance.addObserver(this);
     app.addListener(schedule);
+    _synced = app.autoSync.lastSynced;
+    app.autoSync.addListener(_afterSync);
     app.protection.addListener(schedule);
     _timer = Timer.periodic(const Duration(hours: 4), (_) => schedule());
     schedule();
@@ -26,8 +29,10 @@ final class UpdatePrompts with WidgetsBindingObserver {
   final AppController app;
   final BuildContext? Function(bool manual) context;
   final Future<bool> Function() prepare;
+  final DateTime Function() _clock;
   late final Timer _timer;
-  DateTime? _lastCheck;
+  DateTime? _lastCheck, _synced;
+  bool _failed = false;
   int? _dismissed;
   bool _scheduled = false, _disposed = false, _open = false;
   bool _foreground = true;
@@ -49,11 +54,24 @@ final class UpdatePrompts with WidgetsBindingObserver {
       if (_available != null) {
         unawaited(_show(_available!));
       } else if (_lastCheck == null ||
-          DateTime.now().difference(_lastCheck!) >= const Duration(hours: 1)) {
+          _clock().difference(_lastCheck!) >= const Duration(hours: 1)) {
         unawaited(check());
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// A sync proves the device is online, so a new version is noticed within
+  /// about a minute. A found version waits until the home screen is idle.
+  void _afterSync() {
+    final synced = app.autoSync.lastSynced;
+    if (synced == _synced) return;
+    _synced = synced;
+    if (_disposed || !_foreground || _open || _available != null) return;
+    final gap = Duration(minutes: _failed ? 10 : 1);
+    if (_lastCheck == null || _clock().difference(_lastCheck!) >= gap) {
+      unawaited(check());
+    }
   }
 
   bool _canShow(bool manual) =>
@@ -74,10 +92,11 @@ final class UpdatePrompts with WidgetsBindingObserver {
 
   Future<void> check({bool manual = false}) async {
     if (_disposed || _open) return;
-    _lastCheck = DateTime.now();
+    _lastCheck = _clock();
     final request = _checking ??= client.check();
     try {
       final result = await request;
+      _failed = false;
       if (_disposed) return;
       _available = result;
       if (result == null) {
@@ -86,6 +105,7 @@ final class UpdatePrompts with WidgetsBindingObserver {
       }
       if (_canShow(manual)) await _show(result, manual: manual);
     } catch (error) {
+      _failed = true;
       if (manual && _canShow(true)) {
         showFtToast(
           context(true)!,
@@ -125,6 +145,7 @@ final class UpdatePrompts with WidgetsBindingObserver {
     _disposed = true;
     _timer.cancel();
     app.removeListener(schedule);
+    app.autoSync.removeListener(_afterSync);
     app.protection.removeListener(schedule);
     WidgetsBinding.instance.removeObserver(this);
     client.cancel();
