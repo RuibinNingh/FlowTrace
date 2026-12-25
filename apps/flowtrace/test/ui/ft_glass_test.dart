@@ -231,19 +231,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('the switch is off, kept apart and never blocks starting', () async {
+  test('the switch is on, kept apart and never blocks starting', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final repository = LocalRepository(database);
     final labs = LabsController(repository);
     await labs.initialize();
-    expect(labs.glass, isFalse);
-    await labs.setGlass(true);
+    expect(labs.glass, isTrue);
+    await labs.setGlass(false);
     expect(await repository.readSetting('app.preferences.v1'), isNull);
 
     final again = LabsController(repository);
     await again.initialize();
-    expect(again.glass, isTrue);
+    expect(again.glass, isFalse);
 
     await repository.writeSetting(LabsController.settingKey, '{broken');
     final broken = LabsController(repository);

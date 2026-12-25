@@ -6,6 +6,7 @@ import 'package:flowtrace/data/sync/sync_engine.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
 import 'package:flowtrace/domain/assets/asset_config.dart';
 import 'package:flowtrace/features/entry/entry_page.dart';
+import 'package:flowtrace/ui/ui.dart';
 
 import 'entry_page_test.dart' show setupApp, bookId, categoryId;
 
@@ -72,17 +73,35 @@ Future<void> open(WidgetTester tester, Widget page) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens the account row labelled [label] and picks [name] from its sheet.
-Future<void> choose(WidgetTester tester, String label, String name) async {
-  final field = find.text(label);
+/// Opens the account cell [key] and picks account [id] from its board.
+Future<void> choose(WidgetTester tester, String key, String id) async {
+  final field = find.byKey(Key(key));
   await tester.ensureVisible(field);
   await tester.tap(field);
   await tester.pumpAndSettle();
-  await tester.tap(find.text(name).last);
+  final row = find.byKey(ValueKey('entry-pick-account-$id'));
+  await tester.ensureVisible(row);
+  await tester.tap(row);
   await tester.pumpAndSettle();
 }
 
-/// Low-frequency fields live in the collapsed “更多” section.
+/// Points the keypad at the cell [key], types [text] and goes back to the
+/// amount.
+Future<void> fill(WidgetTester tester, String key, String text) async {
+  final cell = find.byKey(Key(key));
+  await tester.ensureVisible(cell);
+  await tester.tap(cell);
+  await tester.pumpAndSettle();
+  for (final digit in text.split('')) {
+    await tester.tap(find.byKey(Key('entry-key-$digit')));
+  }
+  await tester.pump();
+  expect(tester.widget<FtCell>(cell).value, text);
+  await tester.tap(find.byKey(const Key('entry-key-保存')));
+  await tester.pumpAndSettle();
+}
+
+/// Low-frequency fields live behind “更多”.
 Future<void> openMore(WidgetTester tester) async {
   final more = find.byKey(const Key('entry-more'));
   await tester.ensureVisible(more);
@@ -260,7 +279,7 @@ void main() {
           initialAccountId: credit,
         ),
       );
-      await choose(tester, '转出账户', '零钱');
+      await choose(tester, 'entry-from-account', cash);
       for (final key in ['1', '0']) {
         await tester.tap(find.byKey(Key('entry-key-$key')));
       }
@@ -321,20 +340,16 @@ void main() {
           initialAccountId: cash,
         ),
       );
-      await choose(tester, '转入账户', '欧元账户');
+      await choose(tester, 'entry-to-account', credit);
       for (final key in ['1', '0', '0']) {
         await tester.tap(find.byKey(Key('entry-key-$key')));
       }
-      final target = find.byKey(const Key('entry-target-money'));
-      await tester.ensureVisible(target);
-      await tester.enterText(target, '12.50');
+      await fill(tester, 'entry-target-money', '12.50');
       await tester.tap(find.byKey(const Key('entry-key-保存')));
       await tester.pumpAndSettle();
       expect((await app.ledger.read(app.space!)).bills, isEmpty);
       expect(find.text('请填写本次转出到转入币种的冻结汇率。'), findsOneWidget);
-      final rate = find.byKey(const Key('entry-transfer-rate'));
-      await tester.ensureVisible(rate);
-      await tester.enterText(rate, '0.125');
+      await fill(tester, 'entry-transfer-rate', '0.125');
       await tester.tap(find.byKey(const Key('entry-key-保存')));
       await tester.pumpAndSettle();
       final view = await app.ledger.read(app.space!);

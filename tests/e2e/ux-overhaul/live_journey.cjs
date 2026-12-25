@@ -95,17 +95,29 @@ async function start(browser, id) {
   await click(page,'登录');
   await see(page,/退出登录/);
   await click(page,'返回');
-  await see(page,/同步状态：已同步/,60000);
+  await see(page,/已同步/,60000);
   mark(id+'_login');
   return page;
 }
+// 宽屏是一张写明名字的表单；手机上金额用自带的数字键盘。
 async function enter(p,note,keys) {
-  await click(p,'记一笔');
-  await see(p,/备注（可不填）/);
+  await click(p,/^记一笔/);
+  if (p.viewportSize().width >= 880) {
+    await see(p,/记下/);
+    await type(p,/金额/,keys);
+    await type(p,/备注/,note);
+    if (note==='独立记账测试') await pic(p,'02-form');
+    const at=stamp();
+    await click(p,'记下');
+    await see(p,/已记一笔/);
+    return at;
+  }
+  await see(p,/保存并再记一笔/);
   for (const digit of keys) await click(p,digit);
   await type(p,/备注/,note);
+  await pic(p,'17-phone-form');
   const at=stamp();
-  await click(p,'完成');
+  await p.getByRole('button',{name:/^(记下|完成)$/}).last().click();
   await see(p,/已记一笔/);
   return at;
 }
@@ -120,7 +132,8 @@ async function hide(p) {
   await click(p,'流水');
 }
 async function upload(p) {
-  await click(p,'从钱迹导入');
+  await click(p,'我的');
+  await click(p,/从钱迹导入/);
   await see(p,/选择文件/);
   const [chooser]=await Promise.all([p.waitForEvent('filechooser'),click(p,'选择文件')]);
   const at=stamp();
@@ -198,9 +211,12 @@ async function journeys(a,b) {
   await noMoney(a);
   await pic(a,'11-imported-only');
   mark('exact_import_jump');
-  await see(b,/联调退款104/,90000);
+  // 当天有一百多笔，列表只画出看得见的部分，所以核对合计：57 + 100×12.34 − 3×1.20。
+  await see(b,/花了 1,287\.40/,90000);
+  await see(b,/联调支出/);
   await pic(b,'12-peer-imported');
-  await click(b,'从钱迹导入');
+  await click(b,'我的');
+  await click(b,/从钱迹导入/);
   await see(b,/QianJi_105.xlsx/);
   await pic(b,'13-peer-history');
   mark('peer_history');
@@ -212,10 +228,18 @@ async function journeys(a,b) {
   await see(a,/已撤销/,90000);
   await pic(a,'15-undone');
   await click(b,'返回');
+  await click(b,'流水');
   await until(async () => {
-    const s=await snap(b);return s.includes('独立记账测试')&&!s.includes('联调退款104');
+    const s=await snap(b);return s.includes('独立记账测试')&&/花了 57\.00/.test(s)&&!/联调(支出|收入|退款)/.test(s);
   },'undo on peer',90000);
   mark('undo_on_peer');
+  await b.setViewportSize({width:390,height:844});
+  await nap(600);
+  await pic(b,'16-phone-home');
+  await enter(b,'手机上记的','36');
+  await see(b,/花了 93\.00/);
+  await pic(b,'18-phone-saved');
+  mark('phone_entry');
 }
 (async () => {
   const browser=await chromium.launch({executablePath:process.env.FLOWTRACE_CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});

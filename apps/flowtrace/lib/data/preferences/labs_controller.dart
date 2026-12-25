@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import '../local/local_repository.dart';
 
-/// 实验室开关。单独保存，退回不认识它们的旧版时，其他显示设置不受影响。
+/// 液态玻璃开关。单独保存，退回不认识它的旧版时，其他显示设置不受影响。
+/// 名字沿用它还在“实验室”里的时候，已经保存的选择才接得上。
 class LabsController extends ChangeNotifier {
   LabsController(this.repository);
   final LocalRepository repository;
@@ -12,17 +13,21 @@ class LabsController extends ChangeNotifier {
 
   bool _glass = false, _disposed = false;
 
-  /// 测试版液态玻璃。读不出来时按关闭处理。
+  /// 没选过就打开；自己关掉的保持关闭；读不出来时按关闭处理。
   bool get glass => _glass;
 
   Future<void> initialize() async {
     var value = false;
     try {
       final raw = await repository.readSetting(settingKey);
-      final decoded = raw == null ? null : jsonDecode(raw);
-      value = decoded is Map && decoded['glass'] == true;
+      if (raw == null) {
+        value = true;
+      } else {
+        final decoded = jsonDecode(raw);
+        value = decoded is Map && decoded['glass'] == true;
+      }
     } catch (_) {
-      // A trial feature must never keep the app from starting.
+      // How things look must never keep the app from starting.
     }
     _set(value);
   }

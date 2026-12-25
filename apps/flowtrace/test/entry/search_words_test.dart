@@ -140,9 +140,8 @@ void main() {
       await tester.enterText(_field, '发票');
       await tester.pumpAndSettle();
       final row = tester.widget<FtLedgerRow>(_row(1));
-      expect(row.title, '餐饮');
-      expect(row.subtitle, '发票已开 …');
-      expect(row.subtitleMarks, [(0, 2)]);
+      expect(row.title, '发票已开 …');
+      expect(row.titleMarks, [(0, 2)]);
       expect(_row(2), findsNothing);
     }),
   );

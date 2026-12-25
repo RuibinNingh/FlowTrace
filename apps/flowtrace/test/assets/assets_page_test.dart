@@ -77,10 +77,10 @@ void main() {
     await settle(tester);
     expect(find.text('合成现金'), findsOneWidget);
     expect(find.text('共享账户秘密'), findsNothing);
-    expect(find.text('CNY 1000.00'), findsNWidgets(2));
+    expect(find.text('CNY 1,000.00'), findsNWidgets(2));
     await tester.tap(find.byKey(const Key('asset-toggle-amounts')));
     await settle(tester);
-    expect(find.text('CNY 1000.00'), findsNothing);
+    expect(find.text('CNY 1,000.00'), findsNothing);
     expect(find.text('••••'), findsWidgets);
     expect(app.preferences.value.hideAmounts, isTrue);
     final reopened = PreferencesController(app.repository);

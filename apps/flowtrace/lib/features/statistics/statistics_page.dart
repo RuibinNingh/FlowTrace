@@ -15,7 +15,7 @@ import '../../domain/reporting/reporting.dart' show uncategorizedReportCategory;
 import '../../ui/ui.dart';
 import '../budgets/budget_view.dart';
 import '../calendar/calendar_view.dart';
-import '../entry/entry_page.dart';
+import '../entry/entry_route.dart';
 import '../search/search_page.dart';
 import '../shared/money_format.dart';
 import '../transactions/bill_detail_page.dart';
@@ -275,16 +275,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
     );
   }
 
-  Future<void> _addDay(String day) => Navigator.push<void>(
+  Future<void> _addDay(String day) => openEntry(
     context,
-    MaterialPageRoute<void>(
-      builder: (_) => EntryPage(
-        app: widget.app,
-        space: widget.space,
-        bookId: widget.bookId,
-        initialBusinessDate: day,
-      ),
-    ),
+    app: widget.app,
+    space: widget.space,
+    bookId: widget.bookId,
+    initialBusinessDate: day,
   );
 
   Future<void> _openBill(LedgerEntity bill) => Navigator.push<void>(
@@ -590,10 +586,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
         ),
         body,
         if (!_prefs.hideAmounts && rows.isNotEmpty)
-          const ReportNote(
-            '父分类不含子分类的金额。点分类看对应的账单。',
-            padding: EdgeInsets.fromLTRB(0, 4, 0, 0),
-          ),
+          const ReportNote('父分类不含子分类的金额。点分类看对应的账单。'),
       ],
     );
   }
@@ -746,12 +739,15 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   // ---------------------------------------------------------------- 外壳
 
+  static const _width = 1200.0;
+
   FtTopBar _topBar() {
     final t = context.ft;
     final wide = FlowLayout.isWide(context);
     final q = _query;
     final (title, year) = q == null ? ('统计', null) : _periodLabel;
     return FtTopBar(
+      maxWidth: _width,
       leading: q == null
           ? null
           : IconButton(
@@ -864,19 +860,22 @@ class _StatisticsPageState extends State<StatisticsPage> {
         bottom: FlowSpace.x12 + around.bottom,
       ),
       children: [
-        Padding(
-          padding: ftPagePadding(context, top: 4, bottom: 4),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FtSegmented<int>(
-              key: const Key('stats-tabs'),
-              segments: const [(0, '统计'), (1, '日历'), (2, '预算')],
-              selected: _tab,
-              onChanged: (v) => setState(() => _tab = v),
+        FtReadable(
+          maxWidth: _width,
+          child: Padding(
+            padding: ftPagePadding(context, top: 4, bottom: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FtSegmented<int>(
+                key: const Key('stats-tabs'),
+                segments: const [(0, '统计'), (1, '日历'), (2, '预算')],
+                selected: _tab,
+                onChanged: (v) => setState(() => _tab = v),
+              ),
             ),
           ),
         ),
-        FtReadable(maxWidth: 1200, child: content),
+        FtReadable(maxWidth: _width, child: content),
       ],
     );
   }
@@ -911,11 +910,6 @@ class _StatisticsPageState extends State<StatisticsPage> {
               builder: (context, reportSnapshot) => reportSnapshot.hasError
                   ? const FtEmpty(title: '统计暂时读不出来', message: '请返回后再试一次。')
                   : _body(context, view, book, reportSnapshot.data),
-            );
-          }
-          if (FtBarLayout.floats(context)) {
-            return Scaffold(
-              body: FtBarLayout(bar: _topBar(), child: body),
             );
           }
           return Scaffold(appBar: _topBar(), body: body);

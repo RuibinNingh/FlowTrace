@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'flow_tokens.dart';
 import 'ft_controls.dart';
 import 'ft_glass.dart';
+import 'ft_top.dart';
 
 /// 空状态：一句标题、一句说明、最多一个主按钮（加一个文字按钮）。
 class FtEmpty extends StatelessWidget {
@@ -309,7 +310,11 @@ class FtSyncBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
+    final top = FtTopArea.covers(context);
     final color = switch (state) {
+      _ when top => t.onTop.withValues(
+        alpha: state == FtSyncState.offline ? .5 : 1,
+      ),
       FtSyncState.synced => t.income,
       FtSyncState.pending || FtSyncState.syncing => t.ink3,
       FtSyncState.offline => t.ink3,
@@ -337,7 +342,11 @@ class FtSyncBadge extends StatelessWidget {
               Text(
                 text,
                 style: FlowText.captionSmall.copyWith(
-                  color: state == FtSyncState.attention ? t.danger : t.ink2,
+                  color: top
+                      ? (state == FtSyncState.attention ? t.onTop : t.onTop2)
+                      : state == FtSyncState.attention
+                      ? t.danger
+                      : t.ink2,
                   fontSize: 12,
                 ),
               ),

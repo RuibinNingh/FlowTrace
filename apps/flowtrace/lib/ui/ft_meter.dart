@@ -93,6 +93,7 @@ class FtMeter extends StatelessWidget {
 
 /// 分类排行的一行：字标、名称、占比、金额，下方 4px 比例条。
 ///
+/// 金额和名称在同一行，比例条不受金额长短影响，各行才能互相比较。
 /// [ratio] 是相对第一名的长度（0–1），[share] 是占总额的百分比文字。
 class FtRankItem extends StatelessWidget {
   const FtRankItem({
@@ -139,7 +140,8 @@ class FtRankItem extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (share != null)
+                      if (share != null) ...[
+                        const SizedBox(width: FlowSpace.x3),
                         Text(
                           share!,
                           style: FlowText.captionSmall.copyWith(
@@ -148,6 +150,19 @@ class FtRankItem extends StatelessWidget {
                             fontFeatures: FlowText.tabular,
                           ),
                         ),
+                      ],
+                      const SizedBox(width: FlowSpace.x3),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 160),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            amount,
+                            style: FlowText.amount.copyWith(color: t.ink),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -179,18 +194,6 @@ class FtRankItem extends StatelessWidget {
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(width: FlowSpace.x3),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 140),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  amount,
-                  style: FlowText.amount.copyWith(color: t.ink),
-                ),
               ),
             ),
           ],

@@ -61,7 +61,7 @@ class FtGlyph extends StatelessWidget {
     final (background, foreground) = switch (tone) {
       FtGlyphTone.neutral => (t.surface2, t.ink),
       FtGlyphTone.income => (t.incomeWash(), t.income),
-      FtGlyphTone.accent => (t.accent, t.onAccent),
+      FtGlyphTone.accent => (t.fill, t.onAccent),
       FtGlyphTone.pending => (const Color(0x00000000), t.ink2),
     };
     return AnimatedContainer(

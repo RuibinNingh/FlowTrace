@@ -73,8 +73,25 @@ Future<void> _close(WidgetTester tester, AppController app) async {
 }
 
 final _note = find.byKey(const Key('entry-note'));
-String _text(WidgetTester tester) =>
-    tester.widget<TextField>(_note).controller!.text;
+
+Future<void> _tap(WidgetTester tester, Key key) async {
+  await tester.ensureVisible(find.byKey(key));
+  await tester.tap(find.byKey(key));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _board(WidgetTester tester) =>
+    _tap(tester, const Key('entry-tags'));
+Future<void> _done(WidgetTester tester) =>
+    _tap(tester, const Key('entry-board-done'));
+Future<void> _pick(WidgetTester tester, String id) =>
+    _tap(tester, ValueKey('entry-tag-$id'));
+
+Future<void> _create(WidgetTester tester, String name) async {
+  await tester.enterText(find.byKey(const Key('entry-tag-name')), name);
+  await tester.pumpAndSettle();
+  await _tap(tester, const Key('entry-tag-create'));
+}
 
 Future<void> _save(WidgetTester tester, [String key = '保存']) async {
   await tester.tap(find.text('餐饮'));
@@ -84,26 +101,19 @@ Future<void> _save(WidgetTester tester, [String key = '保存']) async {
 }
 
 void main() {
-  testWidgets('hash words become a known tag and a new tag with one save', (
+  testWidgets('a known tag and a new tag are written with one save', (
     tester,
   ) async {
     final app = (await tester.runAsync(_fixture))!;
     try {
       await _open(tester, app);
-      await tester.enterText(_note, '和客户吃饭\n发票已开 #出');
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('entry-tag-pick-$_group')),
-        findsNothing,
-      );
-      await tester.tap(find.byKey(const ValueKey('entry-tag-pick-$_trip')));
-      await tester.pump();
-      expect(_text(tester), '和客户吃饭\n发票已开');
-      await tester.enterText(_note, '和客户吃饭\n发票已开 #新客户');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('entry-tag-create')));
-      await tester.pump();
-      expect(_text(tester), '和客户吃饭\n发票已开');
+      await tester.enterText(_note, '和客户吃饭\n发票已开');
+      await _board(tester);
+      expect(find.byKey(const ValueKey('entry-tag-$_group')), findsNothing);
+      await _pick(tester, _trip);
+      await _create(tester, '#新客户');
+      expect(find.text('出差、新客户'), findsOneWidget);
+      await _done(tester);
       // Nothing is created until the bill itself is saved.
       expect((await app.ledger.read(app.space!)).allTags, hasLength(3));
       await _save(tester);
@@ -123,7 +133,7 @@ void main() {
     }
   });
 
-  testWidgets('text that was not picked stays in the note', (tester) async {
+  testWidgets('a hash sign in the note is only text', (tester) async {
     final app = (await tester.runAsync(_fixture))!;
     try {
       await _open(tester, app);
@@ -139,33 +149,22 @@ void main() {
     }
   });
 
-  testWidgets('no suggestions appear while an input method is composing', (
-    tester,
-  ) async {
+  testWidgets('writing the name of a known tag picks it', (tester) async {
     final app = (await tester.runAsync(_fixture))!;
     try {
       await _open(tester, app);
-      await tester.showKeyboard(_note);
-      tester.testTextInput.updateEditingValue(
-        const TextEditingValue(
-          text: '#chu',
-          selection: TextSelection.collapsed(offset: 4),
-          composing: TextRange(start: 1, end: 4),
-        ),
-      );
-      await tester.pump();
-      expect(find.byKey(const Key('entry-tag-create')), findsNothing);
-      tester.testTextInput.updateEditingValue(
-        const TextEditingValue(
-          text: '#出',
-          selection: TextSelection.collapsed(offset: 2),
-        ),
-      );
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('entry-tag-pick-$_trip')),
-        findsOneWidget,
-      );
+      await _board(tester);
+      await _create(tester, '出差');
+      await _create(tester, '新客户');
+      await _create(tester, '新客户');
+      await _pick(tester, _trip);
+      await _pick(tester, _trip);
+      await _done(tester);
+      await _save(tester);
+      final view = await app.ledger.read(app.space!);
+      expect(view.allTags, hasLength(4));
+      expect(view.bills.single.payload['tag_ids'], hasLength(2));
+      expect(view.bills.single.payload['tag_ids'], contains(_trip));
     } finally {
       await _close(tester, app);
     }
@@ -177,13 +176,13 @@ void main() {
     final app = (await tester.runAsync(_fixture))!;
     try {
       await _open(tester, app);
+      await _board(tester);
       expect(find.text('旧项目'), findsNothing);
-      await tester.enterText(_note, '#旧项目');
+      await tester.enterText(find.byKey(const Key('entry-tag-name')), '旧项目');
       await tester.pumpAndSettle();
       expect(find.text('恢复并使用'), findsOneWidget);
-      expect(find.byKey(const Key('entry-tag-create')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('entry-tag-pick-$_old')));
-      await tester.pump();
+      await _pick(tester, _old);
+      await _done(tester);
       await _save(tester);
       final view = await app.ledger.read(app.space!);
       expect(view.find('tag', _old)!.effectiveArchived, isFalse);
@@ -200,9 +199,9 @@ void main() {
     final app = (await tester.runAsync(_fixture))!;
     try {
       await _open(tester, app);
-      await tester.enterText(_note, '草稿 #新客户');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('entry-tag-create')));
+      await tester.enterText(_note, '草稿');
+      await _board(tester);
+      await _create(tester, '新客户');
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
       final draft = (await tester.runAsync(
@@ -235,7 +234,7 @@ void main() {
     try {
       await _open(tester, app);
       final field = tester.widget<TextField>(_note);
-      expect(field.maxLines, 5);
+      expect(field.maxLines, greaterThan(1));
       expect(field.textInputAction, TextInputAction.newline);
       await tester.tap(find.text('餐饮'));
       await tester.tap(find.byKey(const Key('entry-key-8')));

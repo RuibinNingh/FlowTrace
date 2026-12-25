@@ -1,4 +1,4 @@
-/* 由 live_service.py 启动。用普通网页版走完：登录、多行备注、# 建标签、搜索、连接 AI、撤销 AI 的操作、液态玻璃开关。 */
+/* 由 live_service.py 启动。用普通网页版走完：登录、多行备注、建标签、搜索、连接 AI、撤销 AI 的操作、液态玻璃开关。 */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -74,19 +74,20 @@ async function login() {
 
 async function noteAndTag() {
   await click('记一笔');
-  await see(/备注/);
-  for (const digit of '58') await click(digit);
+  await see(/记下/);
+  await type(/金额/, '58');
   const note = page.getByRole('textbox', { name: /备注/ }).first();
   await note.click();
   await nap(300);
   await page.keyboard.insertText('晚饭');
   await page.keyboard.press('Enter');
-  await page.keyboard.insertText('和同事 #出差');
-  await nap(500);
-  await pic('1-note-suggest');
-  await click(/新建「出差」/);
-  await see(/出差/);
-  assert.equal((await note.inputValue()).trim(), '晚饭\n和同事', '备注保留两行，# 文字已移除');
+  await page.keyboard.insertText('和同事');
+  await click(/^标签/);
+  await type(/新标签/, '出差');
+  await pic('1-tag-board');
+  await click('加上');
+  await see(/标签，出差/);
+  assert.equal((await note.inputValue()).trim(), '晚饭\n和同事', '备注保留两行');
   await pic('2-note-tag');
   await note.click();
   await page.keyboard.press('Control+Enter');
@@ -94,7 +95,7 @@ async function noteAndTag() {
   await see(/晚饭/);
   assert.doesNotMatch(await snap(), /和同事/, '列表只显示第一行');
   await pic('3-home');
-  ok('多行备注、# 建标签、Ctrl+回车保存');
+  ok('多行备注、标签板建标签、Ctrl+回车保存');
 }
 
 async function search() {
@@ -213,20 +214,20 @@ async function glass() {
     for (let i = 0; i < 12 && !(await toggle.isVisible().catch(() => false)); i++) { await page.mouse.move(600, 500); await page.mouse.wheel(0, 300); await nap(250); }
   };
   await reveal();
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false', '默认关闭');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'true', '默认打开');
   await toggle.click();
   await nap(900);
-  assert.equal(await toggle.getAttribute('aria-checked'), 'true');
-  await pic('12-labs');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await pic('12-glass-off');
   await page.reload();
   await see(/金额千分位/, 45000);
   await reveal();
-  assert.equal(await toggle.getAttribute('aria-checked'), 'true', '重新载入后仍打开');
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false', '重新载入后仍关闭');
   await home();
   await click('流水');
   await nap(1500);
   await pic('13-glass-after-reload');
-  ok('液态玻璃默认关闭，打开后重新载入仍保留');
+  ok('液态玻璃默认打开，关掉后重新载入仍保留');
 }
 
 (async () => {

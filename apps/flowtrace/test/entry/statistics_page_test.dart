@@ -334,12 +334,17 @@ void main() {
         '2026-11-15',
       );
       // The entry page labels the chosen day in its own short form.
-      expect(find.textContaining('11月15日'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(EntryPage),
+          matching: find.textContaining('11月15日'),
+        ),
+        findsOneWidget,
+      );
       await _tap(tester, find.text('餐饮'));
       await tester.enterText(find.byKey(const Key('entry-note')), '日历合成补记');
-      for (final key in ['1', '.', '2', '5']) {
-        await _tap(tester, find.byKey(Key('entry-key-$key')));
-      }
+      await tester.enterText(find.byKey(const Key('entry-expression')), '1.25');
+      await tester.pump();
       await _tap(tester, find.byKey(const Key('entry-key-保存')));
       final bills = (await app.ledger.read(app.space!)).bills;
       expect(bills, hasLength(1));
@@ -454,6 +459,9 @@ void main() {
       final semantics = tester.ensureSemantics();
       try {
         await app.preferences.initialize();
+        await app.preferences.update(
+          app.preferences.value.copyWith(groupThousands: false),
+        );
         await tester.runAsync(
           () => _expense(
             app,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/semantics.dart' show SemanticsHandle;
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -14,7 +15,6 @@ import '../features/sync/sync_page.dart';
 import '../features/updates/update_prompt.dart';
 import '../platform/updates/client_updates.dart';
 import '../platform/web/update_bridge.dart';
-import '../platform/windows/window_material.dart';
 import '../ui/ui.dart';
 import '../ui/gallery/ui_gallery_page.dart';
 import '../data/preferences/preferences_scope.dart';
@@ -115,14 +115,13 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
         navigatorObservers: [_navigation],
         builder: (context, child) => ListenableBuilder(
           listenable: controller.labs,
-          builder: (context, page) => WindowMaterial(
-            enabled: controller.labs.glass,
-            dark: Theme.of(context).brightness == Brightness.dark,
-            builder: (context, pane) => FtGlassHost(
-              enabled: controller.labs.glass,
-              pane: pane,
-              child: page!,
-            ),
+          // Pages with a blue top ask for white status bar icons themselves;
+          // everywhere else they follow the theme.
+          builder: (context, page) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: Theme.of(context).brightness == Brightness.dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: FtGlassHost(enabled: controller.labs.glass, child: page!),
           ),
           child: AppProtectionGate(
             controller: controller.protection,

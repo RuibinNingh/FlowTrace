@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -12,7 +13,8 @@ import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
 import '../assets/assets_page.dart';
 import '../drafts/drafts_page.dart';
-import '../entry/entry_page.dart';
+import '../entry/entry_preview.dart';
+import '../entry/entry_route.dart';
 import '../management/management_page.dart';
 import '../search/search_page.dart';
 import '../statistics/statistics_page.dart';
@@ -23,7 +25,7 @@ import 'me_page.dart';
 enum HomeTab { ledger, stats, assets, me }
 
 /// 应用外壳：手机底部五项导航（流水 / 统计 / ＋ / 资产 / 我的），
-/// 宽屏（≥880）左侧 232px 侧栏。账本数据只在这里订阅一次。
+/// 宽屏（≥880）换成顶部一条蓝色导航。账本数据只在这里订阅一次。
 class HomePage extends StatefulWidget {
   const HomePage({
     required this.app,
@@ -54,6 +56,7 @@ class _HomePageState extends State<HomePage> {
   Set<String> _freshBills = const {};
   (int, bool)? _observed;
   final _behindNav = FtGlassLink();
+  final _writing = ValueNotifier<EntryPreview?>(null);
 
   AppPreferences get _preferences => widget.app.preferences.value;
   bool get _current =>
@@ -63,6 +66,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _quickEntryRequested = _preferences.quickEntry;
+    _writing.addListener(_followWriting);
     widget.app.protection.addListener(_protectionChanged);
     _stream = widget.app.ledger.watch(widget.space);
     _loadSelection();
@@ -71,6 +75,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.app.protection.removeListener(_protectionChanged);
+    _writing.dispose();
     super.dispose();
   }
 
@@ -243,18 +248,37 @@ class _HomePageState extends State<HomePage> {
         draft?.bookId ?? _bookId ?? _quickEntryView?.books.firstOrNull?.id;
     if (id == null || !_current) return;
     _quickEntryConsumed = true;
-    await Navigator.push<bool>(
+    // The card floats over the ledger, where the draft is drawn first.
+    if (FlowLayout.isWide(context) && _tab != HomeTab.ledger) {
+      setState(() => _tab = HomeTab.ledger);
+    }
+    await openEntry(
       context,
-      MaterialPageRoute<bool>(
-        builder: (_) => EntryPage(
-          app: widget.app,
-          space: widget.space,
-          bookId: id,
-          existing: existing,
-          draft: draft,
-        ),
-      ),
+      app: widget.app,
+      space: widget.space,
+      bookId: id,
+      existing: existing,
+      draft: draft,
+      preview: _writing,
     );
+  }
+
+  /// The ledger follows the day of the bill that is being written.
+  void _followWriting() {
+    final day = _writing.value?.day;
+    if (day == null || day.isEmpty || !mounted || !_current) return;
+    final start =
+        _quickEntryView?.find('book', _bookId ?? '')?.payload['month_start_day']
+            as int? ??
+        1;
+    if (periodBounds(day, start) ==
+        periodBounds(isoBusinessDate(_month), start)) {
+      return;
+    }
+    setState(() {
+      _month = businessDate(day);
+      _explicitDateSelection = true;
+    });
   }
 
   Future<void> _import() async {
@@ -458,9 +482,6 @@ class _HomePageState extends State<HomePage> {
                 autofocus: true,
                 child: Scaffold(
                   extendBody: !wide && context.glass != FtGlassMode.off,
-                  backgroundColor: wide && context.glassPane
-                      ? Colors.transparent
-                      : null,
                   body: snapshot.hasError
                       ? const FtEmpty(
                           title: '本机账本读取失败',
@@ -469,41 +490,34 @@ class _HomePageState extends State<HomePage> {
                       : view == null
                       ? const Center(child: CircularProgressIndicator())
                       : wide
-                      ? Row(
+                      ? Column(
                           key: const Key('home-desktop-shell'),
                           children: [
-                            _Sidebar(
+                            _Shell(
                               tab: _tab,
                               book: selectedBook,
-                              canEntry: canEntry,
-                              importEnabled: widget.app.identity != null,
                               onTab: (tab) => setState(() => _tab = tab),
-                              onEntry: () => _entry(),
-                              onImport: _import,
+                              onEntry: canEntry ? () => _entry() : null,
                               onPickBook: () => _pickBook(view),
-                              badge: ListenableBuilder(
-                                listenable: widget.app.autoSync,
-                                builder: (context, _) =>
-                                    syncBadge(context, widget.app),
-                              ),
+                              badge: _badge(),
+                              writing: _writing,
                             ),
-                            VerticalDivider(width: 1, color: context.ft.line),
-                            Expanded(
-                              child: ColoredBox(
-                                color: context.ft.ground,
-                                child: _content(view, selectedBook),
-                              ),
-                            ),
+                            Expanded(child: _content(view, selectedBook)),
                           ],
                         )
                       : FtGlassSource(
                           link: _behindNav,
-                          child: SafeArea(
-                            bottom: false,
-                            child: FtNavShift(
-                              index: _tab.index,
-                              child: _content(view, selectedBook),
-                            ),
+                          child: FtNavShift(
+                            index: _tab.index,
+                            // The blue of the ledger reaches behind the status
+                            // bar; it leaves that room itself.
+                            child:
+                                _tab == HomeTab.ledger && selectedBook != null
+                                ? _content(view, selectedBook)
+                                : SafeArea(
+                                    bottom: false,
+                                    child: _content(view, selectedBook),
+                                  ),
                           ),
                         ),
                   bottomNavigationBar: wide || view == null
@@ -528,6 +542,11 @@ class _HomePageState extends State<HomePage> {
         },
       );
     },
+  );
+
+  Widget _badge() => ListenableBuilder(
+    listenable: widget.app.autoSync,
+    builder: (context, _) => syncBadge(context, widget.app),
   );
 
   Widget _content(LedgerView view, LedgerEntity? book) {
@@ -566,10 +585,6 @@ class _HomePageState extends State<HomePage> {
     }
     _bookId = book.id;
     _scheduleQuickEntry(view);
-    final badge = ListenableBuilder(
-      listenable: widget.app.autoSync,
-      builder: (context, _) => syncBadge(context, widget.app),
-    );
     return switch (_tab) {
       HomeTab.ledger => HomeLedgerTab(
         key: ValueKey('ledger-${book.id}'),
@@ -587,10 +602,10 @@ class _HomePageState extends State<HomePage> {
         onEntry: view.canCreate('bill', book.id) ? () => _entry() : null,
         onDetail: _detail,
         onSearch: _search,
-        onOpenStats: _openStats,
         onBillMenu: _billMenu,
         onImport: widget.app.identity == null ? null : _import,
-        syncBadge: badge,
+        syncBadge: _badge(),
+        preview: _writing,
         freshIds: _freshBills,
       ),
       HomeTab.stats => StatisticsPage(
@@ -606,7 +621,11 @@ class _HomePageState extends State<HomePage> {
             ? AssetsPage(app: widget.app, space: widget.space)
             : Column(
                 children: [
-                  const FtTopBar(title: '资产', back: false),
+                  const FtTopBar(
+                    title: '资产',
+                    back: false,
+                    maxWidth: FlowLayout.readable,
+                  ),
                   Expanded(
                     child: ListView(
                       children: [
@@ -627,173 +646,128 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// 宽屏侧栏：Logo、记一笔、主导航、工具，底部同步状态和当前账本。
-class _Sidebar extends StatelessWidget {
-  const _Sidebar({
+/// 宽屏顶部：Logo、主导航、同步状态、当前账本和记一笔。
+class _Shell extends StatelessWidget {
+  const _Shell({
     required this.tab,
     required this.book,
-    required this.canEntry,
-    required this.importEnabled,
     required this.onTab,
     required this.onEntry,
-    required this.onImport,
     required this.onPickBook,
     required this.badge,
+    required this.writing,
   });
   final HomeTab tab;
   final LedgerEntity? book;
-  final bool canEntry, importEnabled;
   final ValueChanged<HomeTab> onTab;
-  final VoidCallback onEntry, onImport, onPickBook;
+  final VoidCallback? onEntry;
+  final VoidCallback onPickBook;
   final Widget badge;
+
+  /// 正在记的那笔；卡片盖在上面时，下面的按钮先收起来。
+  final ValueListenable<EntryPreview?> writing;
 
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
-    Widget item(String label, bool active, VoidCallback onTap, {Key? key}) =>
-        Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: Semantics(
-            selected: active,
-            button: true,
-            child: InkWell(
-              key: key,
-              borderRadius: BorderRadius.circular(FlowRadius.segment + 1),
-              onTap: onTap,
-              child: Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: !active
-                      ? null
-                      : context.glassPane
-                      ? t.ink.withValues(alpha: .07)
-                      : t.surface2,
-                  borderRadius: BorderRadius.circular(FlowRadius.segment + 1),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: FlowText.bodySmall.copyWith(
-                          color: active ? t.ink : t.ink2,
-                          fontWeight: active
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                    if (active)
-                      Container(
-                        width: 5,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: t.accent,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-    return Container(
-      width: FlowLayout.sidebar,
-      color: context.glassPane
-          ? t.ground.withValues(
-              alpha: FlowGlass.paneTint(Theme.of(context).brightness),
-            )
-          : null,
+    final x = FlowSpace.page(context);
+    return FtTopArea(
       child: SafeArea(
-        right: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 22, 16, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 22),
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(FlowRadius.segment),
-                      child: Image.asset(
-                        'assets/branding/flowtrace-icon.png',
-                        width: 28,
-                        height: 28,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      '流迹',
-                      style: FlowText.title.copyWith(
-                        color: t.ink,
-                        letterSpacing: .7,
-                      ),
-                    ),
+        bottom: false,
+        child: SizedBox(
+          height: FlowLayout.shell,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: x),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(FlowRadius.segment),
+                  child: Image.asset(
+                    'assets/branding/flowtrace-icon.png',
+                    width: 26,
+                    height: 26,
+                    excludeFromSemantics: true,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text('流迹', style: FlowText.title.copyWith(color: t.onTop)),
+                const SizedBox(width: FlowSpace.x6),
+                FtOptions<HomeTab>(
+                  options: const [
+                    FtOption(HomeTab.ledger, '流水'),
+                    FtOption(HomeTab.stats, '统计', key: Key('open-statistics')),
+                    FtOption(HomeTab.assets, '资产'),
+                    FtOption(HomeTab.me, '我的'),
                   ],
+                  selected: tab,
+                  onSelected: onTab,
+                  height: 40,
+                  inset: 14,
                 ),
-              ),
-              FilledButton.icon(
-                key: const Key('new-entry'),
-                onPressed: canEntry ? onEntry : null,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 42),
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('记一笔'),
-              ),
-              const SizedBox(height: 18),
-              item('流水', tab == HomeTab.ledger, () => onTab(HomeTab.ledger)),
-              item(
-                '统计',
-                tab == HomeTab.stats,
-                () => onTab(HomeTab.stats),
-                key: const Key('open-statistics'),
-              ),
-              item('资产', tab == HomeTab.assets, () => onTab(HomeTab.assets)),
-              item('我的', tab == HomeTab.me, () => onTab(HomeTab.me)),
-              if (importEnabled) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
-                  child: Text(
-                    '工具',
-                    style: FlowText.label.copyWith(color: t.ink2),
-                  ),
-                ),
-                item('从钱迹导入', false, onImport),
-              ],
-              const Spacer(),
-              Align(alignment: Alignment.centerLeft, child: badge),
-              InkWell(
-                key: const Key('sidebar-book'),
-                borderRadius: BorderRadius.circular(FlowRadius.segment),
-                onTap: onPickBook,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          book?.name ?? '选择账本',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: FlowText.captionSmall.copyWith(color: t.ink2),
-                        ),
+                const Spacer(),
+                badge,
+                const SizedBox(width: FlowSpace.x2),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 200),
+                  child: InkWell(
+                    key: const Key('shell-book'),
+                    borderRadius: BorderRadius.circular(FlowRadius.segment),
+                    onTap: onPickBook,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
                       ),
-                      Icon(Icons.unfold_more_rounded, size: 16, color: t.ink3),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              book?.name ?? '选择账本',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: FlowText.bodySmall.copyWith(
+                                color: t.onTop,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.unfold_more_rounded,
+                            size: 16,
+                            color: t.onTop2,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: FlowSpace.x3),
+                ValueListenableBuilder<EntryPreview?>(
+                  valueListenable: writing,
+                  builder: (context, draft, child) => Visibility.maintain(
+                    visible: draft == null,
+                    child: child!,
+                  ),
+                  child: FilledButton(
+                    key: const Key('new-entry'),
+                    onPressed: onEntry,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      backgroundColor: t.onTop,
+                      foregroundColor: t.top,
+                      textStyle: FlowText.body.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      disabledBackgroundColor: t.onTop.withValues(alpha: .3),
+                      disabledForegroundColor: t.onTop2,
+                    ),
+                    child: const Text('记一笔'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

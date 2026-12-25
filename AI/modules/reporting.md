@@ -6,6 +6,8 @@
 > - 必跑测试：`python -m pytest server/tests/domain/test_reporting.py server/tests/test_reports.py`（HTTP 需隔离 PG）；Flutter工程内`test/domain/reporting_test.dart`、`test/entry/home_page_test.dart`、`statistics_page_test.dart`和`budget_preferences_test.dart`。
 > - 相关：[投影契约](../../contracts/reporting-v1.md)、[账务](../../contracts/ledger-rules.md)、[金额时间](../../contracts/money-time.md)、[本地账务](ledger-data.md)、[同步](sync.md)。
 
+2026-12-26 `LedgerReportingService` 增加 `readAll` / `watchAll`，一次快照算出多个期间，并可按一个分类（含子分类）筛选；流水顶部的走势、比较、预算线都用它，原来首页右侧的概览卡片已移除。分类筛选的结果与分类 rollup 一致由 `test/entry/home_line_test.dart` 核对。统计页的宽屏悬浮工具条已移除，排行改为名称和金额同一行、横条等长起止。账务口径没有变化，见[本次记录](../logs/2026-12-26_ui-v2-client.md)。
+
 2026-10-27修复固定每日宽度导致月底数据落在首屏范围外的问题。共用`features/statistics/report_daily_chart.dart`按可见宽度绘制完整期间：62天以内逐日，较长且不超过36个月按月，更长按年/多年合并为最多24组；首尾刻度始终保留，点击/悬停/左右键选择显示完整日期范围和精确金额。年度视图默认12组。图表默认看支出，可用收入/支出筛选单独或同时查看，避免大额收入压扁日常支出；两类同时显示时共用同一刻度。仅绘图比例使用double，分组累加仍为BigInt，极小非零柱保留最小可见高度。隐私开启立即卸载图形、详情与tooltip。
 
 统计概览优先显示支出/收入/结余，更多指标展开查看；宽屏趋势与分类并列，窄屏顺序排列。日期范围和前后期按钮保持同组，完整金额单行缩放；短屏全屏图可纵向滚动。首页手机将分析收在可展开区域，见[记账模块](entry.md)。本包未改变报表计算、查询、服务端/API和账务写入，实际测试/浏览器证据见[本包记录](../logs/2026-10-27_ui-redesign-chart-fix.md)。

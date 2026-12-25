@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../ui.dart';
 
-/// 组件陈列页（路由 `/ui-gallery`，入口“我的 → 帮助与反馈 → 界面组件”）。
+/// 组件陈列页（路由 `/ui-gallery`，应用里不放入口）。
 ///
 /// 新增组件时在这里加一个示例；做页面时先在这里找现成的控件。
 class UiGalleryPage extends StatefulWidget {
@@ -23,6 +23,8 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
   }
 
   bool _busy = false;
+  int? _mark;
+  String _option = 'all';
   String _color = FtColorSwatch.palette.first;
 
   @override
@@ -78,6 +80,126 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
                   selected: _color == color,
                   onTap: () => setState(() => _color = color),
                 ),
+            ],
+          ),
+        ),
+        const FtSectionHeader('顶部和走势线', caption: 'FtTopArea / FtTrace'),
+        FtTopArea(
+          child: Padding(
+            padding: ftPagePadding(context, top: 14, bottom: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              verticalDirection: VerticalDirection.up,
+              children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: FtOptions<String>(
+                    options: const [
+                      FtOption('all', '全部'),
+                      FtOption('food', '餐饮', detail: '1,038'),
+                      FtOption('home', '居住', detail: '2,800'),
+                    ],
+                    selected: _option,
+                    onSelected: (value) => setState(() => _option = value),
+                  ),
+                ),
+                FtTrace(
+                  data: const FtTraceData(
+                    id: 'gallery',
+                    slots: 12,
+                    upto: 8,
+                    values: [0, 8, 20, 24, 40, 46, 60, 64, 72],
+                    before: [0, 4, 10, 30, 34, 38, 50, 58, 66, 70, 78, 84, 88],
+                    limit: 100,
+                    pace: true,
+                    beforeText: '11月',
+                    limitText: '预算 100',
+                    firstText: '1日 8',
+                  ),
+                  height: 124,
+                  mark: _mark,
+                  semanticLabel: '示例走势',
+                  describe: (slot) => slot == null ? '到今天 72' : '第 $slot 天',
+                  onPick: (slot, done) => setState(() => _mark = slot),
+                ),
+                const FtTopFigure(
+                  lead: '花了',
+                  value: '72.00',
+                  text: '比11月同期多 6.00',
+                ),
+              ],
+            ),
+          ),
+        ),
+        const FtSectionHeader('流水', caption: 'FtDayBlock / FtBillLine'),
+        const FtDayBlock(
+          day: '24',
+          word: '周四',
+          children: [
+            FtBillLine(title: '地铁', detail: '交通', amount: '4.00', yuan: 4),
+            FtBillLine(title: '午饭', detail: '餐饮', amount: '29.00', yuan: 29),
+            FtBillLine(title: '晚饭', detail: '餐饮', amount: '238.00', yuan: 238),
+            FtBillLine(
+              title: '房租',
+              detail: '居住',
+              amount: '2,800.00',
+              yuan: 2800,
+            ),
+            FtBillLine(
+              title: '收到红包',
+              amount: '+200.00',
+              yuan: 200,
+              tone: FtTone.income,
+            ),
+          ],
+        ),
+        const FtSectionHeader(
+          '记账表单',
+          caption: 'FtCell / FtInputCell / FtKeypad',
+        ),
+        Padding(
+          padding: ftPagePadding(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: FtCell(label: '日期', value: '今天', onTap: () {}),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FtCell(
+                      label: '账户',
+                      empty: '不关联',
+                      active: true,
+                      onTap: () {},
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              FtInputCell(
+                label: '备注',
+                controller: _note,
+                lines: 3,
+                hint: '买了什么',
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                children: [
+                  FtChoice('午饭', detail: '29', onTap: () {}),
+                  FtChoice('出差', selected: true, onTap: () {}),
+                ],
+              ),
+              FtKeypad(
+                onKey: (_) {},
+                done: '完成',
+                onDone: () {},
+                again: '再记',
+                onAgain: () {},
+              ),
             ],
           ),
         ),

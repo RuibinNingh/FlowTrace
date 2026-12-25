@@ -9,6 +9,7 @@ import 'package:flowtrace/data/sync/sync_store.dart';
 import 'package:flowtrace/features/attachments/attachment_panel.dart';
 import 'package:flowtrace/features/entry/entry_page.dart';
 import 'package:flowtrace/platform/windows/windows_runtime.dart';
+import 'package:flowtrace/ui/ui.dart';
 
 import 'entry_page_test.dart' show setupApp, bookId;
 
@@ -91,6 +92,15 @@ Future<void> _mount(
   await _flush(tester);
 }
 
+Future<void> _tapCell(WidgetTester tester, String key) async {
+  final cell = find.byKey(Key(key));
+  await tester.ensureVisible(cell);
+  await tester.pump();
+  await tester.tap(cell);
+  await _flush(tester);
+  await _flush(tester);
+}
+
 Future<void> _close(WidgetTester tester, AppController app) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await _flush(tester);
@@ -160,10 +170,22 @@ void main() {
           expect(find.byKey(Key(key)), findsNothing, reason: key);
         }
         expect(find.byType(AttachmentPanel), findsNothing);
-        // Nothing low-frequency is enabled or populated, so “更多” is absent
-        // and no account picker is offered.
-        expect(find.byKey(const Key('entry-more')), findsNothing);
+        // Nothing low-frequency is enabled or populated, so “更多” only leads
+        // to the management page and no account or picture cell is offered.
         expect(find.byKey(const Key('entry-account')), findsNothing);
+        expect(find.byKey(const Key('entry-images')), findsNothing);
+        await _tapCell(tester, 'entry-more');
+        for (final key in [
+          'entry-currency',
+          'entry-time',
+          'entry-discount',
+          'entry-statistics-flag',
+          'entry-budget-flag',
+        ]) {
+          expect(find.byKey(Key(key)), findsNothing, reason: key);
+        }
+        expect(find.byKey(const Key('entry-manage')), findsOneWidget);
+        await _tapCell(tester, 'entry-board-done');
         await tester.tap(find.text('餐饮'));
         for (final key in ['0', '.', '1', '+', '0', '.', '2']) {
           await tester.tap(find.byKey(Key('entry-key-$key')));
@@ -225,14 +247,20 @@ void main() {
         );
         final original = (await app.ledger.readDraft(app.space!, id))!;
         await _mount(tester, app, draft: original);
-        // Populated low-frequency fields stay collapsed but are announced as
-        // set-value chips; expanding “更多” reveals every retained field.
-        expect(find.byKey(const Key('entry-more')), findsOneWidget);
-        expect(find.text('不计入收支'), findsOneWidget);
+        // Populated low-frequency fields stay collapsed but “更多” says how
+        // many there are; opening it reveals every retained field.
+        expect(find.text('已填 5 项'), findsOneWidget);
         expect(find.byKey(const Key('entry-discount')), findsNothing);
-        await tester.tap(find.byKey(const Key('entry-more')));
-        await _flush(tester);
-        await _flush(tester);
+        expect(find.byKey(const Key('entry-tags')), findsOneWidget);
+        await _tapCell(tester, 'entry-images');
+        expect(find.byType(AttachmentPanel), findsOneWidget);
+        expect(
+          tester
+              .widget<AttachmentPanel>(find.byType(AttachmentPanel))
+              .attachmentIds,
+          [image],
+        );
+        await _tapCell(tester, 'entry-more');
         for (final key in [
           'entry-currency',
           'entry-time',
@@ -243,22 +271,13 @@ void main() {
         ]) {
           expect(find.byKey(Key(key)), findsOneWidget, reason: key);
         }
-        expect(find.byType(AttachmentPanel), findsOneWidget);
-        expect(
-          tester
-              .widget<AttachmentPanel>(find.byType(AttachmentPanel))
-              .attachmentIds,
-          [image],
-        );
         expect(
           tester.widget<Text>(find.byKey(const Key('entry-expression'))).data,
           '••••',
         );
         expect(
-          tester
-              .widget<TextField>(find.byKey(const Key('entry-discount')))
-              .obscureText,
-          isTrue,
+          tester.widget<FtCell>(find.byKey(const Key('entry-discount'))).value,
+          '••••',
         );
         expect(
           tester.getSemantics(find.byType(Scaffold)).toStringDeep(),

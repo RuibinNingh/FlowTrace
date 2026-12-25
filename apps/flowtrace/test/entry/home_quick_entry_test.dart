@@ -46,7 +46,7 @@ Future<void> _mount(
 }
 
 Future<void> _cancel(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('返回并保留草稿'));
+  await tester.tap(find.byKey(const Key('entry-cancel')));
   await tester.pumpAndSettle();
   await tester.pump(const Duration(milliseconds: 500));
   expect(find.byType(EntryPage), findsNothing);

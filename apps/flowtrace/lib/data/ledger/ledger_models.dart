@@ -23,6 +23,14 @@ final class LedgerQuery {
   final bool includeDeleted;
 }
 
+typedef LedgerBrief = ({
+  String? book,
+  String? billType,
+  String? day,
+  String? category,
+  String? parent,
+});
+
 /// Public display data stays separate from a caller-authorized editing payload.
 final class LedgerEntity {
   LedgerEntity({
@@ -62,7 +70,24 @@ final class LedgerEntity {
   Map<String, Object?> get projection => ledgerObject(jsonDecode(_projection));
   Map<String, Object?>? get editablePayload =>
       _editable == null ? null : ledgerObject(jsonDecode(_editable));
-  String get name => payload['name'] is String ? payload['name'] as String : '';
+  late final String name = switch (payload['name']) {
+    final String name => name,
+    _ => '',
+  };
+
+  /// What sorting, filtering and grouping ask for again and again; [payload]
+  /// is decoded once for all of it.
+  late final LedgerBrief brief = () {
+    final p = payload;
+    String? text(String key) => p[key] is String ? p[key] as String : null;
+    return (
+      book: text('book_id'),
+      billType: text('bill_type'),
+      day: text('business_date'),
+      category: text('category_id'),
+      parent: text('parent_id'),
+    );
+  }();
 }
 
 final class LedgerBalance {

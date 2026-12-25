@@ -295,16 +295,33 @@ class FtSectionHeader extends StatelessWidget {
     final t = context.ft;
     return Padding(
       padding: padding ?? ftPagePadding(context, top: 28, bottom: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Text(title, style: FlowText.section.copyWith(color: t.ink)),
-          ),
-          if (caption != null)
-            Text(caption!, style: FlowText.caption.copyWith(color: t.ink2)),
-          if (action != null) FtTextAction(action!, onPressed: onAction),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: FlowText.section.copyWith(color: t.ink),
+              ),
+            ),
+            // 标题可能是用户起的长名字，说明也可能很长：说明最多占六成。
+            if (caption != null)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.maxWidth * .6,
+                ),
+                child: Text(
+                  caption!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: FlowText.caption.copyWith(color: t.ink2),
+                ),
+              ),
+            if (action != null) FtTextAction(action!, onPressed: onAction),
+          ],
+        ),
       ),
     );
   }

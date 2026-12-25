@@ -34,7 +34,7 @@ void main() {
   );
 
   test('preview and bill use identical category/note choices', () {
-    var preferences = const AppPreferences();
+    var preferences = const AppPreferences(preferNote: false);
     BillPresentation present() => BillPresentation.create(
       preferences: preferences,
       category: '晚餐',
@@ -122,6 +122,44 @@ void main() {
       },
     );
 
+    test('settings from the first look change once and only once', () async {
+      const old = AppPreferences(
+        themeMode: ThemeMode.light,
+        groupThousands: false,
+        showCategoryIcons: true,
+        preferNote: false,
+        quickEntry: true,
+      );
+      await repository.writeSetting(
+        PreferencesController.settingKey,
+        jsonEncode(old.toJson()),
+      );
+      await controller.initialize();
+      expect(
+        controller.value.toJson(),
+        old
+            .copyWith(
+              groupThousands: true,
+              showCategoryIcons: false,
+              preferNote: true,
+            )
+            .toJson(),
+      );
+      // An older version of the app must still be able to read them.
+      expect(
+        jsonDecode(
+          (await repository.readSetting(PreferencesController.settingKey))!,
+        ),
+        controller.value.toJson(),
+      );
+      await controller.update(controller.value.copyWith(preferNote: false));
+      final reopened = PreferencesController(repository);
+      addTearDown(reopened.dispose);
+      await reopened.initialize();
+      expect(reopened.value.preferNote, isFalse);
+      expect(reopened.value.groupThousands, isTrue);
+    });
+
     test(
       'failed legacy/new atomic write preserves both previous settings and visible state',
       () async {
@@ -194,21 +232,21 @@ void main() {
           controller.value.copyWith(themeMode: ThemeMode.light),
         );
         await expectLater(
-          other.update(other.value.copyWith(groupThousands: true)),
+          other.update(other.value.copyWith(quickEntry: true)),
           throwsA(isA<PreferencesChanged>()),
         );
         expect(controller.value.themeMode, ThemeMode.light);
         expect(other.value.themeMode, ThemeMode.light);
-        expect(other.value.groupThousands, isFalse);
+        expect(other.value.quickEntry, isFalse);
         expect(other.error, contains('其他页面'));
-        await other.update(other.value.copyWith(groupThousands: true));
+        await other.update(other.value.copyWith(quickEntry: true));
         await expectLater(
           controller.update(
             controller.value.copyWith(themeMode: ThemeMode.system),
           ),
           throwsA(isA<PreferencesChanged>()),
         );
-        expect(controller.value.groupThousands, isTrue);
+        expect(controller.value.quickEntry, isTrue);
         expect(controller.value.themeMode, ThemeMode.light);
         await controller.update(
           controller.value.copyWith(themeMode: ThemeMode.system),
@@ -217,7 +255,7 @@ void main() {
         addTearDown(reopened.dispose);
         await reopened.initialize();
         expect(reopened.value.themeMode, ThemeMode.system);
-        expect(reopened.value.groupThousands, isTrue);
+        expect(reopened.value.quickEntry, isTrue);
         expect(await repository.readSetting('theme_mode'), 'system');
       },
     );

@@ -5,7 +5,7 @@ import '../ui/ft_glass.dart';
 
 /// 由 [FlowTokens] 生成 Material 主题。
 ///
-/// 这里给所有常用 Material 控件都配好了「纸面账页」样式，所以页面里直接用
+/// 这里给所有常用 Material 控件都配好了流迹样式，所以页面里直接用
 /// `FilledButton`、`TextField`、`ListTile`、`AlertDialog` 等也会自动符合设计。
 /// 新页面优先用 `lib/ui/` 里的组件；只有组件库没有覆盖的情况才直接用 Material 控件。
 abstract final class AppTheme {
@@ -13,10 +13,13 @@ abstract final class AppTheme {
   static ThemeData light() => build(FlowTokens.light, Brightness.light);
 
   static ThemeData build(FlowTokens t, Brightness brightness) {
+    // Material puts text straight on these; the light tones of the dark theme
+    // need dark text.
+    final onTone = brightness == Brightness.dark ? t.ground : t.onAccent;
     final colors = ColorScheme(
       brightness: brightness,
       primary: t.accent,
-      onPrimary: t.onAccent,
+      onPrimary: onTone,
       primaryContainer: t.accentWash(.16),
       onPrimaryContainer: t.ink,
       secondary: t.ink,
@@ -24,9 +27,9 @@ abstract final class AppTheme {
       secondaryContainer: t.surface2,
       onSecondaryContainer: t.ink,
       tertiary: t.income,
-      onTertiary: t.onAccent,
+      onTertiary: onTone,
       error: t.danger,
-      onError: t.onAccent,
+      onError: onTone,
       errorContainer: t.dangerWash(),
       onErrorContainer: t.danger,
       surface: t.ground,
@@ -182,8 +185,8 @@ abstract final class AppTheme {
           textStyle: WidgetStatePropertyAll(buttonText),
           backgroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
-                ? t.accent.withValues(alpha: .4)
-                : t.accent,
+                ? t.fill.withValues(alpha: .4)
+                : t.fill,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.disabled)
@@ -238,7 +241,7 @@ abstract final class AppTheme {
         ),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: t.accent,
+        backgroundColor: t.fill,
         foregroundColor: t.onAccent,
         elevation: 0,
         focusElevation: 0,
@@ -290,13 +293,13 @@ abstract final class AppTheme {
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) =>
-              states.contains(WidgetState.selected) ? t.accent : t.surface2,
+              states.contains(WidgetState.selected) ? t.fill : t.surface2,
         ),
         trackOutlineColor: WidgetStatePropertyAll(t.line),
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? t.accent : null,
+          (states) => states.contains(WidgetState.selected) ? t.fill : null,
         ),
         checkColor: WidgetStatePropertyAll(t.onAccent),
         side: BorderSide(color: t.lineStrong, width: 1.5),

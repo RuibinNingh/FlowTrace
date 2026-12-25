@@ -1,8 +1,9 @@
+import 'dart:math' as math;
 import 'dart:ui' show FontFeature, lerpDouble;
 
 import 'package:flutter/material.dart';
 
-/// 「纸面账页」设计令牌。页面代码只从这里取颜色、字号、间距、圆角和时长。
+/// 流迹设计令牌（v2「轻重」）。页面代码只从这里取颜色、字号、间距、圆角和时长。
 ///
 /// 读取方式：`final t = context.ft;` 然后用 `t.ink`、`t.line` 等。
 /// 不要在 `lib/features/` 里写 `Color(0x…)`、`Colors.xxx` 或裸 `fontSize:`，
@@ -19,14 +20,20 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
     required this.ink2,
     required this.ink3,
     required this.accent,
+    required this.fill,
     required this.onAccent,
+    required this.top,
+    required this.onTop,
+    required this.onTop2,
+    required this.topLine,
+    required this.topFaint,
     required this.income,
     required this.danger,
     required this.scrim,
     required this.shadow,
   });
 
-  /// 页面底色（暖纸，不用纯白）。
+  /// 页面底色。
   final Color ground;
 
   /// 浮层、弹层、键盘的底色。
@@ -41,7 +48,7 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
   /// 虚线框、拖动条等更明显的线。
   final Color lineStrong;
 
-  /// 主文字、支出金额、柱子。
+  /// 主文字、支出金额。
   final Color ink;
 
   /// 次要文字、标签、刻度（对比度 ≥ 4.5）。
@@ -50,9 +57,15 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
   /// 只作装饰：箭头、占位符、未来日期。不要用来写需要读的信息。
   final Color ink3;
 
-  /// 唯一强调色：主按钮、当前位置、焦点框、今天。
+  /// 唯一强调色，写成字或画成线时用：选中的文字、焦点框、今天。
   final Color accent;
+
+  /// 强调色作底：主按钮、开关、记一笔。上面的字用 [onAccent]。
+  final Color fill;
   final Color onAccent;
+
+  /// 流水页顶部那块蓝，以及它上面的字、细线和上个月的线。
+  final Color top, onTop, onTop2, topLine, topFaint;
 
   /// 收入金额与收入字标。
   final Color income;
@@ -63,43 +76,55 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
   final List<BoxShadow> shadow;
 
   static const light = FlowTokens(
-    ground: Color(0xFFF4F3EF),
-    surface: Color(0xFFFBFAF8),
-    surface2: Color(0xFFEBEAE5),
-    line: Color(0xFFE1DFD8),
-    lineStrong: Color(0xFFCFCCC3),
-    ink: Color(0xFF1C1C1A),
-    ink2: Color(0xFF6B6A64),
-    ink3: Color(0xFF85837A),
-    accent: Color(0xFF2A66E8),
+    ground: Color(0xFFFFFFFF),
+    surface: Color(0xFFFFFFFF),
+    surface2: Color(0xFFF0F3F8),
+    line: Color(0xFFE4E8EE),
+    lineStrong: Color(0xFFC9D0DB),
+    ink: Color(0xFF10151D),
+    ink2: Color(0xFF59616E),
+    ink3: Color(0xFF858E9B),
+    accent: Color(0xFF0B5CF0),
+    fill: Color(0xFF0B5CF0),
     onAccent: Color(0xFFFFFFFF),
-    income: Color(0xFF217555),
-    danger: Color(0xFFC2412D),
-    scrim: Color(0x521C1C1A),
+    top: Color(0xFF0B5CF0),
+    onTop: Color(0xFFFFFFFF),
+    onTop2: Color(0xFFDFE9FF),
+    topLine: Color(0x57FFFFFF),
+    topFaint: Color(0x8CFFFFFF),
+    income: Color(0xFF0A7552),
+    danger: Color(0xFFC8321F),
+    scrim: Color(0x5210151D),
     shadow: [
       BoxShadow(
-        color: Color(0x241C1C1A),
+        color: Color(0x24101C36),
         blurRadius: 48,
         offset: Offset(0, 18),
       ),
-      BoxShadow(color: Color(0x0F1C1C1A), blurRadius: 6, offset: Offset(0, 2)),
+      BoxShadow(color: Color(0x0F101C36), blurRadius: 6, offset: Offset(0, 2)),
     ],
   );
 
   static const dark = FlowTokens(
-    ground: Color(0xFF141413),
-    surface: Color(0xFF1D1D1B),
-    surface2: Color(0xFF272724),
-    line: Color(0xFF2F2E2B),
-    lineStrong: Color(0xFF3D3C38),
-    ink: Color(0xFFEDECE7),
-    ink2: Color(0xFFA19F97),
-    ink3: Color(0xFF6F6D66),
-    accent: Color(0xFF7AA3FF),
-    onAccent: Color(0xFF0F1524),
-    income: Color(0xFF5CC596),
-    danger: Color(0xFFF07A63),
-    scrim: Color(0x8C000000),
+    ground: Color(0xFF0F1217),
+    surface: Color(0xFF1B212B),
+    surface2: Color(0xFF252C37),
+    line: Color(0xFF242A33),
+    lineStrong: Color(0xFF434C5A),
+    ink: Color(0xFFE9EDF3),
+    ink2: Color(0xFF9AA3B1),
+    ink3: Color(0xFF6B7482),
+    accent: Color(0xFF7EA6FF),
+    fill: Color(0xFF2C67EA),
+    onAccent: Color(0xFFFFFFFF),
+    top: Color(0xFF12337F),
+    onTop: Color(0xFFFFFFFF),
+    onTop2: Color(0xFFC3D3F7),
+    topLine: Color(0x42FFFFFF),
+    topFaint: Color(0x6BFFFFFF),
+    income: Color(0xFF4CC596),
+    danger: Color(0xFFFF8069),
+    scrim: Color(0x99000000),
     shadow: [
       BoxShadow(
         color: Color(0x80000000),
@@ -108,6 +133,15 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
       ),
     ],
   );
+
+  /// 表单格子的底：比页面深一点点，放在玻璃上也成立。
+  Color get cell => ink.withValues(alpha: .06);
+
+  /// 选中的小类、标签的底。
+  Color get pick => accent.withValues(alpha: .15);
+
+  /// 玻璃和浅蓝底上选中的字：比强调色再深（深色主题里再浅）一档才看得清。
+  Color get picked => Color.lerp(accent, ink, .34)!;
 
   /// 带透明度的强调色浅底（标签、横幅、新行高亮）。
   Color accentWash([double amount = .12]) =>
@@ -130,7 +164,13 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
     ink2: ink2,
     ink3: ink3,
     accent: accent ?? this.accent,
+    fill: fill,
     onAccent: onAccent ?? this.onAccent,
+    top: top,
+    onTop: onTop,
+    onTop2: onTop2,
+    topLine: topLine,
+    topFaint: topFaint,
     income: income,
     danger: danger,
     scrim: scrim,
@@ -151,6 +191,12 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
       ink2: c(ink2, other.ink2),
       ink3: c(ink3, other.ink3),
       accent: c(accent, other.accent),
+      fill: c(fill, other.fill),
+      top: c(top, other.top),
+      onTop: c(onTop, other.onTop),
+      onTop2: c(onTop2, other.onTop2),
+      topLine: c(topLine, other.topLine),
+      topFaint: c(topFaint, other.topFaint),
       onAccent: c(onAccent, other.onAccent),
       income: c(income, other.income),
       danger: c(danger, other.danger),
@@ -162,6 +208,8 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
 
 /// 间距：以 4 为基数。页面左右边距用 [FlowSpace.page]（按宽度自动切换）。
 abstract final class FlowSpace {
+  /// 账单左边日期那一栏。
+  static const double dayColumn = 52;
   static const double x1 = 4;
   static const double x2 = 8;
   static const double x3 = 12;
@@ -185,6 +233,9 @@ abstract final class FlowRadius {
   static const double fab = 16;
   static const double dialog = 18;
   static const double sheet = 20;
+
+  /// 桌面上浮着的记一笔。
+  static const double plate = 26;
   static const pill = 999.0;
 }
 
@@ -196,6 +247,9 @@ abstract final class FlowMotion {
   static const flash = Duration(milliseconds: 900);
   static const grow = Duration(milliseconds: 700);
   static const Curve ease = Cubic(.2, .8, .2, 1);
+
+  /// 水滴停下来时轻轻过一点再回来。
+  static const Curve settle = Cubic(.3, 1.25, .4, 1);
 
   static Duration of(BuildContext context, Duration value) =>
       MediaQuery.maybeDisableAnimationsOf(context) == true
@@ -237,13 +291,6 @@ final class FlowGlass {
     spread: .015,
     saturation: 1.4,
   );
-  static const bar = FlowGlass(
-    tint: .62,
-    tintDark: .68,
-    band: 20,
-    bend: 12,
-    spread: .015,
-  );
   static const menu = FlowGlass(tint: .66, tintDark: .72, soften: 7);
   static const sheet = FlowGlass(tint: .8, tintDark: .84, soften: 14);
   static const toast = FlowGlass(
@@ -268,19 +315,13 @@ final class FlowGlass {
   );
 
   /// 导航选中项的文字：比强调色深一些。
-  static Color selected(FlowTokens t) => Color.lerp(t.accent, t.ink, .3)!;
+  static Color selected(FlowTokens t) => t.picked;
 
   static const double navHeight = 60;
   static const double navSide = 14;
   static const double navBottom = 24;
-  static const double barHeight = 44;
-  static const double barTop = 12;
   static const double sheetSide = 8;
   static const double sheetRadius = 34;
-
-  /// 侧栏盖在系统窗口材质上的纸色浓度。
-  static double paneTint(Brightness brightness) =>
-      brightness == Brightness.dark ? .5 : .42;
 
   static Color shine(Brightness brightness) =>
       Color.fromRGBO(255, 255, 255, brightness == Brightness.dark ? .42 : .95);
@@ -288,13 +329,21 @@ final class FlowGlass {
       Color.fromRGBO(255, 255, 255, brightness == Brightness.dark ? .2 : .7);
   static Color shadow(Brightness brightness) => brightness == Brightness.dark
       ? const Color(0x66000000)
-      : const Color(0x261C1C1A);
+      : const Color(0x33101C36);
 }
 
 /// 断点：按应用宽度，不按设备类型。
 abstract final class FlowLayout {
   static const double wide = 880;
-  static const double sidebar = 232;
+
+  /// 桌面顶部导航的高度。
+  static const double shell = 64;
+
+  /// 流水按上、中、下旬分三栏所需的宽度。
+  static const double thirds = 1100;
+
+  /// 桌面上记一笔那张表的宽度。
+  static const double form = 676;
   static const double aside = 340;
   static const double readable = 720;
 
@@ -302,10 +351,30 @@ abstract final class FlowLayout {
       MediaQuery.sizeOf(context).width >= wide;
 }
 
-/// 字体规范。数字和拉丁字母用 Manrope，中文回落到 Noto Sans SC。
+/// 花得越多，笔画越重：账单的标题和金额按这笔的大小选字重。
+abstract final class FlowHeft {
+  /// 0–1：8 元以下为 0，1600 元以上为 1，中间按对数走。[yuan] 是主单位金额。
+  static double of(double yuan) => yuan <= 0
+      ? 0
+      : ((math.log(yuan) / math.ln10 - .9) / 2.3).clamp(0, 1).toDouble();
+
+  static FontWeight title(double yuan) =>
+      _steps[(of(yuan) * 2.4).round().clamp(0, 2)];
+  static FontWeight amount(double yuan) => _steps[(of(yuan) * 3).round()];
+  static const _steps = [
+    FontWeight.w400,
+    FontWeight.w500,
+    FontWeight.w600,
+    FontWeight.w700,
+  ];
+}
+
+/// 字体规范。数字和拉丁字母用 Barlow，中文回落到 Noto Sans SC（400 / 500 / 600）。
 abstract final class FlowText {
-  static const family = 'Manrope';
-  static const fallback = ['NotoSansCJKSC'];
+  static const family = 'Barlow';
+
+  /// 中等和加粗的中文只收常用字，少见的字回落到完整的常规体。
+  static const fallback = ['NotoSansCJKSC', 'NotoSansCJKSCFull'];
   static const tabular = [FontFeature.tabularFigures()];
 
   static TextStyle _s(double size, FontWeight weight, {double? height}) =>
@@ -333,6 +402,29 @@ abstract final class FlowText {
     FontWeight.w600,
     height: 1.1,
   ).copyWith(letterSpacing: -.8);
+
+  /// 蓝底上的大数字；字号由放它的地方给。
+  static final figure = _s(
+    50,
+    FontWeight.w600,
+    height: 1,
+  ).copyWith(letterSpacing: -.6, fontFeatures: tabular);
+
+  /// 大数字前面的“花了”。
+  static final titleTop = _s(17, FontWeight.w500);
+
+  /// 账单行的标题、金额和日期栏的几号。字重按金额另给。
+  static final bill = _s(16, FontWeight.w400, height: 1.3);
+  static final figureRow = _s(
+    18,
+    FontWeight.w400,
+    height: 1.2,
+  ).copyWith(fontFeatures: tabular);
+  static final day = _s(
+    21,
+    FontWeight.w600,
+    height: 1,
+  ).copyWith(fontFeatures: tabular);
 
   /// 记一笔的金额。
   static final entry = _s(
@@ -382,7 +474,7 @@ abstract final class FlowText {
   static final tag = _s(11, FontWeight.w500, height: 1.6);
 
   /// 键盘按键。
-  static final key = _s(21, FontWeight.w500);
+  static final key = _s(26, FontWeight.w500);
 
   static TextStyle lerpSize(TextStyle a, TextStyle b, double t) =>
       a.copyWith(fontSize: lerpDouble(a.fontSize, b.fontSize, t));

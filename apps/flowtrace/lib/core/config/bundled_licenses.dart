@@ -16,7 +16,7 @@ void registerBundledLicenses() {
       'Roboto',
     ], await rootBundle.loadString('assets/fonts/LICENSE/Roboto.txt'));
     yield LicenseEntryWithLineBreaks([
-      'Manrope',
-    ], await rootBundle.loadString('assets/fonts/LICENSE/Manrope-OFL.txt'));
+      'Barlow',
+    ], await rootBundle.loadString('assets/fonts/LICENSE/Barlow-OFL.txt'));
   });
 }

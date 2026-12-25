@@ -11,6 +11,7 @@
 | 当前任务 | 阅读入口 |
 |---|---|
 | 功能升级：备注标签搜索、AI 接入、液态玻璃（计划已写，实施中） | [进度](plans/feature-upgrade/progress.md)、[计划](plans/feature-upgrade/plan.md)、[AI 接入设计](plans/feature-upgrade/mcp.md) |
+| 界面第二版，三端 0.3.0+9 | [落地与发布记录](logs/2026-12-26_ui-v2-client.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[示例 v2](plans/ux-overhaul/prototype-v2/index.html)、[进度](plans/ux-overhaul/progress.md) |
 | 三端 0.2.1+8 已上线，含 Windows 安装程序 | [本次上线记录](logs/2026-12-25_update-check-after-sync.md)、[安装和发布手册](../deployment/updates/README.md) |
 | 功能升级，三端 0.2.0+7 已上线 | [本次上线记录](logs/2026-12-24_feature-upgrade-release.md)、[升级进度](plans/feature-upgrade/progress.md)、[安装和发布手册](../deployment/updates/README.md) |
 | 钱迹撤销后重导（0.1.5+6） | [本次上线记录](logs/2026-12-22_qianji-reimport-production.md)、[数据工具](modules/data-tools.md)、[安装和发布手册](../deployment/updates/README.md) |

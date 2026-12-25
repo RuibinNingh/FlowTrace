@@ -2,15 +2,22 @@
 
 这是客户端界面的**唯一样式来源**。做任何页面或控件之前先读完这一页（约 5 分钟），照着“配方”拼，不需要自己设计。
 
-- 设计依据：[UI 设计规范](../../../../AI/plans/ux-overhaul/design-spec.md)（「纸面账页」）。
-- 可点击参考：[示例 v1](../../../../AI/plans/ux-overhaul/prototype/index.html)，浏览器直接打开。
-- 组件实物：应用内“我的 → 帮助与反馈 → 界面组件”（路由 `/ui-gallery`），亮暗色都能看。
+- 设计依据：[UI 设计规范](../../../../AI/plans/ux-overhaul/design-spec.md)，先看其中的“第二版”。
+- 可点击参考：[示例 v2](../../../../AI/plans/ux-overhaul/prototype-v2/index.html)，浏览器直接打开。
+- 组件实物：路由 `/ui-gallery`，亮暗色都能看。它是给做界面的人用的，应用里不放入口。
 - 守门测试：`test/ui/ui_guardrails_test.dart` 会拦住在 `lib/features/` 里新增的硬编码颜色和字号。
 
-## 一、五条规矩
+## 一、七条规矩
 
-1. **一屏一个大数字**：用 `FtHeroNumber`，其余信息退到第二层级。
-2. **细线代替卡片**：列表直接铺在底色上，用 `FtDayHeader`、`FtLedgerRow`、`FtGroup` 的细线分隔。不要用 `Card` 包列表，不要加阴影。
+最前面两条是流迹自己的样子，别的记账应用没有：
+
+- **花得越多，笔画越重**：流水里的标题和金额按这笔有多大决定粗细，用 `FlowHeft`。金额隐藏时一律传 0，不然粗细会泄露大小。走势线本身粗细一致。
+- **账是实的，手碰的是玻璃**：账单、金额、顶部的蓝都是实色；只有浮着的导航、弹层、菜单、电脑上的记一笔是玻璃。水滴只表示“你现在在这儿”，用 `FtDrop` / `FtOptions`。
+
+其余五条：
+
+1. **一屏一个大数字**：流水和记一笔的顶部用 `FtTopFigure`，其他页面用 `FtHeroNumber`，其余信息退到第二层级。
+2. **细线代替卡片**：列表直接铺在底色上，流水用 `FtDayBlock` + `FtBillLine`，其他列表用 `FtDayHeader`、`FtLedgerRow`、`FtGroup`。不要用 `Card` 包列表，不要加阴影。
 3. **一屏一个主按钮**：只有“下一步要做的事”用 `FtButton`（主按钮）；其他用 `FtButton.quiet` / `FtButton.text`。
 4. **说人话**：界面文字不能出现实现层的词（暂存、解析、资源、授权、释放、会话、资料空间、错误码、任务 ID、请求 ID……）。错误先说哪里有问题，再说怎么做；诊断信息只放进“复制诊断信息”。
 5. **动效只表达因果**：用组件自带的动效即可；自己加动画时时长从 `FlowMotion` 取，并用 `FlowMotion.of(context, …)`，系统关闭动画时会自动变 0。
@@ -29,6 +36,7 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 
 | 令牌 | 用途 |
 |---|---|
+| `t.top` / `t.onTop` / `t.onTop2` | 顶部那块蓝，和它上面的主要文字、次要文字；只由 `FtTopArea` 使用 |
 | `t.ground` | 页面底色 |
 | `t.surface` | 弹层、键盘、对话框 |
 | `t.surface2` | 字标底、分段底、浅按钮、按下态 |
@@ -36,14 +44,18 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `t.ink` | 主文字、支出金额、柱子 |
 | `t.ink2` | 次要文字（可读，对比度 ≥ 4.5） |
 | `t.ink3` | **只作装饰**（箭头、占位符），不能写需要读的信息 |
-| `t.accent` / `t.onAccent` | 唯一强调色：主按钮、当前位置、今天 |
+| `t.accent` | 唯一强调色：文字操作、当前位置、今天 |
+| `t.fill` / `t.onAccent` | 实心的强调色底（主按钮、选中的日子）和它上面的字 |
+| `t.cell` / `t.pick` / `t.picked` | 表单格子的底 / 选中项的底 / 选中项的字 |
 | `t.income` | 收入 |
 | `t.danger` | 删除、撤销、超预算、错误 |
 | `t.accentWash()` 等 | 对应颜色的浅底 |
 
-字体：`FlowText.hero / heroWide / heroSmall`（大数字）、`entry`（记账金额）、`lead / leadSmall`（引导标题）、`title / titleWide`（顶栏）、`section`（小节标题）、`body / bodyStrong`、`amount`（列表金额，等宽数字）、`caption / captionSmall`、`label`（“12月支出”这类小标签）、`tag`、`key`。用法：`FlowText.body.copyWith(color: t.ink2)`。
+数字和拉丁字母是 Barlow，中文是思源黑体，三个字重 400 / 500 / 600。中文的 500 和 600 只收了常用字，少见的字自动用常规体。
 
-**支出不用红色**：支出 `t.ink` + “−”，收入 `t.income` + “+”，退款 `t.ink2` + “退款”标签。
+字体：`FlowText.figure`（顶部大数字）、`bill / figureRow / day`（流水的标题、金额、几号）、`hero / heroWide / heroSmall`（其他页面的大数字）、`entry`（记账金额）、`lead / leadSmall`（引导标题）、`title / titleWide`（顶栏）、`section`（小节标题）、`body / bodyStrong`、`amount`（列表金额，等宽数字）、`caption / captionSmall`、`label`（“12月支出”这类小标签）、`tag`、`key`。用法：`FlowText.body.copyWith(color: t.ink2)`。
+
+**支出不用红色**：支出 `t.ink`，流水里不带符号（`MoneyFormat.listed`），其他地方带“−”；收入 `t.income` + “+”，退款 `t.ink2` + “退款”标签。
 
 ## 三、组件清单
 
@@ -51,15 +63,19 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 |---|---|
 | `FtPage` | 所有二级页面：顶栏 + 可滚动内容（宽屏自动居中限宽）+ 可选底部操作栏 |
 | `FtTopBar` | 自己搭 `Scaffold` 时的顶栏；`actions` 放 `IconButton` |
-| `FtReadable` | 宽屏时把一块内容限宽居中 |
-| `FtBarLayout` | 顶栏 + 列表的主页面（流水、统计）：平时上下排，宽屏开玻璃时顶栏悬浮 |
+| `FtReadable` | 宽屏时把一块内容限宽居中；主导航里的页面给 `FtTopBar` 同样的 `maxWidth`，标题才和正文对齐 |
+| `FtTopArea` + `FtTopFigure` | 顶部的蓝色块和里面那句“花了 5,483.80”；放在里面的图标、选项自动变白字 |
+| `FtTrace` + `FtTraceData` | 累计走势线：本期粗线、上期细线、预算线；可拖动、悬停、左右键和读屏操作，`describe` 说出某一格的内容 |
+| `FtOptions<T>` + `FtOption<T>` | 一排文字选项，当前项下面垫着水滴：分类、支出/收入/转账、电脑主导航 |
+| `FtDrop` + `FtDropSpot` | 自己排版时用的水滴；一般直接用 `FtOptions` |
 | `FtNavBar` + `FtNavItem` + `FtNavShift` | 手机底部导航和切换时的页面轻移；只在应用外壳用一次 |
 | `FtMenuButton` / `showFtMenu` | “更多”菜单和右键菜单；菜单项仍用 `PopupMenuItem` |
 | `FtGlass` + `FtGlassSource` + `FtGlassLink` | 玻璃底板和它背后的画面，见 4.8 |
 | `FtGlassHost` / `FtGlassTransitions` | 应用根部和主题里各放一个，页面不用管 |
 | `FtHeroBlock` + `FtHeroNumber` + `FtKeyValues` + `FtMeter` | 页面顶部的大数字区 |
 | `FtLabel` | 大数字上方的小标签 |
-| `FtDayHeader` | 列表分组头（日、月） |
+| `FtDayBlock` + `FtBillLine` | 流水：左边几号，右边那天的几笔，每笔一行；`dense` 是电脑三栏的紧凑排法。高度用各自的 `heightOf` 算，跟着系统字号变 |
+| `FtDayHeader` | 其他列表的分组头（日、月） |
 | `FtLedgerRow` + `FtGlyph` + `FtAmount` | 账单行、导入预览行、任何“左字标 / 中标题 / 右金额”的行 |
 | `FtSectionHeader` | 小节标题，右侧可放说明或“全部统计”这类文字操作 |
 | `FtGroup` + `FtListItem` | 设置页、菜单列表；`feature: true` 是大行主入口 |
@@ -70,7 +86,12 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtTextAction` | 强调色小文字操作 |
 | `FtSegmented<T>` | 二到四选一（月/年、支出/收入/转账） |
 | `FtFilterChip` + `FtChipRow` | 列表上方的筛选（带计数） |
-| `FtPillButton` | 一行轻量选项按钮（日期、账户、更多） |
+| `FtCell` | 表单的一格：上面写名字，下面写现在的值，点开去改 |
+| `FtInputCell` | 直接打字的一格（备注、桌面上的金额）；`lines` 大于 1 时回车换行，Ctrl+回车触发 `onSubmit` |
+| `FtChoice` | 可以点选的小块（小类、标签、常记） |
+| `FtKeypad` | 手机的数字键盘：`done` 是右下角按钮的字，`again` 为 null 时不显示“再记” |
+| `FtPlate` | 电脑上浮着的板（记一笔、选择板）：开玻璃时是玻璃，关掉是纸面；里面的格子会自己换底色 |
+| `FtPillButton` | 一行轻量选项按钮 |
 | `FtNoteField` | 可以换行的备注：回车换行，一到五行，Ctrl+回车触发 `onSubmit` |
 | `FtTagChip` | 用户标签：颜色圆点 + 名称；`selected` 带“×”，`create` 是“＋标签 / 新建” |
 | `FtCopyField` | 只读内容加“复制”：地址、密钥 |
@@ -108,7 +129,27 @@ Widget build(BuildContext context) => FtPage(
 );
 ```
 
-### 4.2 账单列表
+### 4.2 流水和其他账单列表
+
+流水页的一天：
+
+```dart
+FtDayBlock(
+  day: '25',
+  word: '周四',
+  children: [
+    FtBillLine(
+      title: '平安夜晚饭',
+      detail: '餐饮',
+      amount: MoneyFormat.listed(prefs, money, 'expense'),
+      yuan: prefs.hideAmounts ? 0 : 238,   // 决定笔画粗细
+      onTap: () => _open(bill),
+    ),
+  ],
+),
+```
+
+搜索结果、日历、导入预览等仍用下面这种两行的：
 
 ```dart
 FtDayHeader(title: '今天', caption: '周日', trailing: '支出 48.00　收入 200.00'),
@@ -182,23 +223,23 @@ FtGroup(children: [
 
 ### 4.7 表单输入
 
-直接用 `TextField` / `DropdownButtonFormField`，主题已配好（`surface2` 底、无边框、聚焦时强调色描边）。不要再设 `border:` 或 `filled:`。
+记账这类天天用的表单：每一项都是写着名字的格子（`FtCell` / `FtInputCell`），点哪格改哪格，不要让用户学写法，也不要用没有名字的图标。其他表单直接用 `TextField` / `DropdownButtonFormField`，主题已配好（`surface2` 底、无边框、聚焦时强调色描边）。不要再设 `border:` 或 `filled:`。
 
-### 4.8 液态玻璃（测试版）
+### 4.8 液态玻璃
 
-开关在“设置 → 实验室”，三端默认关闭，存在单独的 `app.labs.v1`。关闭时所有组件都走原来的纸面代码。
+默认打开，在“设置 → 质感”里可以关，存在单独的 `app.labs.v1`。关闭时所有组件都是纸面。
 
-- **页面不用写任何玻璃代码**：导航、工具条、弹层、菜单、轻提示的共享组件会自己切换。
-- 只有浮起来的层可以是玻璃；账单、金额、正文始终是纸面。宽屏的弹窗、记一笔和提示也保持纸面。
+- **页面不用写任何玻璃代码**：导航、弹层、菜单、轻提示、走势线上的水滴和 `FtPlate` 会自己切换。
+- 只有浮起来的层可以是玻璃；账单、金额、正文和顶部的蓝始终是实的。宽屏的弹窗和提示也保持纸面。
 - `context.glass` 是当前模式：`off` 关闭、`frost` 磨砂退路、`liquid` 折射。着色器加载失败或发布版连续掉帧时自动退回磨砂；系统开启高对比度时用实色。
 - 玻璃不能放在它自己折射的 `FtGlassSource` 里面。
-- 可能被悬浮导航或工具条盖住的主列表，要把 `MediaQuery.paddingOf(context)` 的上、下边距加进列表边距。
+- 可能被悬浮导航盖住的主列表，要把 `MediaQuery.paddingOf(context)` 的下边距加进列表边距。列表里再放 `GridView` 时写 `padding: EdgeInsets.zero`，不然它会把这段边距再加一次。
 
 ## 五、禁止事项
 
 - `lib/features/` 里不直接用 `BackdropFilter`、着色器、`PopupMenuButton` 和 `showMenu`。
 - `lib/features/` 里不写 `Color(0x…)`、`Colors.xxx`（`Colors.transparent` 除外）、裸数字 `fontSize:`、`BoxShadow`、`LinearGradient`。需要新颜色或字号先在 `flow_tokens.dart` 加令牌，并在设计规范登记。
-- 不用 `Card` 包列表；不用 `ListTile` 做账单行（用 `FtLedgerRow`）。
+- 不用 `Card` 包列表；不用 `ListTile` 做账单行（用 `FtBillLine` 或 `FtLedgerRow`）。
 - 不在每行重复“待同步”；同步状态只用 `FtSyncBadge` 放在顶栏或侧栏。
 - 不在主流程显示错误码、任务 ID、请求 ID。
 - 不为纯装饰加动画。

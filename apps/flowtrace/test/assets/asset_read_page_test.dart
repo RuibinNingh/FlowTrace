@@ -206,7 +206,7 @@ void main() {
         ),
       );
       await flushAssetReads(tester);
-      expect(find.text('净资产 CNY 90071992547409.93'), findsWidgets);
+      expect(find.text('净资产 CNY 90,071,992,547,409.93'), findsWidgets);
       final chart = find.byKey(const Key('asset-history-chart'));
       await tester.ensureVisible(chart);
       await tester.pumpAndSettle();
@@ -362,7 +362,7 @@ void main() {
       );
       await flushAssetReads(tester);
       expect(find.byKey(const Key('asset-history-chart')), findsOneWidget);
-      expect(find.text('净资产 CNY 90071992547409.93'), findsWidgets);
+      expect(find.text('净资产 CNY 90,071,992,547,409.93'), findsWidgets);
       var closed = false;
       Object? closingError;
       await tester.runAsync(() async {

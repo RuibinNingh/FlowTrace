@@ -58,16 +58,27 @@
 
 官方LICENSE Git blob SHA1为`261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`，本地原文与公开API一致。应用应打包并向标准许可页注册含Google版权及完整Apache 2.0条文的`Roboto.txt`；同时保留上述原始LICENSE来源记录。本次字体文件验证不能证明新FontManifest、离线网络请求或CanvasKit页面已经验收，这些由集成构建后另验。
 
-## Manrope（数字与拉丁字母）
+## Barlow（数字与拉丁字母）
 
-2026-12-20（Asia/Shanghai）为“纸面账页”设计系统加入。来源为 Google Fonts CSS2 接口 `family=Manrope:wght@{400,500,600,700}` 返回的官方静态 TTF（gstatic `manrope/v23`），许可为 SIL OFL 1.1，许可原文取自 [google/fonts `ofl/manrope/OFL.txt`](https://raw.githubusercontent.com/google/fonts/main/ofl/manrope/OFL.txt)。未修改字形，未子集化。中文仍由上文 Noto Sans CJK SC 作为 fallback。
+2026-12-25（Asia/Shanghai）随第二版界面加入，取代此前的 Manrope。来源为 npm 包 `@fontsource/barlow` 5.3.1 的 `barlow-latin-{400,500,600,700}-normal.woff2`，用 fontTools 只转换容器格式为 TTF，没有改动字形。只含拉丁字符，带等宽数字（`tnum`）。许可为 SIL OFL 1.1。
 
 | 本地文件 | 字重 | 字节数 | SHA256 |
 |---|---:|---:|---|
-| Manrope-Regular.ttf | 400 | 96200 | `ed335894f8d954263675f7e457bf657374d8b7be629be4dc43aef97c309ad3ae` |
-| Manrope-Medium.ttf | 500 | 96300 | `437dc9f921739a6893128fa4dfc299424951148475815a9a213a46457878c42b` |
-| Manrope-SemiBold.ttf | 600 | 96348 | `68ed4be49ec7d32f07b42f9232dc01ca1df7a77be1d9b0731aac74db58235f34` |
-| Manrope-Bold.ttf | 700 | 96188 | `ea1f264039fed13fd36e6d6f49fcae4fe7007def02cf2972b5c7f6d6f1349d06` |
-| LICENSE/Manrope-OFL.txt | — | — | `58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b` |
+| Barlow-Regular.ttf | 400 | 50628 | `4877eb843b11bce6dd951deaadeaa69094837ca8a855fb2f194ddba56ee50e5f` |
+| Barlow-Medium.ttf | 500 | 49912 | `097cd15c1f35741f8f4f7b64d1c6e09a5966e0c085295e924a316d4de7673bd0` |
+| Barlow-SemiBold.ttf | 600 | 52904 | `f8ffdc0dc3e28ff33eb0cfc42c1d94ee3f479a98394c3a32a8061bd314ea5fa8` |
+| Barlow-Bold.ttf | 700 | 52772 | `7915373628473b7ee987ee4ef856630e7327e623b2ac59e9edaef6ecb4a88ee2` |
+| LICENSE/Barlow-OFL.txt | — | 6014 | `4877e0c1b66f0b16cc3ebc4801c4def24c06252f618b9229428b20c7387aa0c0` |
 
 许可文本在 `lib/core/config/bundled_licenses.dart` 注册到标准许可页。
+
+## Noto Sans SC Medium 与 SemiBold
+
+2026-12-25 加入，让中文标题和大额账单使用真正的 500、600 字重，不再由引擎合成粗体。来源为 [google/fonts `ofl/notosanssc`](https://github.com/google/fonts/tree/main/ofl/notosanssc) 的可变字体，用 fontTools 取出两个字重，再裁到 GB 2312 收录的字、ASCII 和常用标点，并去掉 hinting。**这两份经过实例化和子集化**，与上文未修改的 Regular 不同。版权同为 Adobe，SIL OFL 1.1，沿用 [LICENSE/OFL.txt](LICENSE/OFL.txt)。
+
+| 本地文件 | 字重 | 字节数 | SHA256 |
+|---|---:|---:|---|
+| NotoSansSC-Medium.ttf | 500 | 2255052 | `535cbde02b5e093a90e245bf7a2d52d71b2cbd540c9c9198d0908cd4d6f2f746` |
+| NotoSansSC-SemiBold.ttf | 600 | 2254432 | `35889447cf2ad7597dcd958d35177239d4d1acea232ce6f2de4f9af2434d48df` |
+
+`pubspec.yaml` 把它们和 Regular 登记在同一个 `NotoSansCJKSC` 族里，另把 Regular 再登记为 `NotoSansCJKSCFull`：两份粗体里没有的字回落到完整的常规体。

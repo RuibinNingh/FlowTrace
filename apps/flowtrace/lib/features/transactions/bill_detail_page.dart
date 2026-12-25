@@ -14,7 +14,7 @@ import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
 import '../attachments/attachment_panel.dart';
-import '../entry/entry_page.dart';
+import '../entry/entry_route.dart';
 import '../search/search_page.dart';
 import '../shared/money_format.dart';
 import 'bill_batch_page.dart';
@@ -285,16 +285,12 @@ class _BillDetailPageState extends State<BillDetailPage> {
                           expand: true,
                           onPressed: _busy
                               ? null
-                              : () => Navigator.push(
+                              : () => openEntry(
                                   context,
-                                  MaterialPageRoute<bool>(
-                                    builder: (_) => EntryPage(
-                                      app: widget.app,
-                                      space: widget.space,
-                                      bookId: bill.scopeId,
-                                      existing: bill,
-                                    ),
-                                  ),
+                                  app: widget.app,
+                                  space: widget.space,
+                                  bookId: bill.scopeId,
+                                  existing: bill,
                                 ),
                         ),
                       ),

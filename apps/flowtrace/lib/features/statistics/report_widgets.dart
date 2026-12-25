@@ -52,18 +52,15 @@ class ReportHeader extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(title, style: FlowText.section.copyWith(color: t.ink)),
-          if (caption != null) ...[
-            const SizedBox(width: FlowSpace.x2),
-            Flexible(
-              child: Text(
-                caption!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: FlowText.captionSmall.copyWith(color: t.ink2),
-              ),
+          const SizedBox(width: FlowSpace.x2),
+          Expanded(
+            child: Text(
+              caption ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: FlowText.captionSmall.copyWith(color: t.ink2),
             ),
-          ],
-          const Spacer(),
+          ),
           ?trailing,
         ],
       ),

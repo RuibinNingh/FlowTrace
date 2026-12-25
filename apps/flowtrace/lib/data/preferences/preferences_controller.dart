@@ -11,6 +11,11 @@ class PreferencesController extends ChangeNotifier {
   final LocalRepository repository;
   static const settingKey = 'app.preferences.v1';
   static const recoveryKey = 'app.preferences.recovery.v1';
+
+  /// 这台设备已经换到第几版默认外观。单独保存：旧版应用不认识
+  /// [settingKey] 里多出来的字段，会把整份设置当成读不出来。
+  static const lookKey = 'app.look';
+  static const _look = '2';
   AppPreferences _value = const AppPreferences();
   AppPreferences get value => _value;
   bool ready = false;
@@ -28,8 +33,11 @@ class PreferencesController extends ChangeNotifier {
     ready = false;
     error = null;
     late final ({String? raw, String? legacy}) snapshot;
+    var dated = false;
     try {
       snapshot = await _readSnapshot();
+      dated =
+          snapshot.raw != null && await repository.readSetting(lookKey) == null;
     } catch (_) {
       if (!_disposed && generation == _loadGeneration) {
         error = '本机设置暂不能读取，原值仍保留；请重新读取后重试。';
@@ -39,8 +47,24 @@ class PreferencesController extends ChangeNotifier {
     }
     if (_disposed || generation != _loadGeneration) return;
     _acceptSnapshot(snapshot);
+    if (dated && !needsRecovery) {
+      try {
+        await _save(_renewed(_value));
+      } catch (_) {
+        // The old look still works; the next start tries again.
+        if (ready) error = null;
+      }
+    }
     _changed();
   }
+
+  /// 第二版外观改了三项默认值。早先的设置整份保存过，分不出哪些是用户
+  /// 自己选的，所以只换仍等于旧默认值的项，而且只换这一次。
+  static AppPreferences _renewed(AppPreferences old) => old.copyWith(
+    groupThousands: true,
+    showCategoryIcons: false,
+    preferNote: true,
+  );
 
   Future<({String? raw, String? legacy})> _readSnapshot() =>
       repository.database.readSnapshot(
@@ -103,6 +127,7 @@ class PreferencesController extends ChangeNotifier {
           await repository.writeSetting(recoveryKey, preserve);
         }
         await repository.writeSetting(settingKey, encoded);
+        await repository.writeSetting(lookKey, _look);
         // Keep an old binary's existing theme source in the same transaction.
         await repository.writeSetting('theme_mode', next.themeMode.name);
       });

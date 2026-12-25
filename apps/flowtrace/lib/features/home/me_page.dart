@@ -37,7 +37,7 @@ class MePage extends StatelessWidget {
         : view.categories.where((c) => c.scopeId == book!.id).length;
     return Column(
       children: [
-        const FtTopBar(title: '我的', back: false),
+        const FtTopBar(title: '我的', back: false, maxWidth: FlowLayout.readable),
         Expanded(
           child: ListView(
             key: const Key('me-list'),
@@ -188,7 +188,7 @@ class MePage extends StatelessWidget {
                           ),
                         FtListItem(
                           title: '帮助与反馈',
-                          subtitle: '本机诊断、界面组件',
+                          subtitle: '本机诊断、开源许可',
                           onTap: () => _help(context),
                         ),
                       ],
@@ -214,14 +214,6 @@ class MePage extends StatelessWidget {
           onTap: () {
             Navigator.pop(sheet);
             Navigator.pushNamed(context, '/diagnostics');
-          },
-        ),
-        FtPickItem(
-          title: '界面组件',
-          subtitle: '流迹使用的全部控件样式',
-          onTap: () {
-            Navigator.pop(sheet);
-            Navigator.pushNamed(context, '/ui-gallery');
           },
         ),
         FtPickItem(

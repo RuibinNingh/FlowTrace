@@ -1,12 +1,14 @@
 # 界面组件库与设计系统
 
-> - 职责：「纸面账页」设计令牌、Material 主题、共享组件、组件陈列页与样式守门测试；所有客户端页面的唯一样式来源。
-> - 入口：`apps/flowtrace/lib/ui/`（`ui.dart` 汇总导出、`README.md` 使用说明）、`lib/app/app_theme.dart`、`lib/ui/gallery/ui_gallery_page.dart`（路由 `/ui-gallery`）、字体 `assets/fonts/Manrope-*.ttf`。
-> - 不变量：页面不硬编码颜色/字号/阴影/渐变；支出用墨色不用红色；`ink3` 不写需要读的信息；强调色每屏只给一个主按钮和当前位置；破坏性操作才弹确认；动效走 `FlowMotion.of` 并遵守系统减少动态效果。
+> - 职责：第二版「轻重」的设计令牌、Material 主题、共享组件、组件陈列页与样式守门测试；所有客户端页面的唯一样式来源。
+> - 入口：`apps/flowtrace/lib/ui/`（`ui.dart` 汇总导出、`README.md` 使用说明）、`lib/app/app_theme.dart`、`lib/ui/gallery/ui_gallery_page.dart`（路由 `/ui-gallery`）、字体 `assets/fonts/`（Barlow、思源黑体）。
+> - 不变量：页面不硬编码颜色/字号/阴影/渐变；账单和金额是实的，只有浮起来的控件是玻璃；粗细只由 `FlowHeft` 按金额给，隐藏金额时传 0；支出用墨色不用红色；`ink3` 不写需要读的信息；强调色每屏只给一个主按钮和当前位置；破坏性操作才弹确认；动效走 `FlowMotion.of` 并遵守系统减少动态效果。
 > - 必跑测试：`flutter test test/ui test/app`；改组件后加跑用到它的页面测试（`test/entry/home_page_test.dart` 等）。
 > - 相关：[UI 设计规范](../plans/ux-overhaul/design-spec.md)、[示例](../plans/ux-overhaul/prototype/index.html)、[优化计划](../plans/ux-overhaul/plan.md)、[客户端](client.md)。
 
 ## 当前行为
+
+2026-12-26 换成第二版（[设计规范](../plans/ux-overhaul/design-spec.md)、[本次记录](../logs/2026-12-26_ui-v2-client.md)）。底色改白，新增顶部蓝色块的颜色；数字和拉丁字母改用 Barlow，中文补了 Medium 和 SemiBold 两个真字重（常用字子集），Manrope 已移除。新增 `FtTopArea` / `FtTopFigure`（`ft_top.dart`）、`FtTrace`（`ft_trace.dart`）、`FtDrop` / `FtOptions`（`ft_drop.dart`）、`FtDayBlock` / `FtBillLine`（`ft_ledger.dart`）、`FtCell` / `FtInputCell` / `FtChoice` / `FtKeypad` / `FtPlate`（`ft_form.dart`）。`FtInputCell` 的名字归输入框所有，读屏能念出来。`FtSectionHeader` 的说明过长时省略，不再溢出。移除 `FtBarLayout`（宽屏悬浮工具条）。液态玻璃改为默认打开，开关在「设置 → 质感」。陈列页 `/ui-gallery` 不再在应用里放入口。以下为此前快照。
 
 2026-12-24 新增测试版液态玻璃，默认关闭。`FtGlass`（`ft_glass.dart`）截取背后一小块画面，交给 `shaders/ft_glass.frag` 折射，三端同一做法；`FtNavBar`（`ft_nav.dart`）、`FtMenuButton` / `showFtMenu`（`ft_menu.dart`）、`FtBarLayout`（`ft_page.dart`）和弹层、提示会按 `context.glass` 自己切换，页面不写玻璃代码。画面跟不上时自动退回磨砂。守门测试另外禁止页面直接使用 `BackdropFilter`、着色器、`PopupMenuButton` 和 `showMenu`。用法见组件库 README 4.8，证据见[本次记录](../logs/2026-12-24_feature-upgrade-glass.md)。
 
@@ -20,7 +22,7 @@
 
 `test/ui/ui_guardrails_test.dart` 扫描 `lib/features/`：新增 `Color(0x…)`、`Colors.xxx`（transparent 除外）、数字 `fontSize:`、`BoxShadow`、`LinearGradient` 会失败；旧页面例外表已清空并移除。另检查 `lib/ui/ft_*.dart` 都从 `ui.dart` 导出、每个 `Ft*` 类都写进 README。
 
-`/ui-gallery` 陈列全部令牌与组件，入口“我的 → 帮助与反馈 → 界面组件”。
+`/ui-gallery` 陈列全部令牌与组件，只供做界面的人用，应用内没有入口。
 
 ## 给 AI 的做页面流程
 
@@ -32,6 +34,6 @@
 
 ## 已知缺口
 
-- 中文没有独立 Medium/SemiBold 字重文件，粗体为合成效果；Web 首屏字体体积未优化。
-- `FtBarChart` 只支持单系列柱状图；多系列或折线仍用统计页原有实现（迁移中）。
+- 中文 Medium/SemiBold 只含常用字，少见字回落常规体；Web 首屏字体体积未优化。
+- `FtBarChart` 只支持单系列柱状图，累计走势用 `FtTrace`；其他多系列或折线仍用统计页原有实现（迁移中）。
 - 自定义分类字标需要后端契约 `category-glyph-v1`（见[后端计划](../plans/ux-overhaul/backend-plan.md) C1）。

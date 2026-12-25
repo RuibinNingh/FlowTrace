@@ -99,12 +99,12 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ],
-        const FtSectionHeader('实验室', caption: '还在试验，随时可以关掉'),
+        const FtSectionHeader('质感'),
         FtGroup(
           children: [
             FtSwitchItem(
               key: const Key('labs-glass'),
-              title: '液态玻璃（测试版）',
+              title: '液态玻璃',
               subtitle: _glassNote(context),
               value: widget.controller.labs.glass,
               onChanged: (value) async {
@@ -184,8 +184,8 @@ class _SettingsPageState extends State<SettingsPage> {
   String _glassNote(BuildContext context) => switch (context.glass) {
     // Said plainly, so that nobody wonders why nothing bends.
     FtGlassMode.frost => '这台设备上改用磨砂效果',
-    _ when kIsWeb => '导航、菜单像玻璃一样透出背后的内容。手机浏览器上可能会卡',
-    _ => '导航、菜单像玻璃一样透出背后的内容。只对这台设备生效',
+    _ when kIsWeb => '导航、菜单透出背后的内容。觉得卡就关掉它',
+    _ => '导航、菜单透出背后的内容。只对这台设备生效',
   };
 
   Future<void> _savePreferences(AppPreferences next) async {
@@ -333,15 +333,17 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       const FtSectionHeader('账单显示'),
-      FtLedgerRow(
-        key: const Key('preferences-bill-preview'),
-        leading: value.showCategoryIcons ? FtGlyph.of('晚餐') : null,
-        title: preview.title,
-        subtitle: preview.subtitle,
-        divider: false,
-        trailing: FtAmount(
-          MoneyFormat.signed(value, sample, 'expense'),
-          tone: FtTone.expense,
+      Padding(
+        padding: ftPagePadding(context),
+        child: FtBillLine(
+          key: const Key('preferences-bill-preview'),
+          leading: value.showCategoryIcons
+              ? FtGlyph.of('晚餐', size: FtGlyphSize.small)
+              : null,
+          title: preview.title,
+          detail: preview.subtitle,
+          amount: MoneyFormat.listed(value, sample, 'expense'),
+          yuan: value.hideAmounts ? 0 : 1234.56,
           color: MoneyFormat.colorOverride(context, value, FtTone.expense),
         ),
       ),
@@ -376,21 +378,21 @@ class _SettingsPageState extends State<SettingsPage> {
           _switch(
             'preferences-home-summary',
             '本期收支',
-            '首页顶部显示支出、收入和结余',
+            '流水顶部显示花了多少和各个分类',
             value.showHomeSummary,
             (next) => value.copyWith(showHomeSummary: next),
           ),
           _switch(
             'preferences-home-budget',
-            '预算进度',
-            '首页显示本月预算还剩多少',
+            '预算',
+            '流水里显示预算线和还能花多少',
             value.showHomeBudget,
             (next) => value.copyWith(showHomeBudget: next),
           ),
           _switch(
             'preferences-home-trend',
-            '每日支出与分类',
-            '宽屏首页右侧显示每日支出和花在哪儿',
+            '走势线',
+            '流水顶部画出花销怎样一天天累加',
             value.showHomeTrend,
             (next) => value.copyWith(showHomeTrend: next),
           ),

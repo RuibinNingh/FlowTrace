@@ -12,7 +12,7 @@ import '../../domain/assets/asset_catalog.dart';
 import '../../domain/assets/asset_config.dart';
 import '../../ui/ui.dart';
 import '../currencies/currencies_page.dart';
-import '../entry/entry_page.dart';
+import '../entry/entry_route.dart';
 import '../shared/money_format.dart';
 import 'account_editor.dart';
 import 'asset_groups_page.dart';
@@ -134,17 +134,13 @@ class _AssetsPageState extends State<AssetsPage> {
       ),
     );
     if (!mounted || !_current || selected == null) return;
-    await Navigator.push<void>(
+    await openEntry(
       context,
-      MaterialPageRoute(
-        builder: (_) => EntryPage(
-          app: widget.app,
-          space: widget.space,
-          bookId: selected,
-          initialType: type,
-          initialAccountId: account.id,
-        ),
-      ),
+      app: widget.app,
+      space: widget.space,
+      bookId: selected,
+      initialType: type,
+      initialAccountId: account.id,
     );
   }
 
@@ -199,6 +195,7 @@ class _AssetsPageState extends State<AssetsPage> {
 
   PreferredSizeWidget _topBar(LocalAssetSnapshot? data) => FtTopBar(
     title: '资产',
+    maxWidth: FlowLayout.readable,
     actions: [
       IconButton(
         key: const Key('asset-toggle-amounts'),

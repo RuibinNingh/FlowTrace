@@ -24,30 +24,10 @@ String noteLine(String note, {Iterable<String> words = const []}) {
   return lines.length == 1 ? line : '$line …';
 }
 
-/// A `#word` that ends at the cursor. [start] is the position of the `#`.
-typedef HashWord = ({int start, int end, String word});
-
-final _hash = RegExp(r'[#＃]([^\s#＃]*)$');
-
-HashWord? hashWordAt(String text, int cursor) {
-  if (cursor < 0 || cursor > text.length) return null;
-  final match = _hash.firstMatch(text.substring(0, cursor));
-  if (match == null) return null;
-  // `C#` and links such as `a.com/x#y` are ordinary text.
-  if (match.start > 0 &&
-      RegExp('[A-Za-z0-9/_]').hasMatch(text[match.start - 1])) {
-    return null;
+/// The first line that is not blank, without a mark for further lines.
+String firstNoteLine(String note) {
+  for (final line in normalizeNote(note).split('\n')) {
+    if (line.trim().isNotEmpty) return line.trim();
   }
-  return (start: match.start, end: cursor, word: match.group(1)!);
-}
-
-/// The note without [hash], and where the cursor belongs afterwards. A space
-/// that only separated the tag from the text goes with it.
-(String, int) removeHashWord(String text, HashWord hash) {
-  var before = text.substring(0, hash.start);
-  final after = text.substring(hash.end);
-  if (after.isEmpty || RegExp(r'^[ \t\n]').hasMatch(after)) {
-    before = before.replaceFirst(RegExp(r'[ \t]+$'), '');
-  }
-  return (before + after, before.length);
+  return '';
 }

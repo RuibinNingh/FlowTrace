@@ -17,6 +17,10 @@ export '../../domain/reporting/reporting.dart'
 
 const _receiptTypes = {'refund', 'reimbursement'};
 
+/// One report of several read together. With [category], only what was spent in
+/// that category and those below it counts, by the same rules; it has no budget.
+typedef ReportRequest = ({ReportQuery query, String? category});
+
 /// Reports the current authorized local intent, without fetching or valuing FX.
 final class LedgerReportingService {
   LedgerReportingService(this.repository);
@@ -40,11 +44,40 @@ final class LedgerReportingService {
     }
   });
 
+  /// Several reports from one reading of the ledger, in the order asked.
+  Future<List<ReportResult>> readAll(
+    DataSpace space,
+    List<ReportRequest> requests,
+  ) => _db.readSnapshot(() async {
+    final projection = await _load(space);
+    return [
+      for (final (:query, :category) in requests)
+        () {
+          try {
+            return _LocalReport(projection, query, null, category).build();
+          } on DomainError catch (error) {
+            return ReportResult.unavailable(query, [error.code]);
+          } on FormatException {
+            return ReportResult.unavailable(query, ['report.invalid_data']);
+          } on TypeError {
+            return ReportResult.unavailable(query, ['report.invalid_data']);
+          }
+        }(),
+    ];
+  });
+
+  Stream<List<ReportResult>> watchAll(
+    DataSpace space,
+    List<ReportRequest> requests,
+  ) => _changes().asyncMap((_) => readAll(space, requests));
+
   Stream<ReportResult> watch(
     DataSpace space,
     ReportQuery query, {
     String? budgetId,
-  }) => _db
+  }) => _changes().asyncMap((_) => read(space, query, budgetId: budgetId));
+
+  Stream<void> _changes() => _db
       .customSelect(
         'SELECT 1',
         readsFrom: {
@@ -55,8 +88,7 @@ final class LedgerReportingService {
           _db.appSettings,
         },
       )
-      .watch()
-      .asyncMap((_) => read(space, query, budgetId: budgetId));
+      .watch();
 
   Future<LedgerProjection> _load(DataSpace space) async {
     final entities = await (_db.select(
@@ -95,10 +127,10 @@ final class LedgerReportingService {
 }
 
 final class _LocalReport {
-  _LocalReport(this.projection, this.query, this.budgetId);
+  _LocalReport(this.projection, this.query, this.budgetId, [this.category]);
   final LedgerProjection projection;
   final ReportQuery query;
-  final String? budgetId;
+  final String? budgetId, category;
   late final LedgerView view;
   late final Map<String, LedgerEntity> bills;
   late final Set<String> sources;
@@ -171,9 +203,12 @@ final class _LocalReport {
         if (_needsRemaining(bill.payload)) bill.id,
     };
     final deltas = _allocationDeltas();
+    final parents = _parents();
     final reports = <ReportBill>[];
     for (final bill in bills.values) {
-      final payload = bill.payload;
+      final payload = category == null
+          ? bill.payload
+          : _only(category!, bill.payload, parents);
       String? remaining;
       if (sources.contains(bill.id)) {
         remaining = _remaining(bill, deltas[bill.id] ?? BigInt.zero);
@@ -193,9 +228,41 @@ final class _LocalReport {
     return buildReport(
       reports,
       query,
-      categoryParents: _parents(),
-      budget: _budget(),
+      categoryParents: parents,
+      budget: category == null ? _budget() : null,
     );
+  }
+
+  /// Everything outside [root] is left out through the ordinary flags, so that
+  /// refunds still reduce the expense they belong to.
+  static Map<String, Object?> _only(
+    String root,
+    Map<String, Object?> payload,
+    Map<String, String?> parents,
+  ) {
+    const out = {'exclude_from_statistics': true, 'exclude_from_budget': true};
+    bool inside(Object? id) {
+      if (id is! String) return root == uncategorizedReportCategory;
+      final seen = <String>{};
+      for (String? at = id; at != null && seen.add(at); at = parents[at]) {
+        if (at == root) return true;
+      }
+      return false;
+    }
+
+    final fee = payload['fee'];
+    return {
+      ...payload,
+      if (payload['bill_type'] != 'expense' || !inside(payload['category_id']))
+        'flags': out,
+      if (fee is Map)
+        'fee': {
+          ...fee.cast<String, Object?>(),
+          'flags': inside(fee['category_id'])
+              ? fee['flags'] ?? payload['flags'] ?? const <String, Object?>{}
+              : out,
+        },
+    };
   }
 
   Map<String, String?> _parents() {

@@ -15,6 +15,145 @@ import 'preview_steps.dart';
 
 String _id(int n) => '77777777-7777-4777-8777-${n.toString().padLeft(12, '0')}';
 
+const _categories = [
+  '餐饮 早餐 午餐 晚餐 咖啡 外卖 聚餐',
+  '交通 地铁 公交 打车 火车 加油',
+  '购物 衣服 数码 家具 美妆',
+  '日用 超市 清洁 宠物',
+  '居住 房租 水电 物业',
+  '娱乐 电影 游戏 演出 旅行',
+  '通讯 话费 宽带',
+  '医疗 看病 买药 体检',
+  '人情 礼物 红包 请客',
+  '学习 书 课程 考试',
+  '工资',
+  '奖金',
+  '红包',
+  '理财',
+  '其他',
+];
+
+/// 每行：日 分类 备注 金额 账户。
+const _months = [
+  '''
+1 4 房租 2800 3
+1 1 高铁票 326 1
+2 5 古镇门票 80 0
+2 0 本帮菜 214 2
+3 4 民宿两晚 688 2
+3 0 小吃街 63 0
+4 1 打车 41.5 1
+5 1 高铁票 326 1
+6 3 超市 88.6 1
+7 0 早餐 8 0
+8 0 午饭 26 0
+8 6 话费充值 50 1
+9 0 咖啡 18 0
+10 10 10月工资 12000 3
+10 0 晚饭 37 0
+12 1 地铁 4 1
+13 0 午饭 25 0
+15 2 跑鞋 529 2
+16 0 外卖 33 0
+17 5 音乐会 380 2
+18 0 早午餐 56 0
+20 1 地铁 4 1
+21 0 午饭 27 0
+22 7 洗牙 160 1
+24 0 烤肉 198 2
+25 3 猫粮 119 1
+27 0 咖啡 19 0
+28 0 午饭 24 0
+30 1 打车 26 1
+31 5 万圣节聚会 145 0''',
+  '''
+1 4 房租 2800 3
+1 1 地铁 4 1
+2 0 午饭 24 0
+2 3 超市 58.2 1
+3 0 早餐 8 0
+3 6 话费充值 50 1
+4 0 晚饭 36 0
+5 1 打车 19.8 1
+5 0 咖啡 18 0
+7 0 朋友聚餐 142 2
+7 5 电影 45 0
+8 0 午饭 26 0
+9 1 地铁 4 1
+9 0 午饭 25 0
+10 10 11月工资 12000 3
+11 2 羊毛衫 389 2
+11 2 机械键盘 429 2
+11 3 纸巾 39.9 1
+12 0 外卖 31 0
+13 1 打车 28 1
+14 0 火锅 158 2
+15 3 牙膏 26.9 1
+16 0 午饭 24 0
+17 0 咖啡 19 0
+17 1 地铁 4 1
+19 7 牙科检查 120 1
+20 0 晚饭 44 0
+21 0 早午餐 52 0
+21 5 桌游 60 0
+23 0 午饭 27 0
+24 1 地铁 4 1
+24 9 网课 99 1
+25 0 早餐 9 0
+26 0 晚饭 48 0
+27 1 打车 32 1
+28 0 朋友聚餐 176 2
+28 2 围巾 129 2
+29 3 超市 73.4 1
+30 0 午饭 26 0''',
+  '''
+1 0 早餐 8.5 0
+1 1 地铁 4 1
+1 4 房租 2800 3
+2 0 午饭 26 0
+2 3 超市 64.3 1
+3 0 晚饭 38 0
+3 6 话费充值 50 1
+4 1 打车 23.6 1
+4 0 咖啡 18 0
+5 2 冬季外套 459 2
+6 5 电影两张 76 0
+6 0 朋友聚餐 168 2
+7 0 早餐 9 0
+8 1 地铁 4 1
+8 0 午饭 24 0
+9 9 技术书 89 1
+10 10 12月工资 12000 3
+10 0 午饭 27 0
+11 7 感冒药 36.8 1
+12 2 耳机 299 2
+12 0 外卖 32 0
+13 5 游戏 68 1
+14 0 火锅 186 2
+14 1 打车 31 1
+15 3 洗衣液、纸巾 45.9 1
+16 0 午饭 25 0
+16 1 地铁 4 1
+17 8 同事生日礼物 120 0
+17 0 晚饭 42 0
+18 0 咖啡 22 0
+18 1 地铁 4 1
+19 2 书架 159 1
+19 0 午饭 28 0
+20 12 收到红包 200 0
+20 0 早午餐 48 0
+21 1 地铁 4 1
+21 0 午饭 26 0
+22 0 咖啡 19 0
+22 3 超市 72.5 1
+23 0 午饭 29 0
+23 1 打车 27.4 1
+24 0 平安夜晚饭 238 2
+24 0 苹果 15.8 0
+25 0 早餐 9 0
+25 1 地铁 4 1''',
+];
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final options = previewQuery(args);
@@ -41,10 +180,10 @@ Future<void> main(List<String> args) async {
   await app.preferences.update(
     app.preferences.value.copyWith(
       themeMode: options['theme'] == 'dark' ? ThemeMode.dark : ThemeMode.light,
-      groupThousands: true,
+      hideAmounts: options['hide'] == 'on',
     ),
   );
-  await app.labs.setGlass(options['glass'] == 'on');
+  await app.labs.setGlass(options['glass'] != 'off');
   await app.protection.initialize();
   final existing = await app.ledger.read(space);
   if (existing.books.isEmpty) {
@@ -66,110 +205,106 @@ Future<void> main(List<String> args) async {
         'currency': 'CNY',
         'timezone': 'Asia/Shanghai',
         'month_start_day': 1,
+        'show_assets': true,
       },
     );
-    for (final item in [
-      (11, '餐饮', 'food', 'expense'),
-      (12, '交通', 'transport', 'expense'),
-      (13, '购物', 'shopping', 'expense'),
-      (14, '日用', 'home', 'expense'),
-      (15, '居住', 'home', 'expense'),
-      (16, '娱乐', 'book', 'expense'),
-      (17, '通讯', 'book', 'expense'),
-      (18, '医疗', 'health', 'expense'),
-      (19, '人情', 'book', 'expense'),
-      (20, '学习', 'book', 'expense'),
-      (21, '工资', 'book', 'income'),
-      (22, '红包', 'book', 'income'),
-    ]) {
+    for (final (i, row) in _categories.indexed) {
+      final [name, ...subs] = row.split(' ');
+      final income = i >= 10;
       await app.ledger.save(
         space,
         entityType: 'category',
-        entityId: _id(item.$1),
+        entityId: _id(11 + i),
         scopeId: _id(10),
         payload: {
-          'name': item.$2,
-          'kind': item.$4,
+          'name': name,
+          'kind': income ? 'income' : 'expense',
           'parent_id': null,
-          'icon': item.$3,
-          'sort_order': item.$1,
+          'icon': 'book',
+          'sort_order': i,
+        },
+      );
+      for (final (j, sub) in subs.indexed) {
+        await app.ledger.save(
+          space,
+          entityType: 'category',
+          entityId: _id(1000 + i * 10 + j),
+          scopeId: _id(10),
+          payload: {
+            'name': sub,
+            'kind': income ? 'income' : 'expense',
+            'parent_id': _id(11 + i),
+            'icon': 'book',
+            'sort_order': j,
+          },
+        );
+      }
+    }
+    for (final (i, item) in [
+      ('微信零钱', 'cash', '400000'),
+      ('支付宝', 'cash', '600000'),
+      ('招行信用卡', 'credit_card', '0'),
+      ('招行储蓄卡', 'cash', '2000000'),
+      ('现金', 'cash', '32000'),
+    ].indexed) {
+      await app.ledger.save(
+        space,
+        entityType: 'account',
+        entityId: _id(40 + i),
+        scopeId: space.userId,
+        payload: {
+          'name': item.$1,
+          'kind': item.$2,
+          'opening': money(item.$3),
+          'include_in_net_assets': true,
+          'hidden': false,
         },
       );
     }
-    // Synthetic month mirroring the paper-ledger prototype (only past days).
+    for (final (i, tag) in ['网购', '家用', '旅行', '聚会', '礼物', '换季'].indexed) {
+      await app.ledger.save(
+        space,
+        entityType: 'tag',
+        entityId: _id(60 + i),
+        scopeId: _id(10),
+        payload: {
+          'name': tag,
+          'color': '#2279D7',
+          'kind': 'tag',
+          'group_id': null,
+          'archived': false,
+          'sort_order': i,
+        },
+      );
+    }
+    // 前两个月和这个月（只到今天），和已经确认的示例是同一份虚构账单。
     var serial = 200;
-    for (final item in [
-      (1, 11, '850', '早餐'),
-      (1, 12, '400', '地铁'),
-      (1, 15, '280000', '本月房租'),
-      (2, 11, '2600', '午饭'),
-      (2, 14, '6430', '超市'),
-      (3, 11, '3800', '晚饭'),
-      (3, 17, '5000', '话费充值'),
-      (4, 12, '2360', '打车'),
-      (4, 11, '1800', '咖啡'),
-      (5, 13, '45900', '冬季外套'),
-      (6, 16, '7600', '电影 · 两张'),
-      (6, 11, '16800', '朋友聚餐'),
-      (7, 11, '900', '早餐'),
-      (8, 12, '400', '地铁'),
-      (8, 11, '2400', '午饭'),
-      (9, 20, '8900', '技术书'),
-      (10, 11, '2700', '午饭'),
-      (11, 18, '3680', '感冒药'),
-      (12, 13, '29900', '耳机'),
-      (12, 11, '3200', '外卖'),
-      (13, 16, '6800', '游戏'),
-      (14, 11, '18600', '火锅'),
-      (14, 12, '3100', '打车'),
-      (15, 14, '4590', '洗衣液、纸巾'),
-      (16, 11, '2500', '午饭'),
-      (16, 12, '400', '地铁'),
-      (17, 19, '12000', '同事生日礼物'),
-      (17, 11, '4200', '晚饭'),
-      (18, 11, '2200', '咖啡'),
-      (18, 12, '400', '地铁'),
-      (19, 13, '15900', '书架'),
-      (19, 11, '2800', '午饭'),
-      (20, 11, '4800', '早午餐'),
-    ]) {
-      if (item.$1 > now.day) continue;
-      await app.ledger.save(
-        space,
-        entityType: 'bill',
-        entityId: _id(serial++),
-        scopeId: _id(10),
-        payload: {
-          'book_id': _id(10),
-          'bill_type': 'expense',
-          'category_id': _id(item.$2),
-          'money': money(item.$3),
-          'business_date': day(item.$1),
-          'business_timezone': 'Asia/Shanghai',
-          'note': item.$4,
-        },
-      );
-    }
-    for (final item in [
-      (10, 21, '1200000', '本月工资'),
-      (20, 22, '20000', '收到红包'),
-    ]) {
-      if (item.$1 > now.day) continue;
-      await app.ledger.save(
-        space,
-        entityType: 'bill',
-        entityId: _id(serial++),
-        scopeId: _id(10),
-        payload: {
-          'book_id': _id(10),
-          'bill_type': 'income',
-          'category_id': _id(item.$2),
-          'money': money(item.$3),
-          'business_date': day(item.$1),
-          'business_timezone': 'Asia/Shanghai',
-          'note': item.$4,
-        },
-      );
+    for (final (ago, month) in _months.indexed) {
+      final first = DateTime(now.year, now.month - 2 + ago);
+      final days = DateTime(first.year, first.month + 1, 0).day;
+      for (final row in month.trim().split('\n')) {
+        final [on, category, note, yuan, account] = row.trim().split(' ');
+        final n = int.parse(on);
+        if (n > days || ago == 2 && n > now.day) continue;
+        final root = int.parse(category);
+        await app.ledger.save(
+          space,
+          entityType: 'bill',
+          entityId: _id(serial++),
+          scopeId: _id(10),
+          payload: {
+            'book_id': _id(10),
+            'bill_type': root >= 10 ? 'income' : 'expense',
+            'category_id': _id(11 + root),
+            'account_id': _id(40 + int.parse(account)),
+            'money': money('${(double.parse(yuan) * 100).round()}'),
+            'business_date':
+                '${first.year}-${first.month.toString().padLeft(2, '0')}-${on.padLeft(2, '0')}',
+            'business_timezone': 'Asia/Shanghai',
+            'note': note,
+          },
+        );
+      }
     }
     await app.ledger.save(
       space,

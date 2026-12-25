@@ -1,7 +1,7 @@
 name: flowtrace
 description: 流迹：独立部署、离线优先的跨平台记账客户端。
 publish_to: none
-version: 0.2.1+8
+version: 0.3.0+9
 
 environment:
   sdk: '>=3.10.1 <4.0.0'
@@ -47,17 +47,17 @@ flutter:
     - assets/branding/flowtrace-icon.png
     - assets/fonts/LICENSE/OFL.txt
     - assets/fonts/LICENSE/Roboto.txt
-    - assets/fonts/LICENSE/Manrope-OFL.txt
+    - assets/fonts/LICENSE/Barlow-OFL.txt
   fonts:
-    - family: Manrope
+    - family: Barlow
       fonts:
-        - asset: assets/fonts/Manrope-Regular.ttf
+        - asset: assets/fonts/Barlow-Regular.ttf
           weight: 400
-        - asset: assets/fonts/Manrope-Medium.ttf
+        - asset: assets/fonts/Barlow-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Manrope-SemiBold.ttf
+        - asset: assets/fonts/Barlow-SemiBold.ttf
           weight: 600
-        - asset: assets/fonts/Manrope-Bold.ttf
+        - asset: assets/fonts/Barlow-Bold.ttf
           weight: 700
     - family: Roboto
       fonts:
@@ -66,5 +66,14 @@ flutter:
         - asset: assets/fonts/Roboto-Medium.ttf
           weight: 500
     - family: NotoSansCJKSC
+      fonts:
+        - asset: assets/fonts/NotoSansCJKsc-Regular.otf
+          weight: 400
+        - asset: assets/fonts/NotoSansSC-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/NotoSansSC-SemiBold.ttf
+          weight: 600
+    # The full regular face again, for characters the two heavier faces lack.
+    - family: NotoSansCJKSCFull
       fonts:
         - asset: assets/fonts/NotoSansCJKsc-Regular.otf

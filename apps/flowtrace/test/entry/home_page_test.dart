@@ -107,6 +107,9 @@ Future<void> _homeMount(
   await tester.pumpAndSettle();
 }
 
+String _spent(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('home-expense'))).data!;
+
 Future<void> _closeHome(WidgetTester tester, AppController app) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
@@ -209,14 +212,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       // Period starting on the 31st still contains the Honolulu business day.
-      expect(find.text('2月支出'), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(const Key('home-expense')),
-          matching: find.textContaining('1.23'),
+          of: find.byKey(const Key('home-period')),
+          matching: find.textContaining('2月'),
         ),
         findsOneWidget,
       );
+      expect(_spent(tester), '1.23');
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('bill-$id')),
         300,
@@ -258,22 +261,26 @@ void main() {
         await _homeMount(tester, app);
         expect(find.byKey(const Key('home-desktop-shell')), findsOneWidget);
         expect(find.byKey(const Key('home-desktop-panes')), findsOneWidget);
-        final row = tester.widget<FtLedgerRow>(
+        final row = tester.widget<FtBillLine>(
           find.byKey(const ValueKey('bill-$_bill')),
         );
         expect(row.title, '朋友聚餐备注');
-        expect(row.subtitle, '餐饮 / 晚餐');
+        expect(row.detail, '餐饮 / 晚餐');
         expect(row.leading, isNull);
-        // Same book currency: no currency code; incomeRed shows expense green.
+        // Same book currency: no currency code, and spending carries no sign;
+        // incomeRed shows expense green.
         final amount = tester.widget<Text>(
           find.descendant(
             of: find.byKey(const ValueKey('bill-$_bill')),
-            matching: find.text('−90,071,992,547,409.93'),
+            matching: find.text('90,071,992,547,409.93'),
           ),
         );
         expect(amount.style!.color, FlowTokens.light.income);
-        expect(find.text('预算 90,071,992,547,419.93'), findsOneWidget);
-        expect(find.text('还剩 10.00'), findsOneWidget);
+        expect(
+          tester.widget<FtTrace>(find.byType(FtTrace)).data.limitText,
+          '预算 90,071,992,547,420',
+        );
+        expect(find.textContaining('还能花 10.00'), findsOneWidget);
         expect(
           (await app.ledger.read(app.space!)).find('bill', _bill)!.payload,
           before,
@@ -291,7 +298,7 @@ void main() {
   );
 
   testWidgets(
-    'live privacy and all home-card switches remove numbers, tooltip and empty desktop side pane',
+    'live privacy and all home-card switches remove numbers, tooltip and line but keep the bills',
     (tester) async {
       final app = (await tester.runAsync(_homeFixture))!;
       final semantics = tester.ensureSemantics();
@@ -301,13 +308,15 @@ void main() {
           app.preferences.value.copyWith(hideAmounts: true),
         );
         await tester.pumpAndSettle();
+        expect(_spent(tester), contains('••••'));
+        // The weight of the letters must not tell the size either.
         expect(
-          find.descendant(
-            of: find.byKey(const Key('home-expense')),
-            matching: find.textContaining('••••'),
-          ),
-          findsOneWidget,
+          tester
+              .widget<FtBillLine>(find.byKey(const ValueKey('bill-$_bill')))
+              .yuan,
+          0,
         );
+        expect(find.byType(FtTrace), findsNothing);
         expect(find.text('••••'), findsWidgets);
         final semanticsText = tester
             .getSemantics(find.byKey(const Key('home-desktop-shell')))
@@ -321,7 +330,7 @@ void main() {
               .join(),
           isNot(contains('90071992547409.93')),
         );
-        expect(find.textContaining('数值趋势图暂不展示'), findsOneWidget);
+        expect(find.textContaining('走势图暂不展示'), findsOneWidget);
         await app.preferences.update(
           app.preferences.value.copyWith(
             showHomeSummary: false,
@@ -333,7 +342,6 @@ void main() {
         expect(find.byKey(const Key('home-summary-card')), findsNothing);
         expect(find.byKey(const Key('home-budget-card')), findsNothing);
         expect(find.byKey(const Key('home-trend-card')), findsNothing);
-        expect(find.byKey(const Key('home-desktop-panes')), findsNothing);
         expect(find.byKey(const ValueKey('bill-$_bill')), findsOneWidget);
       } finally {
         semantics.dispose();

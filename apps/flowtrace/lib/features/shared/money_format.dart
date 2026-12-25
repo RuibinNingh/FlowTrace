@@ -50,6 +50,28 @@ abstract final class MoneyFormat {
     return '$sign${text.replaceFirst('-', '−')}$code';
   }
 
+  /// 流水里的金额：支出不带符号，收入和回款带“+”；其他币种写明代码。
+  static String listed(
+    AppPreferences preferences,
+    Money money,
+    Object? billType, {
+    String? bookCurrency,
+  }) {
+    final text = signed(
+      preferences,
+      money,
+      billType,
+      bookCurrency: bookCurrency,
+    );
+    return billType == 'expense' && text.startsWith('−')
+        ? text.substring(1)
+        : text;
+  }
+
+  /// 不带小数的整数，每三位一个逗号。
+  static String whole(BigInt value) =>
+      value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
+
   /// 用户可以把“收入”设成红色（`IncomeExpenseColors.incomeRed`）。
   /// 默认支出为墨色、收入为绿色。
   static Color? colorOverride(

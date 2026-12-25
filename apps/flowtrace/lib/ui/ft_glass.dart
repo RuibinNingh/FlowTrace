@@ -7,9 +7,9 @@ import 'package:flutter/scheduler.dart';
 
 import 'flow_tokens.dart';
 
-/// 测试版液态玻璃当前怎样显示。
+/// 液态玻璃当前怎样显示。
 enum FtGlassMode {
-  /// 关闭：全部是纸面，和没有这项功能时一样。
+  /// 关闭：全部是纸面。
   off,
 
   /// 磨砂：着色器不可用或画面跟不上时的退路。
@@ -22,16 +22,8 @@ enum FtGlassMode {
 /// 决定全应用的玻璃模式。放在 `MaterialApp.builder` 里，始终存在，
 /// 所以开关时不会重建页面。
 class FtGlassHost extends StatefulWidget {
-  const FtGlassHost({
-    required this.enabled,
-    required this.child,
-    this.pane = false,
-    super.key,
-  });
+  const FtGlassHost({required this.enabled, required this.child, super.key});
   final bool enabled;
-
-  /// 窗口底下已经有系统材质，侧栏可以透明。
-  final bool pane;
   final Widget child;
   @override
   State<FtGlassHost> createState() => _FtGlassHostState();
@@ -111,7 +103,6 @@ class _FtGlassHostState extends State<FtGlassHost> {
         ? FtGlassMode.liquid
         : FtGlassMode.frost,
     program: _program,
-    pane: widget.enabled && widget.pane,
     child: widget.child,
   );
 }
@@ -120,26 +111,19 @@ class _GlassScope extends InheritedWidget {
   const _GlassScope({
     required this.mode,
     required this.program,
-    required this.pane,
     required super.child,
   });
   final FtGlassMode mode;
   final ui.FragmentProgram? program;
-  final bool pane;
   @override
   bool updateShouldNotify(_GlassScope old) =>
-      mode != old.mode || program != old.program || pane != old.pane;
+      mode != old.mode || program != old.program;
 }
 
 extension FtGlassContext on BuildContext {
   FtGlassMode get glass =>
       dependOnInheritedWidgetOfExactType<_GlassScope>()?.mode ??
       FtGlassMode.off;
-
-  /// 侧栏现在能否透出系统窗口材质。
-  bool get glassPane =>
-      (dependOnInheritedWidgetOfExactType<_GlassScope>()?.pane ?? false) &&
-      !MediaQuery.highContrastOf(this);
 }
 
 /// 连接一块玻璃和它背后的画面。

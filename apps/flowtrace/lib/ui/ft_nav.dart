@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'flow_tokens.dart';
 import 'ft_glass.dart';
 import 'ft_overlays.dart' show ftOpenSheets;
+import 'spring.dart';
 
 /// 底部导航的一项。
 @immutable
@@ -54,7 +55,7 @@ class _AddButton extends StatelessWidget {
     return Tooltip(
       message: '记一笔（Ctrl+Alt+N）',
       child: Material(
-        color: onAdd != null ? t.accent : t.surface2,
+        color: onAdd != null ? t.fill : t.surface2,
         borderRadius: BorderRadius.circular(radius),
         child: InkWell(
           key: const Key('new-entry'),
@@ -162,22 +163,6 @@ class _PaperNav extends StatelessWidget {
   }
 }
 
-/// 一个弹簧：当前值朝目标走，刚度 [k]、阻尼 [c]。
-class _Spring {
-  _Spring(this.k, this.c);
-  final double k, c;
-  double at = 0, speed = 0, to = 0;
-  void step(double dt) {
-    speed += (k * (to - at) - c * speed) * dt;
-    at += speed * dt;
-  }
-
-  void settle(double value) {
-    at = to = value;
-    speed = 0;
-  }
-}
-
 class _FloatingNav extends StatefulWidget {
   const _FloatingNav(this.nav);
   final FtNavBar nav;
@@ -195,9 +180,9 @@ class _FloatingNavState extends State<_FloatingNav>
 
   // Place, height above the bar and stretch. The last one is lightly damped,
   // so the drop wobbles once when it arrives.
-  final _x = _Spring(380, 30);
-  final _lift = _Spring(520, 38);
-  final _pull = _Spring(620, 22);
+  final _x = Spring(380, 30);
+  final _lift = Spring(520, 38);
+  final _pull = Spring(620, 22);
   double _slot = 0;
   int? _pointer;
 
