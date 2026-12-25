@@ -42,42 +42,37 @@ internal static class Update
         return path;
     }
 
-    static void Unpack(string dest, string expectedHash)
+    internal static void Unpack(Stream file, string dest)
     {
         Require(!Directory.Exists(dest));
-        using (var file = File.OpenRead(Local("package.zip")))
+        using (var archive = new ZipArchive(file, ZipArchiveMode.Read))
         {
-            Require(Hash(file) == expectedHash);
-            file.Position = 0;
-            using (var archive = new ZipArchive(file, ZipArchiveMode.Read))
+            var seen = new HashSet<string>(Paths);
+            long remaining = 1024L * 1024 * 1024;
+            Require(archive.Entries.Count <= 4096);
+            foreach (var entry in archive.Entries)
             {
-                var seen = new HashSet<string>(Paths);
-                long remaining = 1024L * 1024 * 1024;
-                Require(archive.Entries.Count <= 4096);
-                foreach (var entry in archive.Entries)
+                string path = entry.FullName.Replace('\\', '/');
+                Require(path.StartsWith("FlowTrace/", StringComparison.Ordinal));
+                Require(((entry.ExternalAttributes >> 16) & 0xf000) != 0xa000);
+                if (path == "FlowTrace/") continue;
+                var destination = SafePath(dest, path.Substring("FlowTrace/".Length).TrimEnd('/'));
+                Require(seen.Add(destination));
+                if (path.EndsWith("/")) continue;
+                Require(entry.Length <= remaining);
+                remaining -= entry.Length;
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                using (var input = entry.Open())
+                using (var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write))
                 {
-                    string path = entry.FullName.Replace('\\', '/');
-                    Require(path.StartsWith("FlowTrace/", StringComparison.Ordinal));
-                    Require(((entry.ExternalAttributes >> 16) & 0xf000) != 0xa000);
-                    if (path == "FlowTrace/") continue;
-                    var destination = SafePath(dest, path.Substring("FlowTrace/".Length).TrimEnd('/'));
-                    Require(seen.Add(destination));
-                    if (path.EndsWith("/")) continue;
-                    Require(entry.Length <= remaining);
-                    remaining -= entry.Length;
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                    using (var input = entry.Open())
-                    using (var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write))
+                    var buffer = new byte[65536];
+                    int n;
+                    while ((n = input.Read(buffer, 0, buffer.Length)) != 0)
                     {
-                        var buffer = new byte[65536];
-                        int n;
-                        while ((n = input.Read(buffer, 0, buffer.Length)) != 0)
-                        {
-                            Require(output.Length + n <= entry.Length);
-                            output.Write(buffer, 0, n);
-                        }
-                        Require(output.Length == entry.Length);
+                        Require(output.Length + n <= entry.Length);
+                        output.Write(buffer, 0, n);
                     }
+                    Require(output.Length == entry.Length);
                 }
             }
         }
@@ -98,7 +93,7 @@ internal static class Update
         }
     }
 
-    static void Verify(string dir, string version)
+    internal static void Verify(string dir, string version)
     {
         Require((File.GetAttributes(dir) & FileAttributes.ReparsePoint) == 0);
         var manifest = Path.Combine(dir, "release-manifest.json");
@@ -133,7 +128,7 @@ internal static class Update
         });
     }
 
-    static void MoveBundle(string from, string to)
+    internal static void MoveBundle(string from, string to)
     {
         for (int i = 0; ; i++)
         {
@@ -167,7 +162,12 @@ internal static class Update
             var installed = new Version(current.Replace('+', '.'));
             Require(version > installed && version.Revision > installed.Revision);
             Verify(install, current);
-            Unpack(next, args[2]);
+            using (var package = File.OpenRead(Local("package.zip")))
+            {
+                Require(Hash(package) == args[2]);
+                package.Position = 0;
+                Unpack(package, next);
+            }
             Verify(next, args[1]);
             File.WriteAllText(Local("ready"), "");
             if (!parent.WaitForExit(60000) || !File.Exists(Local("commit")) ||
@@ -202,7 +202,9 @@ internal static class Update
         try { Run(args); return 0; }
         catch (Exception error)
         {
-            try { File.WriteAllText(Local("failed"), error.GetType().Name); } catch (IOException) {}
+            try { File.WriteAllText(Local("failed"), error.ToString()); }
+            catch (IOException) {}
+            catch (UnauthorizedAccessException) {}
             return 1;
         }
     }

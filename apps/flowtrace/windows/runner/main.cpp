@@ -5,6 +5,7 @@
 
 #include "flutter_window.h"
 #include "data_directory.h"
+#include "integrity.h"
 #include "utils.h"
 
 namespace {
@@ -61,8 +62,27 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         ::EnumWindows(ActivateOwnedWindow, data_directory.owner_pid());
       }
     } else {
-      ::MessageBoxW(nullptr, directory_error.c_str(), L"流迹 FlowTrace",
-                    MB_OK | MB_ICONERROR);
+      if (RunsBelowNormalIntegrity()) {
+        // Not a data problem: Windows restricts programs in this folder.
+        const wchar_t* title = L"流迹 FlowTrace";
+        if (::MessageBoxW(nullptr,
+                          L"流迹所在的文件夹被 Windows 限制了权限，"
+                          L"因此打不开账本。账本没有损坏。\n\n"
+                          L"点“确定”解除对流迹文件夹的限制，Windows 会请你确认。",
+                          title, MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
+          const bool repaired = RepairInstallation();
+          ::MessageBoxW(nullptr,
+                        repaired
+                            ? L"已经解除。请再次打开流迹。"
+                            : L"没有解除限制。请下载流迹安装程序，"
+                              L"安装后从桌面的“流迹”打开。账本不受影响。",
+                        title,
+                        MB_OK | (repaired ? MB_ICONINFORMATION : MB_ICONERROR));
+        }
+      } else {
+        ::MessageBoxW(nullptr, directory_error.c_str(), L"流迹 FlowTrace",
+                      MB_OK | MB_ICONERROR);
+      }
     }
     ::CoUninitialize();
     return data_directory.already_running() ? 73 : EXIT_FAILURE;

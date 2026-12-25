@@ -74,7 +74,7 @@
 | `server/src/flowtrace_server/attachments/`、`apps/flowtrace/lib/data/attachments/`、`apps/flowtrace/lib/features/attachments/` | `AI/modules/attachments.md` | 上传票据/清理策略核对附件契约与迁移 |
 | `server/src/flowtrace_server/diagnostics/`、`apps/flowtrace/lib/data/diagnostics/`、`apps/flowtrace/lib/features/diagnostics/`、`apps/flowtrace/test/diagnostics/` | `AI/modules/diagnostics.md` | 导出路径需授权/脱敏验证，私有运行数据不入版本 |
 | `apps/flowtrace/`、`tests/e2e/client-web/` | `AI/modules/client.md` | 平台/持久化改变核对平台验证与共享契约 |
-| `deployment/updates/`、`deployment/windows/FlowTrace.Update.cs`、`apps/flowtrace/lib/platform/updates/`、`apps/flowtrace/lib/features/updates/`、`apps/flowtrace/assets/updates/`、`apps/flowtrace/android/app/src/main/kotlin/com/flowtrace/flowtrace/UpdateBridge.kt`、`apps/flowtrace/test/updates/` | `AI/modules/client-updates.md` | 核对同版发布、验签、实际安装和恢复，按平台联查 Web、Windows、客户端、生产与发布手册 |
+| `deployment/updates/`、`deployment/windows/FlowTrace.Update.cs`、`deployment/windows/FlowTrace.Setup.cs`、`apps/flowtrace/lib/platform/updates/`、`apps/flowtrace/lib/features/updates/`、`apps/flowtrace/assets/updates/`、`apps/flowtrace/android/app/src/main/kotlin/com/flowtrace/flowtrace/UpdateBridge.kt`、`apps/flowtrace/test/updates/` | `AI/modules/client-updates.md` | 核对同版发布、验签、实际安装和恢复，按平台联查 Web、Windows、客户端、生产与发布手册 |
 | `apps/flowtrace/lib/ui/`、`apps/flowtrace/lib/app/app_theme.dart`、`apps/flowtrace/assets/fonts/`、`apps/flowtrace/test/ui/` | `AI/modules/ui-kit.md` | 组件增删同步 `lib/ui/README.md` 与陈列页；视觉规则变化同步设计规范 |
 | `apps/flowtrace/lib/app/auto_sync.dart`、`apps/flowtrace/test/app/` | `AI/modules/client-sync.md` | 只决定何时调用同步；协议、冲突、权限变化另核对同步模块与契约 |
 | `apps/flowtrace/lib/features/home/`、`apps/flowtrace/lib/features/shared/` | `AI/modules/entry.md` | 外壳导航/信息架构变化核对设计规范 §4 |

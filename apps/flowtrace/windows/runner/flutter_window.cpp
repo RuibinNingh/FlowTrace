@@ -4,6 +4,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "integrity.h"
 #include "utils.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
@@ -49,6 +50,13 @@ bool FlutterWindow::OnCreate() {
           };
           result->Success(flutter::EncodableValue(
               SetMaterial(flag("enabled"), flag("dark"))));
+          return;
+        }
+        if (call.method_name() == "prepareUpdateDirectory") {
+          const auto* path = std::get_if<std::string>(call.arguments());
+          result->Success(flutter::EncodableValue(
+              path != nullptr &&
+              PrepareUpdateDirectory(Utf16FromUtf8(*path))));
           return;
         }
         if (call.method_name() != "dataDirectory") {

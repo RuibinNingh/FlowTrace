@@ -16,6 +16,7 @@ from release_format import (
     ORIGIN,
     check_folder,
     checksums,
+    downloads as public_downloads,
     metadata,
     names,
     require,
@@ -136,16 +137,15 @@ def backup_database():
 
 
 def public_files(folder, release):
-    files = names(release["version"])
+    files = public_downloads(release)
     dest = ROOT / "downloads" / release["version"].replace("+", "-")
     temp = dest.with_name(".incoming-" + CONTROL.name)
     temp.mkdir(mode=0o700)
-    for platform in ("windows", "android"):
-        name = files[platform]
+    for platform, name in files.items():
         shutil.copyfile(folder / name, temp / name)
         require(metadata(temp / name) == release[platform], "Download copy failed")
     (temp / "SHA256SUMS.txt").write_text(
-        checksums(release, ("windows", "android")), encoding="ascii"
+        checksums(release, files), encoding="ascii"
     )
     (temp / "release-manifest.json").write_bytes(encode(release))
     shutil.copyfile(folder / "latest.json", temp / "latest.json")
@@ -297,7 +297,8 @@ def install(expected_delivery, public):
                 ]
             ),
             "native_downloads": {
-                files[p]: release[p]["sha256"] for p in ("windows", "android")
+                name: release[p]["sha256"]
+                for p, name in public_downloads(release).items()
             },
             "update_manifest": "/downloads/latest.json",
             "update_manifest_sha256": hashlib.sha256(latest).hexdigest(),
@@ -312,6 +313,12 @@ def install(expected_delivery, public):
                 "/downloads/" + downloads.name + "/release-manifest.json",
                 encode(release),
             )
+            for platform, name in public_downloads(release).items():
+                if platform == "windows_setup":
+                    check_live(
+                        f"/downloads/{downloads.name}/{name}",
+                        (CONTROL / name).read_bytes(),
+                    )
             result = verify_release(
                 ORIGIN,
                 CONTROL / files["web"],

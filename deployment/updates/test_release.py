@@ -16,6 +16,7 @@ from release_format import (
     check_windows,
     metadata,
     names,
+    setup_name,
     require_newer,
     verified,
 )
@@ -93,6 +94,10 @@ def candidate(tmp_path):
         tmp_path / files["android"], {"assets/flutter_assets/" + KEY_NAME: public}
     )
     write_zip(tmp_path / files["web"], web_files(public))
+    files["windows_setup"] = setup_name(VERSION)
+    (tmp_path / files["windows_setup"]).write_bytes(
+        b"MZ" + (tmp_path / files["windows"]).read_bytes() + b"end"
+    )
     release = {
         "schema": 1,
         "product": "FlowTrace",
@@ -121,6 +126,7 @@ def test_signed_inventory_and_immutable_public_copy(candidate, tmp_path, monkeyp
         "release-manifest.json",
         names(VERSION)["windows"],
         names(VERSION)["android"],
+        setup_name(VERSION),
     }
     assert not (dest.parent / "latest.json").exists()
     with pytest.raises(ValueError, match="already exist"):
@@ -134,6 +140,34 @@ def test_tampered_envelope_is_not_trusted(candidate, tmp_path):
         verified(data.replace(b"0.1.4+5", b"0.1.4+6"), public)
     with pytest.raises(ValueError, match="too large"):
         verified(data + b" " * 16384, public)
+
+
+def test_installer_must_contain_the_same_windows_package(tmp_path):
+    key = Ed25519PrivateKey.generate()
+    public = base64.b64encode(key.public_key().public_bytes_raw())
+    files = {**names(VERSION), "windows_setup": setup_name(VERSION)}
+    write_zip(tmp_path / files["windows"], windows_files(public))
+    write_zip(
+        tmp_path / files["android"], {"assets/flutter_assets/" + KEY_NAME: public}
+    )
+    write_zip(tmp_path / files["web"], web_files(public))
+    (tmp_path / files["windows_setup"]).write_bytes(b"MZ another build")
+    release = {
+        "schema": 1,
+        "product": "FlowTrace",
+        "version": VERSION,
+        "source": "b" * 40,
+        "web_id": WEB_ID,
+        "notes": "安装更新",
+        **{p: metadata(tmp_path / path) for p, path in files.items()},
+    }
+    (tmp_path / "latest.json").write_bytes(envelope(release, key))
+    with pytest.raises(ValueError, match="does not contain"):
+        check_folder(tmp_path, public)
+    # A release published before the installer existed remains valid.
+    del release["windows_setup"]
+    (tmp_path / "latest.json").write_bytes(envelope(release, key))
+    assert check_folder(tmp_path, public) == release
 
 
 @pytest.mark.parametrize("target", ["web", "windows", "android"])

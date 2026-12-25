@@ -15,6 +15,7 @@ from release_format import (
     checksums,
     metadata,
     names,
+    setup_name,
     require,
     version_tuple,
 )
@@ -132,7 +133,7 @@ def build_clients(ref: str, notes: str) -> Path:
         r"(?m)^version:\s*(\S+)", (app / "pubspec.yaml").read_text(encoding="utf-8")
     )[1]
     version_tuple(version)
-    files = names(version)
+    files = {**names(version), "windows_setup": setup_name(version)}
     destination = ROOT / "outputs/releases" / ("FlowTrace-" + version)
     require(not destination.exists(), "Preserve the existing frozen release")
     require(
@@ -202,6 +203,10 @@ def build_clients(ref: str, notes: str) -> Path:
     result = work / "signed"
     result.mkdir()
     shutil.copyfile(win_zip, result / files["windows"])
+    shutil.copyfile(
+        windows / f"FlowTrace-{version}-windows-x64-setup.exe",
+        result / files["windows_setup"],
+    )
     shutil.copyfile(apk, result / files["android"])
     manifest = json.loads((web / "flowtrace-release.json").read_text(encoding="utf-8"))
     with zipfile.ZipFile(

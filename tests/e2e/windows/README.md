@@ -2,6 +2,10 @@
 
 执行 `python -m pytest -q tests/e2e/windows/test_update_rollback.py` 可在 Windows 临时目录中编译生产更新助手及合成父子进程，分别验证正常切换和新程序启动失败后的原目录恢复、重启参数与测试草稿。真实 ZIP 的隔离升级另见[首版演练](../../../AI/logs/2026-12-20_client-updates.md)。
 
+`python -m pytest -q tests/e2e/windows/test_low_integrity.py` 需要 Visual Studio C++ 工具，在带低完整性标签的临时目录中对照未处理和已处理的更新目录。
+
+`test_setup.py` 把合成程序装进生产安装程序，静默安装到临时目录。管理员确认只能人工点击，步骤见[记录](../../../AI/logs/2026-12-25_windows-low-integrity-update.md)。
+
 本目录使用新 UUID 与显式用户数据根，保留所有原始回执。普通 `lib/main.dart` 不包含 QA 入口；目标 `lib/platform/windows/windows_acceptance_main.dart` 仅显式编译时使用，无网络或 Android 操作。
 
 串行构建第一个候选，先由协调者确认 Flutter SDK 无其他任务：

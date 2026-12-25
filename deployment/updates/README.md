@@ -10,6 +10,8 @@
 - **Android**。旧版使用 [APK](https://home.ruibin-ningh.top:18473/downloads/0.2.0-7/FlowTrace-0.2.0-7-android.apk) 覆盖安装，保留原应用和数据。以后选择「下载并安装」，首次按系统提示允许流迹作为安装来源，在系统安装器确认更新。可以取消。沿用 `com.flowtrace.flowtrace.dev` 和原 Alpha 调试证书。
 - **Web**。已有页面保存好工作后点「更新」，所有流迹窗口保存完成后一起刷新。无法切换时先结束正在进行的操作，再重试或关闭所有流迹标签重开。保留站点存储。
 
+从下一个版本起另提供 Windows 安装程序 `FlowTrace-<版本>-windows-x64-setup.exe`，双击即可安装或升级。旧版一直更新失败时也用它。
+
 ## 发布电脑
 
 从仓库根目录使用 PowerShell。准备 Windows x64、Git、OpenSSH、Flutter、Visual Studio C++ 与可再分发运行库、.NET Framework 4.x 编译器、Android SDK 和已有 Alpha 签名环境。构建用 `pubspec.lock`。Python 3.11+ 需要 `cryptography>=41`、`pywin32`，运行测试还需 `pytest`。主机系统 Python 需要 `cryptography` 和 `hashlib.file_digest`。SSH 仅用已验证的主机记录和已有免交互授权。
@@ -47,7 +49,7 @@ python deployment/updates/release.py publish --ref $revision --notes $notes
 
 ## 切换与恢复
 
-1. 本机拒绝同构建号和降版。只上传三份包、签名清单及三个核验和部署脚本到主机项目目录 `updates/<发行标识>/`。校验服务器主机身份。安装端独占 `/run/lock/flowtrace-release.lock`，再验签名、包内容、上传前后的交付清单、现行网页和后端指针、服务状态、实际数据库迁移版本、当前更新清单。
+1. 本机拒绝同构建号和降版。只上传三份包、Windows 安装程序、签名清单及三个核验和部署脚本到主机项目目录 `updates/<发行标识>/`。校验服务器主机身份。安装端独占 `/run/lock/flowtrace-release.lock`，再验签名、包内容、上传前后的交付清单、现行网页和后端指针、服务状态、实际数据库迁移版本、当前更新清单。
 2. 备份交付清单、旧 Web 路径和已有更新清单。调用 `flowtrace-backup.service` 并核对本轮 InvocationID 的唯一已验证备份。准备新版本独立下载目录和 Web 目录。`www` 可读，公开目录不含私钥、脚本或业务资料。
 3. 原子切换 Web。校验正式 HTTPS 首页、完整资源、版本清单、两个安装包、API 就绪和服务基线，最后原子替换 `/downloads/latest.json`。同一签名文件也位于 `/downloads/<版本-构建号>/latest.json`。保留原后端和历史验收字段，更新 `delivery-manifest.json`，另写 `production-update.json` 和 `production-receipt.json`。本机再次通过 HTTPS 核对。
 4. 切换过程验证失败时脚本尝试恢复本次变更过的 Web 和更新清单。若 SSH 中断、回执写入失败或本机最后一次核对失败，先查真实指针、签名清单、交付清单及回执，避免重复发布。已成功发布后的人工回退须持同一锁并确认未被接续发行替换。从回执指向的备份恢复旧 Web 链接、原更新清单和对应客户端字段，保留后来独立发布的后端字段，重新核验。首版此前没有更新清单，回退时只撤下匹配本次摘要的入口。不要降级已安装客户端、覆盖数据库或删除仍供请求使用的版本目录。需要修复已安装程序时，发布更高构建号。

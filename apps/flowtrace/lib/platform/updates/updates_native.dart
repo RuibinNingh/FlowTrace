@@ -93,6 +93,19 @@ final class NativeUpdates implements ClientUpdates {
       p.join(dir.path, android ? 'package.apk' : 'package.zip'),
     );
     try {
+      // Some folders, including desktops, pass on a low integrity label. The
+      // helper and the new version would then run without the rights they need.
+      if (!android &&
+          await WindowsRuntime.channel.invokeMethod<bool>(
+                'prepareUpdateDirectory',
+                dir.path,
+              ) !=
+              true) {
+        throw const UpdateFailure(
+          '流迹所在的文件夹被 Windows 限制了权限，无法自动更新。'
+          '请下载流迹安装程序，双击安装新版，账本不受影响。',
+        );
+      }
       if (android && await file.exists()) {
         // Android may restart the app after the user changes install access.
         // Reuse private cache bytes only after verifying them again.
@@ -172,7 +185,10 @@ final class NativeUpdates implements ClientUpdates {
     while (!await ready.exists()) {
       if (await failed.exists() ||
           watch.elapsed > const Duration(seconds: 45)) {
-        throw const UpdateFailure('没能准备好更新。请检查应用目录是否完整并且可以写入。');
+        throw const UpdateFailure(
+          '没能准备好更新，当前版本仍可使用。'
+          '如果重试无效，请下载流迹安装程序，双击安装新版。',
+        );
       }
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }

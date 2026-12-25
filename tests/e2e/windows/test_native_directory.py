@@ -10,14 +10,8 @@ import uuid
 from pathlib import Path
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    repository = Path(__file__).resolve().parents[3]
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
-    source = repository / "apps/flowtrace/windows/runner"
+def msvc():
+    """Return the installed x64 C++ compiler and its environment."""
     vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
     visual_studio = subprocess.check_output([str(vswhere), "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], text=True).strip()
     devcmd = Path(visual_studio) / "Common7/Tools/VsDevCmd.bat"
@@ -29,10 +23,22 @@ def main():
         if "=" in line and not line.startswith("="):
             key, value = line.split("=", 1)
             environment[key.upper()] = value
-    probe = output / "data_directory_probe.exe"
     compiler = shutil.which("cl.exe", path=environment["PATH"])
     if compiler is None:
         raise RuntimeError("The configured Visual Studio C++ compiler is unavailable")
+    return compiler, environment
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    repository = Path(__file__).resolve().parents[3]
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    source = repository / "apps/flowtrace/windows/runner"
+    compiler, environment = msvc()
+    probe = output / "data_directory_probe.exe"
     command = [compiler, "/nologo", "/std:c++17", "/EHsc", "/W4", "/WX", "/utf-8", "/DUNICODE", "/D_UNICODE", "/DNOMINMAX", f"/I{source}", str(repository / "tests/e2e/windows/data_directory_probe.cpp"), str(source / "data_directory.cpp"), f"/Fe:{probe}", "/link", "shell32.lib", "ole32.lib"]
     compile_result = subprocess.run(command, cwd=output, env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     (output / "compile.log").write_text(compile_result.stdout, encoding="utf-8")

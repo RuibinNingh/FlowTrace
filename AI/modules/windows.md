@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-12-25 源码新增 `runner/integrity.*`，尚未发布。`com.flowtrace/windows-runtime` 的 `prepareUpdateDirectory` 只接受安装目录旁的 `FlowTrace-update-*`，把继承来的低完整性改为正常级别。程序自身因所在目录被降权而无法取得数据租约时，可在用户确认后用提权的系统 `icacls` 解除安装目录的限制。被降权的 exe 自己提权仍是低完整性，不能省去这一步。`FlowTrace.Setup.cs` 是按用户安装的单文件安装程序。见[记录](../logs/2026-12-25_windows-low-integrity-update.md)。
+
 2026-12-24 `com.flowtrace/windows-runtime` 增加 `setMaterial`（`enabled`、`dark`），开启液态玻璃时让系统绘制窗口材质，侧栏变为半透明。只有 Windows 11 22H2 以上且系统开着透明效果时返回真，否则保持纸面窗口。从没开过玻璃的窗口不会调用它。见[本次记录](../logs/2026-12-24_feature-upgrade-glass.md)。
 
 2026-12-24 正式 Windows x64 下载已更新至 `0.2.0+7`，包清单和正式下载摘要已核对，未单独启动该包（[记录](../logs/2026-12-24_feature-upgrade-release.md)）。2026-12-22 的 `0.1.5+6`：解包、逐文件校验及新隔离资料目录启动已验证。见[本次上线记录](../logs/2026-12-22_qianji-reimport-production.md)。

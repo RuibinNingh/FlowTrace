@@ -46,6 +46,18 @@ def names(version):
     }
 
 
+def artifacts(release):
+    """Every signed file. Releases before 0.2.1 have no Windows installer."""
+    files = names(release["version"])
+    if "windows_setup" in release:
+        files["windows_setup"] = setup_name(release["version"])
+    return files
+
+
+def setup_name(version):
+    return names(version)["windows"].removesuffix(".zip") + "-setup.exe"
+
+
 def metadata(path: Path):
     with path.open("rb") as source:
         return {
@@ -71,7 +83,7 @@ def verified(data, public):
         "Missing or oversized release notes",
     )
     require(DIGEST.fullmatch(release["web_id"]), "Missing Web identity")
-    for platform in names(release["version"]):
+    for platform in artifacts(release):
         item = release[platform]
         require(
             type(item["bytes"]) is int and 0 < item["bytes"] <= 512 * 1024 * 1024,
@@ -233,12 +245,18 @@ def check_windows(path, version, public):
 
 def check_folder(folder: Path, public: bytes):
     release = verified((folder / "latest.json").read_bytes(), public)
-    files = names(release["version"])
+    files = artifacts(release)
     for platform, name in files.items():
         require(
             metadata(folder / name) == release[platform], f"Invalid {platform} artifact"
         )
     check_windows(folder / files["windows"], release["version"], public)
+    if "windows_setup" in files:
+        setup = (folder / files["windows_setup"]).read_bytes()
+        require(
+            setup[:2] == b"MZ" and (folder / files["windows"]).read_bytes() in setup,
+            "Installer does not contain this Windows package",
+        )
     with zipfile.ZipFile(folder / files["android"]) as package:
         require(
             package.read("assets/flutter_assets/" + KEY_NAME).strip() == public.strip(),
@@ -249,6 +267,10 @@ def check_folder(folder: Path, public: bytes):
     return release
 
 
-def checksums(release, platforms):
-    files = names(release["version"])
-    return "".join(f"{release[p]['sha256']}  {files[p]}\n" for p in platforms)
+def downloads(release):
+    """The files offered to people, without the Web package."""
+    return {p: name for p, name in artifacts(release).items() if p != "web"}
+
+
+def checksums(release, files):
+    return "".join(f"{release[p]['sha256']}  {name}\n" for p, name in files.items())

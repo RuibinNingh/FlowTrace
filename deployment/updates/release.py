@@ -11,7 +11,15 @@ from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
 from build_clients import build_clients, inspect_apk
-from release_format import ORIGIN, check_folder, names, require, require_newer, verified
+from release_format import (
+    ORIGIN,
+    artifacts,
+    check_folder,
+    names,
+    require,
+    require_newer,
+    verified,
+)
 from signing import PUBLIC_KEY
 
 HERE = Path(__file__).resolve().parent
@@ -51,13 +59,23 @@ def verify_live(folder, release, public):
             and verified(data, public) == release,
             "Incorrect live update feed",
         )
+    if "windows_setup" in release:
+        name = artifacts(release)["windows_setup"]
+        url = f"{ORIGIN}/downloads/{release['version'].replace('+', '-')}/{name}"
+        with build_opener(ProxyHandler({})).open(url, timeout=30) as response:
+            require(
+                hashlib.file_digest(response, "sha256").hexdigest()
+                == release["windows_setup"]["sha256"],
+                "Incorrect live Windows installer",
+            )
+        result["downloads"].append(name)
     result["update_manifest_sha256"] = hashlib.sha256(data).hexdigest()
     return result
 
 
 def publish(folder, release, public):
     require(re.fullmatch(rb"[A-Za-z0-9+/]{43}=", public), "Invalid public key")
-    files = names(release["version"])
+    files = artifacts(release)
     ssh = ["ssh", *OPTIONS, HOST]
     baseline = subprocess.check_output(
         [*ssh, "cat " + PROJECT + "/delivery-manifest.json"]

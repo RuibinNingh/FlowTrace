@@ -99,6 +99,12 @@ $manifest = [ordered]@{product='FlowTrace'; version=$Version; platform='windows-
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $bundle 'release-manifest.json') -Encoding UTF8
 $zip = Join-Path $output "FlowTrace-$Version-windows-x64.zip"
 Compress-Archive -LiteralPath $bundle -DestinationPath $zip -CompressionLevel Optimal
+if ($BuildProfile -eq 'production' -and -not $Qa) {
+  $setup = Join-Path $output "FlowTrace-$Version-windows-x64-setup.exe"
+  $icon = Join-Path $PSScriptRoot '../../apps/flowtrace/windows/runner/resources/app_icon.ico'
+  & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /warnaserror+ /main:Setup "/out:$setup" "/resource:$zip,package.zip" "/win32icon:$icon" "/win32manifest:$(Join-Path $PSScriptRoot 'FlowTrace.Setup.manifest')" /reference:System.IO.Compression.dll /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll (Join-Path $PSScriptRoot 'FlowTrace.Setup.cs') (Join-Path $PSScriptRoot 'FlowTrace.Update.cs')
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw 'Cannot build the Windows installer.' }
+}
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath ("$zip.sha256") -Encoding ASCII
 Write-Output ([pscustomobject]$manifest | Select-Object product,version,platform,build_profile,qa,signature_status)
