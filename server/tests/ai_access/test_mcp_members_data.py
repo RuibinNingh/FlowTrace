@@ -69,12 +69,11 @@ def statuses(value):
 
 def test_an_invited_person_joins_is_changed_and_removed(client, postgres_engine, world):
     owner, key, use = world
-    guest = actor(postgres_engine)
+    guest, approver = actor(postgres_engine), actor(postgres_engine)
     request = str(uuid4())
-    invited = use("invite_member", request_id=request, role="viewer", days=3)
+    invited = use("invite_member", request_id=request, role="editor", days=3)
     assert statuses(invited) == ["applied"] and invited["invite_code"]
-    # A repeated request neither makes a second invitation nor shows the code again.
-    again = use("invite_member", request_id=request, role="viewer", days=3)
+    again = use("invite_member", request_id=request, role="editor", days=3)
     assert again["results"][0]["repeated"] and "invite_code" not in again
     with Session(postgres_engine) as session:
         invites = select(BookInvite).where(BookInvite.book_id == owner.book_id)
@@ -82,20 +81,27 @@ def test_an_invited_person_joins_is_changed_and_removed(client, postgres_engine,
     joined = client.post(
         "/api/v1/books/join", json={"token": invited["invite_code"]}, headers=bearer(guest)
     )
-    assert joined.status_code == 200 and role(postgres_engine, owner, guest) == "viewer"
-
-    who = {"user_id": str(guest.principal.user_id)}
-    listed = use_read(client, key, owner)
-    assert {m["role"]: m["is_current_user"] for m in listed} == {"owner": True, "viewer": False}
-    changed = use("change_member_role", **who, role="editor")
-    assert statuses(changed) == ["applied"] and role(postgres_engine, owner, guest) == "editor"
-    assert code(use("change_member_role", **who, role="editor")) == "nothing_to_change"
-    removed = use("remove_member", **who)
-    assert statuses(removed) == ["applied"] and role(postgres_engine, owner, guest) is None
-    assert code(use("remove_member", **who)) == "member_not_found"
-    assert code(use("remove_member", user_id=str(owner.principal.user_id))) == (
-        "book_owner_protected"
+    assert joined.status_code == 200 and role(postgres_engine, owner, guest) == "editor"
+    assert (
+        code(use("remove_member", user_id=str(guest.principal.user_id)))
+        == "book_removal_impossible"
     )
+    share(postgres_engine, owner, approver, "viewer")
+    who = {"user_id": str(approver.principal.user_id)}
+    assert {m["role"] for m in use_read(client, key, owner)} == {"owner", "editor", "viewer"}
+    changed = use("change_member_role", **who, role="editor")
+    assert statuses(changed) == ["applied"] and role(postgres_engine, owner, approver) == "editor"
+    removed = use("remove_member", user_id=str(guest.principal.user_id))
+    assert statuses(removed) == ["applied"] and removed["waiting"]
+    assert role(postgres_engine, owner, guest) == "editor"
+    response = client.post(
+        f"/api/v1/books/{owner.book_id}/requests/{removed['request_id']}/answer",
+        json={"approve": True},
+        headers=bearer(approver),
+    )
+    assert response.status_code == 204, response.text
+    assert role(postgres_engine, owner, guest) is None
+    assert code(use("remove_member", user_id=str(guest.principal.user_id))) == "member_not_found"
 
     for change, kind in ((invited, "invite"), (changed, "member"), (removed, "member")):
         logged = entry(client, key, change["change_id"])

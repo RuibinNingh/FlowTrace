@@ -58,4 +58,18 @@ def authorize_scope(
     )
     if member is None or (write and member.role == "viewer"):
         raise ApiError("scope_forbidden", 403)
+    if write:
+        from flowtrace_server.people.models import BookDeparture
+
+        if (
+            session.scalar(
+                select(BookDeparture.id).where(
+                    BookDeparture.book_id == scope.book_id,
+                    BookDeparture.user_id == principal.user_id,
+                    BookDeparture.state == "running",
+                )
+            )
+            is not None
+        ):
+            raise ApiError("book_leaving", 409)
     return ScopeGrant(member.role, scope)

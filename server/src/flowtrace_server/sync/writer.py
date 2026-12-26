@@ -28,12 +28,15 @@ from .models import SyncEntity, SyncReceipt
 from .projections import account_links, entity_event, event_dict
 
 
-def _rejected(operation_id: str, code: str, status: int, current=None) -> dict:
-    return {
+def _rejected(operation_id: str, code: str, status: int, current=None, *, part=None) -> dict:
+    result = {
         "operation_id": operation_id,
         "status": "rejected",
         "error": {"code": code, "http_status": status, "current": current},
     }
+    if part is not None:
+        result["error"]["part"] = part
+    return result
 
 
 def _current_projection(session, principal, operation, scopes):
@@ -77,6 +80,7 @@ def push_operations(
     before_apply=None,
     before_commit=None,
     historical_adjustments: dict[str, int] | None = None,
+    payer_restorations: dict[str, dict] | None = None,
 ):
     """``before_apply`` sees the locked, still unchanged entity; it may run again on a retry.
 
@@ -97,7 +101,7 @@ def push_operations(
                 and getattr(operation.payload, "bill_type", None) == "balance_adjustment",
             ):
                 raise ApiError("permission_denied", 403)
-            primary = authorize_scope(session, principal, UUID(operation.scope_id), write=True)
+            authorize_scope(session, principal, UUID(operation.scope_id), write=True)
             key = (principal.user_id, principal.client_id, UUID(operation.operation_id))
             receipt = session.get(SyncReceipt, key)
             # A successful move changes the entity's actual scope. Exact replay
@@ -108,18 +112,10 @@ def push_operations(
                 if receipt is not None
                 else scope_set(session, principal, operation)
             )
+            if payer_restorations and operation.operation_id in payer_restorations:
+                wanted.add(principal.user_id)
             scopes = lock_scopes(session, wanted)
             for identifier in sorted(scopes):
-                if (
-                    operation.entity_type == "book"
-                    and operation.action == "delete"
-                    and primary.role == "owner"
-                    and scopes[identifier].kind == "user"
-                    and scopes[identifier].owner_user_id != principal.user_id
-                ):
-                    # Owner-authorized membership control notification only;
-                    # no access to that user's accounts or private payloads.
-                    continue
                 authorize_scope(session, principal, identifier, write=True)
             if receipt is None and not scope_set(session, principal, operation).issubset(scopes):
                 raise RetryScopeSet
@@ -141,6 +137,7 @@ def push_operations(
             entity = current_entity(session, UUID(operation.entity_id))
             _lock_accounts(session, principal, operation, entity, scopes)
             failure = None
+            part = None
             if operation.depends_on is not None:
                 dependency = session.get(
                     SyncReceipt,
@@ -172,6 +169,7 @@ def push_operations(
                             operation,
                             entity,
                             scopes,
+                            payer_restore=(payer_restorations or {}).get(operation.operation_id),
                             historical_adjustment_minor=(historical_adjustments or {}).get(
                                 operation.operation_id
                             ),
@@ -188,8 +186,9 @@ def push_operations(
                         }
                 except (CommandRejected, DomainError) as error:
                     failure = (error.code, getattr(error, "status", 422))
+                    part = getattr(error, "part", None)
             if failure is not None:
-                result = _rejected(operation.operation_id, *failure)
+                result = _rejected(operation.operation_id, *failure, part=part)
             stored = deepcopy(result)
             session.add(
                 SyncReceipt(
@@ -208,7 +207,7 @@ def push_operations(
                 result["error"]["current"] = _current_projection(
                     session, principal, operation, scopes
                 )
-            assert_active_principal(session, principal, lock=True)
+            assert_active_principal(session, principal, lock=False)
             if before_commit is not None:
                 before_commit(operation, result)
             return result

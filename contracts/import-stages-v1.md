@@ -86,3 +86,5 @@ parse只写暂存，preview为rollback-only领域检查；正式apply/undo全批
 - GET /api/v1/data-tools/import-history 支持 sync_epoch、cursor、limit（1–100）和可选 batch_id。按创建时间和 batch_id 倒序，服务器按当前账号、当前数据版本和仍可见的账本筛选，再合并暂存与没有暂存的旧导入。游标仅用于定位，不能授予访问权限。旧 /imports/history 保持。
 - 返回 batches、limit、has_more、next_cursor。每条含 batch_id、stage_id（旧批次为 null）、file_name、format、source_namespace、created_at、status、row_count、created_count、duplicate_count、kept_categories、can_undo。仅返回本人操作的元数据，不包含金额、资源、来源摘要、映射或原件。kept_categories 仅统计撤销后保留的本批新建分类。
 - can_undo 只代表状态、权限和会话允许申请，实际操作仍需原有确认、重验及并发保护。其他设备的暂存仅展示，不凭历史记录直接发布或撤销。禁止缓存响应。
+
+确认导入可选择 `paid_by_me: true`。它属于确认意图并绑定批次幂等，适用的账单在服务端写入付款归属。它不进入原始文件、账单正文或逐条来源去重摘要。缺省与旧确认请求等价。

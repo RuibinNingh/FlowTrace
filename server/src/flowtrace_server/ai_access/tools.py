@@ -17,6 +17,7 @@ from flowtrace_server.auth.dependencies import WRITE_PERMISSIONS, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.domain.search import BILL_TYPE_NAMES
 from flowtrace_server.sync.canonical import validate_value
+from flowtrace_server.sync.schemas import PayerInput
 
 INSTRUCTIONS = (
     "流迹是一款记账应用。先调用 list_books 取得账本编号、币种和当地日期，再查询其他内容。"
@@ -78,6 +79,7 @@ class BillArguments(Arguments):
 
 
 class ReportArguments(BookArguments):
+    mine_only: bool = False
     from_date: Day
     to_date: Day = Field(description="包含当天")
     include_days: bool = Field(default=False, description="是否返回每天的合计")
@@ -118,6 +120,7 @@ class SourceInput(Arguments):
 
 
 class BillFields(Arguments):
+    paid_by: PayerInput | None = None
     currency: Currency | None = Field(
         default=None, description="不填则为账本币种；转账为转出账户的币种"
     )
@@ -292,7 +295,7 @@ class DeleteArguments(WriteArguments):
 
 class InviteArguments(WriteArguments, BookArguments):
     role: Literal["editor", "viewer"] = Field(
-        default="viewer", description="editor 可以记账，viewer 只能查看"
+        default="editor", description="新成员使用 editor 身份"
     )
     days: int = Field(default=7, ge=1, le=30, description="邀请码几天内有效")
 

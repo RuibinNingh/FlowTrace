@@ -18,6 +18,8 @@ from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.models import User, UserSession
 from flowtrace_server.auth.service import digest, now, validate_session
 from flowtrace_server.books.models import Book, BookMembership, SyncScope
+from flowtrace_server.people.models import PersonState
+from flowtrace_server.people.service import profile_versions
 from flowtrace_server.persistence.models import ServerState
 
 from .models import SyncClient
@@ -36,7 +38,7 @@ def _batch(engine, keys: set[str]):
         if state is None:
             raise ServiceUnavailable
         records = session.execute(
-            select(UserSession, User.enabled, SyncClient)
+            select(UserSession, User.enabled, User.profile_version, SyncClient)
             .join(User, UserSession.user_id == User.id)
             .outerjoin(
                 SyncClient,
@@ -45,13 +47,15 @@ def _batch(engine, keys: set[str]):
             )
             .where(UserSession.access_hash.in_(keys))
         ).all()
-        users = {row.user_id for row, _, _ in records}
+        users = {row.user_id for row, _, _, _ in records}
         versions = (SyncScope.id, SyncScope.permission_version, SyncScope.revision)
-        private = select(SyncScope.id.label("owner"), *versions).where(
-            SyncScope.id.in_(users), SyncScope.kind == "user"
+        private = (
+            select(SyncScope.id.label("owner"), *versions, PersonState.revision)
+            .outerjoin(PersonState, PersonState.user_id == SyncScope.id)
+            .where(SyncScope.id.in_(users), SyncScope.kind == "user")
         )
         books = (
-            select(BookMembership.user_id, *versions)
+            select(BookMembership.user_id, *versions, Book.people_version)
             .join(Book, Book.id == BookMembership.book_id)
             .join(SyncScope, SyncScope.book_id == Book.id)
             .where(
@@ -61,11 +65,15 @@ def _batch(engine, keys: set[str]):
             )
         )
         scopes = {user: [] for user in users}
-        for user, scope, permission, revision in session.execute(private.union_all(books)):
-            scopes[user].append((scope, permission, revision))
+        book_ids = set()
+        for user, scope, permission, revision, people in session.execute(private.union_all(books)):
+            scopes[user].append((scope, permission, revision, people or 0))
+            if user != scope:
+                book_ids.add(scope)
+        profiles = dict(session.execute(profile_versions(book_ids)).all())
         result = {}
         stamp = now()
-        for row, enabled, client in records:
+        for row, enabled, profile, client in records:
             principal = Principal(row.user_id, row.id, row.client_id, row.purpose, frozenset())
             try:
                 validate_session(principal, enabled, row, stamp)
@@ -77,9 +85,14 @@ def _batch(engine, keys: set[str]):
                     or client.sync_epoch != state.sync_epoch
                 )
                 vector = sha256(row.id.bytes + state.sync_epoch.bytes)
-                for scope, permission, revision in sorted(scopes[row.user_id]):
+                vector.update(str(profile).encode("ascii"))
+                for scope, permission, revision, people in sorted(scopes[row.user_id]):
                     vector.update(scope.bytes)
-                    vector.update(f"{permission}:{revision};".encode("ascii"))
+                    vector.update(
+                        f"{permission}:{revision}:{people}:{profiles.get(scope, 0)};".encode(
+                            "ascii"
+                        )
+                    )
                 result[row.access_hash] = (row.id, state.sync_epoch, vector.hexdigest(), expired)
             except ApiError as error:
                 result[row.access_hash] = (error.code, error.status)

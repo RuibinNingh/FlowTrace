@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session
 from flowtrace_server.auth.dependencies import READER_PURPOSES, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal
-from flowtrace_server.books.models import Book
+from flowtrace_server.books.models import Book, BookMembership
 from flowtrace_server.books.permissions import authorize_scope
+from flowtrace_server.domain.attribution import counts_for_payer
 from flowtrace_server.domain.money import DomainError, Money, checked_minor, parse_minor
 from flowtrace_server.domain.reporting import ReportBill, ReportBudget, ReportQuery, build_report
 from flowtrace_server.persistence.models import ServerState
@@ -116,6 +117,8 @@ def read_book_report(
     start_date: str,
     end_date_exclusive: str,
     budget_id: UUID | None = None,
+    *,
+    mine_only: bool = False,
 ) -> dict:
     def read():
         started = monotonic()
@@ -155,7 +158,24 @@ def read_book_report(
                 raise ApiError("report_limit", 413)
             if monotonic() - started > REPORT_SECONDS:
                 raise ApiError("report_limit", 413)
-        visible_bills = {str(row.id): row for row in rows if row.entity_type == "bill"}
+        member = session.get(BookMembership, (book_id, principal.user_id)) if mine_only else None
+        visible_bills = {
+            str(row.id): row
+            for row in rows
+            if row.entity_type == "bill"
+            and (
+                member is None
+                or (
+                    row.payer_user_id == principal.user_id
+                    and counts_for_payer(
+                        row.payer_confirmed,
+                        member.proxy_consent,
+                        member.proxy_until,
+                        row.payer_set_at,
+                    )
+                )
+            )
+        }
         try:
             expense_ids = {
                 key for key, row in visible_bills.items() if row.payload["bill_type"] == "expense"

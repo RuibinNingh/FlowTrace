@@ -166,7 +166,33 @@ class TransferFx(ClosedModel):
         return self
 
 
+class MemberPayer(ClosedModel):
+    kind: Literal["member"]
+    user_id: Identifier
+
+
+class PersonPayer(ClosedModel):
+    kind: Literal["person"]
+    person_id: Identifier
+
+
+class UnknownPayer(ClosedModel):
+    kind: Literal["unknown"]
+
+
+PayerInput = Annotated[MemberPayer | PersonPayer | UnknownPayer, Field(discriminator="kind")]
+
+
 class BillPayload(ClosedModel):
+    payer: PayerInput | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("payer", mode="before")
+    @classmethod
+    def payer_must_be_object(cls, value):
+        if value is None:
+            raise ValueError("payer_required")
+        return value
+
     bill_type: Literal[
         "income",
         "expense",
@@ -352,7 +378,7 @@ def bill_storage_payload(model: BillPayload, *, previous: dict | None = None) ->
     Omission inherits tracking only when both old and new types are expense.
     """
     payload = model.model_dump(
-        exclude={"preserve_hidden_financial_links", "reimbursement_tracking"}
+        exclude={"preserve_hidden_financial_links", "reimbursement_tracking", "payer"}
     )
     if model.bill_type == "expense":
         if "reimbursement_tracking" in model.model_fields_set:

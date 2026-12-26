@@ -34,6 +34,7 @@ KINDS = frozenset(
         "backup_verify",
         "restore_rehearsal",
         "backup_quarantine",
+        "book_leave",
     }
 )
 BACKOFF = (5, 30, 120, 600)
@@ -382,6 +383,8 @@ def cancel(session, job_id):
     )
     if job is None:
         raise JobConflict("job_not_found")
+    if job.kind == "book_leave":
+        raise JobConflict("book_leave_already_started")
     if job.status == "succeeded":
         raise JobConflict("job_already_completed")
     if job.status != "cancelled":

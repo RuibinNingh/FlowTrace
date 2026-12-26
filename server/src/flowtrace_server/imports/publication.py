@@ -49,6 +49,7 @@ class PublicationStageSnapshot:
     attachment_sources: tuple[AttachmentSource, ...] = ()
     category_commands: tuple[Operation, ...] = ()
     expected_preview: dict[str, tuple[str, str]] | None = None
+    paid_by_me: bool = False
 
 
 class _PublicationDocument(ImportDocument):
@@ -90,6 +91,7 @@ def request_from_stage(snapshot: PublicationStageSnapshot, principal):
         stage_version=snapshot.version,
         source_sha256=snapshot.source_sha256,
         batch_id=str(snapshot.batch_id),
+        paid_by_me=snapshot.paid_by_me,
         client_id=str(snapshot.client_id),
         sync_epoch=str(snapshot.sync_epoch),
         document=_PublicationDocument(

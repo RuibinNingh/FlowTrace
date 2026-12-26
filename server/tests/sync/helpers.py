@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from flowtrace_server.auth.dependencies import Principal
 from flowtrace_server.auth.models import User
 from flowtrace_server.auth.service import create_user, issue_session
+from flowtrace_server.books.membership import change_permission, lock_scope_set, settle_membership
 from flowtrace_server.books.models import BookMembership, SyncScope
-from flowtrace_server.books.router import update_membership
 from flowtrace_server.persistence.models import ServerState
 from flowtrace_server.sync.input import parse_push_body
 from flowtrace_server.sync.writer import push_operations
@@ -54,9 +54,18 @@ def share(engine, owner, member, role="editor"):
         session.commit()
 
 
+def revoke_in_session(session, owner, member):
+    # This models an already revoked legacy grant. Public removals use approval.
+    lock_scope_set(session, [owner.book_id, member.principal.user_id])
+    row = session.get(BookMembership, (owner.book_id, member.principal.user_id))
+    row.active = False
+    change_permission(session, owner.book_id, member.principal.user_id)
+    settle_membership(session, owner.book_id, member.principal.user_id)
+
+
 def revoke(engine, owner, member):
     with Session(engine) as session:
-        update_membership(session, owner.principal, owner.book_id, member.principal.user_id, None)
+        revoke_in_session(session, owner, member)
         session.commit()
 
 

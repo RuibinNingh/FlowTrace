@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from flowtrace_server.books.models import SyncScope
 from flowtrace_server.domain.money import checked_minor, parse_minor
 
+from .attribution import attribution
 from .common import PendingEvent
 from .models import LedgerEntry, SyncEntity
 from .responses import BillPrivateFinance, BillPublic
@@ -121,6 +122,8 @@ def public_bill(session: Session, entity: SyncEntity) -> dict:
     }
     if summary is not None:
         data["source_summary"] = summary
+    if details := attribution(entity):
+        data["attribution"] = details
     return BillPublic.model_validate(data).model_dump(exclude_unset=True)
 
 

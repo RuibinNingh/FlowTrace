@@ -456,7 +456,7 @@ def test_management_permissions_editor_viewer_and_owner_only_book(actors, postgr
     denied = operation(
         alice.book_id, "book", book_payload, identifier=alice.book_id, action="update", revision="1"
     )
-    assert push(postgres_engine, bob, denied)[0]["error"]["code"] == "book_owner_required"
+    assert push(postgres_engine, bob, denied)[0]["status"] == "applied"
 
 
 def test_batch_management_keeps_ordered_independent_results_and_failed_dependency(

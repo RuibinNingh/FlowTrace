@@ -340,7 +340,7 @@ def test_move_cannot_change_another_members_private_finance_or_shared_account(
     private_id = account(postgres_engine, alice)
     shared_id = account(postgres_engine, alice, shared=True)
     for identifier, actor, expected in [
-        (private_id, bob, "not_found"),
+        (private_id, bob, "bill_not_yours"),
         (shared_id, alice, "move_shared_account"),
     ]:
         bill_id = create_bill(postgres_engine, alice, expense(alice.book_id, identifier))

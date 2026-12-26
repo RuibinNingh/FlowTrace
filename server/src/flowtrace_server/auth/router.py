@@ -172,7 +172,9 @@ def logout(request: Request, response: Response, session: Session = Depends(get_
 def me(request: Request, session: Session = Depends(get_session)):
     principal = authenticated_request(session, request)
     user = session.get(User, principal.user_id)
-    return {"id": str(user.id), "username": user.username, "enabled": user.enabled}
+    from flowtrace_server.profiles.service import profile_info
+
+    return profile_info(user)
 
 
 @router.get("/sessions", response_model=SessionList)

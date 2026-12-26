@@ -159,6 +159,7 @@ def test_real_worker_four_stages_replay_and_published_ttl_undo(postgres_engine, 
         assert session.get(WorkerState, case.worker.id).supported_kinds == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]

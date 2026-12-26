@@ -30,11 +30,13 @@ from flowtrace_server.auth.service import now
 from flowtrace_server.books.models import Book
 from flowtrace_server.books.permissions import authorize_scope
 from flowtrace_server.currencies.models import ValuationRate
+from flowtrace_server.domain.attribution import PAYER_BILL_TYPES
 from flowtrace_server.domain.money import Money
 from flowtrace_server.domain.timezone_rules import instant_business_date
 from flowtrace_server.imports.schemas import UndoRequest
 from flowtrace_server.imports.service import undo_import
 from flowtrace_server.persistence.models import ServerState
+from flowtrace_server.sync.attribution import payer_facts
 from flowtrace_server.sync.canonical import content_hash
 from flowtrace_server.sync.common import current_entity, run_transaction, visible_entity
 from flowtrace_server.sync.input import parse_push_body
@@ -90,6 +92,8 @@ def _before(session: Session, entity: SyncEntity | None) -> dict | None:
     if entity is None:
         return None
     result = {"payload": deepcopy(entity.payload)}
+    if entity.entity_type == "bill":
+        result["payer_facts"] = payer_facts(entity)
     if entity.payload.get("bill_type") == "balance_adjustment":
         result["movement_minor"] = str(
             session.scalar(
@@ -221,7 +225,7 @@ def perform(
 
     drafts = _snapshot(session, principal, read)
     results = dict(request.done)
-    by_operation, operations, befores = {}, [], {}
+    by_operation, operations, befores, payers = {}, [], {}, {}
     for draft in drafts:
         entity_id = draft.entity_id or request.identifier(f"{draft.position} new")
         identifier = request.identifier(str(draft.position))
@@ -237,6 +241,9 @@ def perform(
         draft, entity_id = by_operation[operation.operation_id]
         entity = current_entity(session, entity_id)
         before = befores[operation.operation_id]
+        facts = payer_facts(entity) if entity.entity_type == "bill" and not entity.deleted else None
+        if facts is not None:
+            payers[operation.operation_id] = facts["payer"]
         request.log(
             position=draft.position,
             scope_id=entity.scope_id,
@@ -245,6 +252,7 @@ def perform(
             action=draft.action,
             revision=entity.revision,
             after_hash=None if entity.deleted else content_hash(entity.payload),
+            after_payer_hash=content_hash(facts) if facts is not None else None,
             before=before,
             label=_label(
                 draft.entity_type, before["payload"] if entity.deleted else entity.payload
@@ -267,6 +275,11 @@ def perform(
                     "status": "applied",
                     "id": str(entity_id),
                     "revision": outcome["revision"],
+                    **(
+                        {"paid_by": payers[operation["operation_id"]]}
+                        if operation["operation_id"] in payers
+                        else {}
+                    ),
                 }
                 if outcome["status"] == "applied"
                 else {
@@ -318,13 +331,18 @@ def create_bills(session, principal, *, request_id, book_id, bills, arguments) -
     def plan(done):
         book = writable_book(session, principal, book_id)
         drafter = drafting.BillDrafter(session, principal)
-        return each(
-            bills,
-            done,
-            lambda position, item: Draft(
-                position, book.id, "bill", "create", drafter.create(book, item)
-            ),
-        )
+
+        def build(position, item):
+            payload = drafter.create(book, item)
+            if (
+                payload["bill_type"] in PAYER_BILL_TYPES
+                and "payer" not in payload
+                and not account_links(payload)
+            ):
+                payload["payer"] = {"kind": "member", "user_id": str(principal.user_id)}
+            return Draft(position, book.id, "bill", "create", payload)
+
+        return each(bills, done, build)
 
     return perform(
         session,
@@ -465,7 +483,7 @@ def create_book(session, principal, *, request_id, given, arguments) -> dict:
 
 def _owned_book(session, principal, book_id: UUID, revision: str) -> SyncEntity:
     row = _existing(session, principal, "book", book_id, revision)
-    if authorize_scope(session, principal, row.scope_id).role != "owner":
+    if authorize_scope(session, principal, row.scope_id).role == "viewer":
         raise DraftError("book_owner_required", 403)
     return row
 
@@ -793,6 +811,8 @@ def _undo_draft(session, principal, item: AiChangeItem) -> tuple[Draft, dict, in
     mapping = _restored(session, principal.user_id, identifiers)
     payload = _substitute((item.before or {}).get("payload"), mapping)
     extra, lost = {}, 0
+    if item.before and "payer_facts" in item.before:
+        extra["payer_restore"] = item.before["payer_facts"]
     if item.action != "delete":
         identifier = UUID(mapping.get(str(item.entity_id), str(item.entity_id)))
         try:
@@ -801,7 +821,10 @@ def _undo_draft(session, principal, item: AiChangeItem) -> tuple[Draft, dict, in
             raise DraftError("changed_since", 409) from None
         # Compare content, not revisions: a refund elsewhere also advances the
         # revision without anyone having edited this record.
-        if content_hash(row.payload) != item.after_hash:
+        if content_hash(row.payload) != item.after_hash or (
+            item.after_payer_hash is not None
+            and content_hash(payer_facts(row)) != item.after_payer_hash
+        ):
             raise DraftError("changed_since", 409)
         action = "delete" if item.action == "create" else "update"
         home = row.scope_id
@@ -992,6 +1015,9 @@ def _undo_item(session, principal, writer, change_id: UUID, position: int) -> di
             before_commit=before_commit,
             historical_adjustments={operation["operation_id"]: extra["movement"]}
             if "movement" in extra
+            else None,
+            payer_restorations={operation["operation_id"]: extra["payer_restore"]}
+            if "payer_restore" in extra
             else None,
         )[0]
     except ApiError as error:

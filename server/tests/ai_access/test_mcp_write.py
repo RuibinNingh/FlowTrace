@@ -382,7 +382,7 @@ def test_without_the_asset_permission_accounts_stay_but_cannot_be_chosen(client,
     assert code(call(client, key, "list_accounts")) == "tool_unavailable"
 
 
-def test_bills_paid_by_another_member_only_change_their_description(client, postgres_engine):
+def test_key_of_uninvolved_member_cannot_edit_a_bill_on_private_money(client, postgres_engine):
     owner, member = actor(postgres_engine), actor(postgres_engine)
     share(postgres_engine, owner, member)
     cash = account(postgres_engine, owner)
@@ -391,14 +391,10 @@ def test_bills_paid_by_another_member_only_change_their_description(client, post
     assert code(update(client, key, identifier, 1, amount="2")) == "shared_money"
     assert code(remove(client, key, ("bill", identifier, 1))) == "shared_money"
     value = update(client, key, identifier, 1, note="改备注")
-    first(value)
-    stored = row(postgres_engine, identifier).payload
-    assert stored["note"] == "改备注" and stored["account_id"] == str(cash)
-    assert undo(client, key, value)["undone"]
+    assert value["results"][0]["error"]["code"] == "bill_not_yours"
     stored = row(postgres_engine, identifier).payload
     assert stored["note"] == "原来" and stored["account_id"] == str(cash)
     assert balance(postgres_engine, cash) == 100000 - 100
-    # Nor can the member's key post to the owner's private account.
     assert code(create(client, key, owner, {"account_id": str(cash)})) == "account_unavailable"
 
 

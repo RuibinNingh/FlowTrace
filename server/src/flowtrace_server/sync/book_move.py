@@ -8,9 +8,11 @@ from sqlalchemy import delete, select
 from flowtrace_server.attachments.models import Attachment, AttachmentRef
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import now
-from flowtrace_server.books.models import Book, SyncScope
+from flowtrace_server.books.models import Book, BookMembership, SyncScope
 from flowtrace_server.books.permissions import authorize_scope
+from flowtrace_server.people.models import DepartedBill, Person
 
+from .attribution import payer_value, require_part, restore_payer, set_payer
 from .common import CommandRejected, PendingEvent, RetryScopeSet, visible_entity
 from .models import LedgerEntry
 from .projections import account_links, allocated_to, entity_event, private_finance
@@ -87,17 +89,40 @@ def _prepare_attachments(session, principal, entity, source_scope, target_scope,
     return records, source_ids, target_ids
 
 
-def move_bill_command(session, principal, operation, entity, scopes):
+def relocate_bill(session, entity, payload, target_id, *, entries=None):
+    from .commands import _touch
+
+    if entries is None:
+        entries = session.scalars(select(LedgerEntry).where(LedgerEntry.bill_id == entity.id))
+    for row in entries:
+        row.book_id = target_id
+    entity.scope_id, entity.payload = target_id, payload
+    _touch(entity)
+    gone = session.execute(
+        delete(DepartedBill)
+        .where(DepartedBill.book_id == target_id, DepartedBill.bill_id == entity.id)
+        .returning(DepartedBill.id)
+    ).scalar_one_or_none()
+    if gone is not None:
+        session.get(Book, target_id).people_version += 1
+
+
+def move_bill_command(session, principal, operation, entity, scopes, *, payer_restore=None):
     from .commands import (
         _new_reference_is_active,
         _same_book_reference,
-        _touch,
         _validate_reporting,
     )
 
     source_id, target_id = UUID(operation.scope_id), UUID(operation.move.target_scope_id)
     if entity is None or entity.deleted or entity.scope_id != source_id:
         raise ApiError("not_found", 404)
+    from flowtrace_server.books.departures import guard_departing_bill
+
+    guard_departing_bill(session, entity)
+    require_part(session, entity, principal.user_id, "money")
+    if operation.payload.payer is not None:
+        raise CommandRejected("payer.not_allowed")
     if source_id not in scopes or target_id not in scopes:
         raise RetryScopeSet
     for identifier in [source_id, target_id]:
@@ -171,10 +196,33 @@ def move_bill_command(session, principal, operation, entity, scopes):
     session.execute(delete(AttachmentRef).where(AttachmentRef.bill_id == entity.id))
     for identifier in new_images:
         session.add(AttachmentRef(bill_id=entity.id, attachment_id=identifier))
-    entity.scope_id, entity.payload = target_id, new
-    _touch(entity)
-    for row in entries:
-        row.book_id = target_id
+    members = {
+        member.user_id
+        for member in session.scalars(
+            select(BookMembership).where(
+                BookMembership.book_id == target_id, BookMembership.active.is_(True)
+            )
+        )
+    }
+    payer = payer_value(entity)
+    if entity.payer_user_id is not None and entity.payer_user_id not in members:
+        set_payer(entity, {"kind": "unknown"}, False, now())
+    if entity.payer_person_id is not None:
+        person = session.get(Person, entity.payer_person_id)
+        if person.user_id != principal.user_id:
+            set_payer(entity, {"kind": "unknown"}, False, now())
+        source_book.people_version += 1
+        target_book.people_version += 1
+    if entity.recorded_by_user_id is not None and entity.recorded_by_user_id not in members:
+        entity.recorded_by_user_id = principal.user_id
+    entity.edited_by_user_id = principal.user_id
+    entity.edited_at = entity.money_edited_at = now()
+    if payer != payer_value(entity):
+        target_book.people_version += 1
+    relocate_bill(session, entity, new, target_id, entries=entries)
+    if payer_restore is not None:
+        restore_payer(session, entity, payer_restore, principal.user_id)
+        target_book.people_version += 1
     session.flush()
     for record in records:
         referenced = (

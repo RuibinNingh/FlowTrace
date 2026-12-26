@@ -66,6 +66,7 @@ SUPPORTED_KINDS = frozenset(
         "backup_quarantine",
         "import_preview",
         "import_apply",
+        "book_leave",
     }
 )
 
@@ -190,6 +191,19 @@ class Worker:
                 with Session(self.engine) as session, session.begin():
                     complete_quarantine_execution(
                         session, self.settings, lease, quarantine_prepared
+                    )
+                    self._heartbeat(session)
+                return True
+            if kind == "book_leave":
+                from flowtrace_server.books.departure_files import prepare_departure_files
+                from flowtrace_server.books.departures import departure_batch
+
+                attachments = prepare_departure_files(self.engine, self.settings, lease)
+                with Session(self.engine) as session, session.begin():
+                    store.complete(
+                        session,
+                        lease,
+                        lambda current, job: departure_batch(current, job, attachments),
                     )
                     self._heartbeat(session)
                 return True
@@ -342,6 +356,7 @@ class Worker:
                 error.transient
                 if isinstance(error, (JobFailure, QuarantineExecutionError))
                 else not isinstance(error, ApiError)
+                or (kind == "book_leave" and error.status == 503)
             )
             try:
                 with Session(self.engine) as session, session.begin():

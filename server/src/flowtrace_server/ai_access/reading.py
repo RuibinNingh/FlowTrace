@@ -14,6 +14,7 @@ from flowtrace_server.assets import configuration as config
 from flowtrace_server.assets.service import read_history, read_overview
 from flowtrace_server.auth.dependencies import Principal
 from flowtrace_server.auth.errors import ApiError
+from flowtrace_server.auth.models import User
 from flowtrace_server.auth.service import assert_active_principal, now
 from flowtrace_server.books.models import Book, BookMembership
 from flowtrace_server.books.permissions import authorize_scope
@@ -21,7 +22,9 @@ from flowtrace_server.domain import search
 from flowtrace_server.domain.calendar_rules import business_date
 from flowtrace_server.domain.money import DomainError, Money, parse_display
 from flowtrace_server.domain.timezone_rules import instant_business_date
+from flowtrace_server.people.models import Person
 from flowtrace_server.reports.service import read_book_report
+from flowtrace_server.sync.attribution import rights
 from flowtrace_server.sync.common import (
     CURRENCY_SCALES,
     run_transaction,
@@ -192,6 +195,8 @@ class _Names:
         self.tags = {str(row.id): row.payload["name"] for row in rows if row.entity_type == "tag"}
         self.accounts = {str(row.id): row.payload["name"] for row in _accounts(session, principal)}
         self.session = session
+        self.principal = principal
+        self.members = {}
         self.scopes = {scope.id for scope in visible_scopes(session, principal)}
 
     def path(self, category_id: str | None) -> list[str]:
@@ -234,6 +239,40 @@ class _Names:
                 )
         return result
 
+    def _member_name(self, book_id, user_id):
+        if user_id is None:
+            return None
+        member = self.session.get(BookMembership, (book_id, user_id))
+        if member is None:
+            return None
+        if not member.active:
+            return member.left_name
+        user = self.session.get(User, user_id)
+        return (user.display_name or user.username) if user else None
+
+    def _bill_attribution(self, row):
+        paid_by = self._member_name(row.scope_id, row.payer_user_id)
+        if row.payer_person_id is not None:
+            person = self.session.get(Person, row.payer_person_id)
+            paid_by = person.name if person else None
+        member = self.session.get(BookMembership, (row.scope_id, self.principal.user_id))
+        if row.scope_id not in self.members:
+            from flowtrace_server.sync.attribution import bill_members
+
+            self.members[row.scope_id] = bill_members(self.session, row.scope_id)
+        allowed = rights(self.session, row, members=self.members[row.scope_id])
+        writing_key = self.principal.grant
+        may_update = writing_key is None or writing_key.may_write("bill", "update")
+        can_write = member is not None and member.active and member.role != "viewer"
+        return {
+            "paid_by": paid_by,
+            "recorded_by": self._member_name(row.scope_id, row.recorded_by_user_id),
+            "can_change": {
+                part: can_write and may_update and allowed.permits(self.principal.user_id, part)
+                for part in ("money", "notes")
+            },
+        }
+
     def describe(self, row: SyncEntity) -> dict:
         payload = row.payload
         accounts = []
@@ -247,6 +286,7 @@ class _Names:
         category = payload.get("category_id")
         fee = payload.get("fee")
         return {
+            **self._bill_attribution(row),
             "id": str(row.id),
             "revision": str(row.revision),
             "book_id": str(row.scope_id),
@@ -413,8 +453,11 @@ def get_report(
     from_date: str,
     to_date: str,
     include_days: bool,
+    mine_only: bool = False,
 ) -> dict:
-    report = read_book_report(session, principal, book_id, from_date, _after(to_date))["report"]
+    report = read_book_report(
+        session, principal, book_id, from_date, _after(to_date), mine_only=mine_only
+    )["report"]
     result = {
         "book_id": str(book_id),
         "from_date": from_date,

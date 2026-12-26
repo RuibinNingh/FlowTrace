@@ -10,12 +10,21 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
-from sync.helpers import account, actor, expense, money, operation, push, revoke, share
+from sync.helpers import (
+    account,
+    actor,
+    expense,
+    money,
+    operation,
+    push,
+    revoke,
+    revoke_in_session,
+    share,
+)
 
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.models import AdminRole, User
 from flowtrace_server.auth.service import issue_session
-from flowtrace_server.books.router import update_membership
 from flowtrace_server.config import Settings
 from flowtrace_server.main import create_app
 from flowtrace_server.reports.router import router
@@ -379,9 +388,7 @@ def test_permission_revoke_waits_for_consistent_materialization_then_blocks_next
         with Session(postgres_engine) as session:
             session.execute(text("SET LOCAL application_name = 'flowtrace-report-revoke-proof'"))
             revoke_entered.set()
-            update_membership(
-                session, owner.principal, owner.book_id, viewer.principal.user_id, None
-            )
+            revoke_in_session(session, owner, viewer)
             session.commit()
 
     with ThreadPoolExecutor(max_workers=2) as pool:

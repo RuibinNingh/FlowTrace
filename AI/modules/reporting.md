@@ -65,3 +65,5 @@
 2026-10-22最终稳定Card候选c974的整工程504通过/5默认live跳过、完整分析无问题，包含原纯报表/安全不可用工厂和界面回归；实际即时退出ARIA/公开Tab输入与重开退出专项通过，旧ae/4897失败保留。P4 Web run已正常清理、期初恢复及会话0，18085与自有18185均关闭。上述整测与退出专项不算新的报表Chrome或Android旅程，也不代表完整P6通过。
 
 机制依据：[PostgreSQL JSON](https://www.postgresql.org/docs/current/functions-json.html)、[事务隔离](https://www.postgresql.org/docs/current/transaction-iso.html)、[SQLAlchemy 隔离级别](https://docs.sqlalchemy.org/en/20/core/connections.html#setting-transaction-isolation-levels-including-dbapi-autocommit)。
+
+账本退出快照独立保存，因此不进入服务端统计、预算和来源冲减。AI 可按当前用户的付款归属及代记状态筛选报告。

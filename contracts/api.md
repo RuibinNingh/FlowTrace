@@ -54,3 +54,13 @@ P0 的 OpenAPI 为可审阅候选，包含基础与同步 schemas。P1-02 接收
 parse文件最大5MiB，精确POST multipart总正文最大5MiB+64KiB；其他普通写请求仍1MiB。返回闭合document、逐行错误和本次文件的mapping_requirements（账户/分类/标签/图片的有界原值与行号），原生导出信封另返回闭合attachment_sources（仅源ID/SHA256/大小/媒体类型），不抓URL。响应超过客户端1MiB JSON界限明确413，不静默截断。
 
 导入调用真实领域writer和事务，batch UUID与稳定source IDs保护重试/去重；撤销预检当前完整write权限及后续修改/引用。本人操作历史仅保留不可变元数据权限，见[权限契约](permissions.md)。导出使用POST筛选正文，JSON与XLSX精确金额/当前授权/图片links或embedded；下载仍重新鉴权，不给公开地址。当前50行创建批次/1000实体导出与尚未接入的大批job是实现缺口，不代表完整迁移已完成。
+
+## 共享账本和人物一期
+
+`profiles-v1` 提供本人昵称、头像和密码接口。头像上传用 `PUT /users/me/avatar` 原始 JPEG、PNG 或 WebP 图片；读取用 `GET /users/{user_id}/avatar`，仅本人或当前同账本成员。
+
+`book-equal-v1` 提供邀请预览、列表、撤回，以及移出和邀请的第二人审批。发出邀请返回 `waiting`，旧的直接移出返回 `book_approval_required`。`people-v1` 提供 `GET /people` 和本人 `/persons`，人物写入携带 `operation_id`。
+
+`bill-attribution-v1` 提供 `GET /books/{id}/attributions` 从 UUID 游标补取已迁移账单的归属，`PATCH /books/{id}/me` 更新本人代记和编辑偏好。归属冲突返回 `bill_not_yours` 与 `part`。
+
+`book-leave-v1` 提供 `GET /books/{id}/leave/preview` 查看影响、`POST /books/{id}/leave` 回归个人账本或经密码勾销，以及 `GET /books/{id}/departures/{did}/bills` 按 UUID 游标读取历史快照。退出异步处理时返回 HTTP 202 和 `state: running`，快照只对当前在册成员可见。将 `next` 原样作为下一页的 `after`。处理中可返回当前已完成的快照，待人员信息中的退出状态变为 `done` 再取完剩余页。

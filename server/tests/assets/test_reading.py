@@ -543,7 +543,7 @@ def test_entries_control_lock_proves_revoke_wait_then_fresh_read_redacts(
     from sqlalchemy import text
 
     from flowtrace_server.assets import service
-    from flowtrace_server.books.router import update_membership
+    from tests.sync.helpers import revoke_in_session
 
     owner, payer = actor(postgres_engine), actor(postgres_engine)
     share(postgres_engine, owner, payer)
@@ -575,9 +575,7 @@ def test_entries_control_lock_proves_revoke_wait_then_fresh_read_redacts(
         with Session(postgres_engine) as session:
             pids["revoker"] = session.scalar(text("SELECT pg_backend_pid()"))
             revoke_entered.set()
-            update_membership(
-                session, owner.principal, owner.book_id, payer.principal.user_id, None
-            )
+            revoke_in_session(session, owner, payer)
             session.commit()
 
     with ThreadPoolExecutor(max_workers=2) as pool:

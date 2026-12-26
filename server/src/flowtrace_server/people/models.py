@@ -1,0 +1,141 @@
+from datetime import date, datetime
+from uuid import UUID
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from flowtrace_server.persistence.models import Base
+
+
+class UserAvatar(Base):
+    __tablename__ = "user_avatars"
+    __table_args__ = (
+        CheckConstraint(
+            "size_bytes BETWEEN 1 AND 65536 AND size_bytes = octet_length(content)",
+            name="ck_avatar_size",
+        ),
+    )
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int]
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BookRequest(Base):
+    __tablename__ = "book_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'invite' AND invite_id IS NOT NULL AND subject_user_id IS NULL) OR "
+            "(kind = 'remove' AND invite_id IS NULL AND subject_user_id IS NOT NULL)",
+            name="ck_book_request_subject",
+        ),
+        CheckConstraint(
+            "state IN ('open','approved','declined','cancelled')", name="ck_book_request_state"
+        ),
+        Index(
+            "ix_book_requests_open_invite",
+            "invite_id",
+            unique=True,
+            postgresql_where=text("state = 'open' AND kind = 'invite'"),
+        ),
+        Index(
+            "ix_book_requests_open_remove",
+            "book_id",
+            "subject_user_id",
+            unique=True,
+            postgresql_where=text("state = 'open' AND kind = 'remove'"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    book_id: Mapped[UUID] = mapped_column(ForeignKey("books.id"))
+    kind: Mapped[str] = mapped_column(String(6))
+    invite_id: Mapped[UUID | None] = mapped_column(ForeignKey("book_invites.id"))
+    subject_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(String(9))
+    decided_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Person(Base):
+    __tablename__ = "persons"
+    __table_args__ = (Index("ix_persons_user", "user_id"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(40))
+    linked_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revision: Mapped[int] = mapped_column(BigInteger)
+
+
+class PersonState(Base):
+    __tablename__ = "person_state"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(BigInteger)
+
+
+class PersonReceipt(Base):
+    __tablename__ = "person_receipts"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    operation_id: Mapped[UUID] = mapped_column(primary_key=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BookDeparture(Base):
+    __tablename__ = "book_departures"
+    __table_args__ = (
+        CheckConstraint("reason IN ('left','removed','closed')", name="ck_book_departure_reason"),
+        CheckConstraint("mode IN ('return','wipe')", name="ck_book_departure_mode"),
+        CheckConstraint("state IN ('running','done')", name="ck_book_departure_state"),
+        Index(
+            "ix_book_departures_running",
+            "book_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("state = 'running'"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    book_id: Mapped[UUID] = mapped_column(ForeignKey("books.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str] = mapped_column(String(8))
+    mode: Mapped[str] = mapped_column(String(6))
+    target_book_id: Mapped[UUID | None] = mapped_column(ForeignKey("books.id"))
+    state: Mapped[str] = mapped_column(String(7))
+    bill_count: Mapped[int] = mapped_column(BigInteger)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DepartedBill(Base):
+    __tablename__ = "departed_bills"
+    __table_args__ = (
+        UniqueConstraint("book_id", "bill_id", name="uq_departed_bill_book"),
+        CheckConstraint("octet_length(data::text) <= 8192", name="ck_departed_bill_size"),
+        Index("ix_departed_bills_departure_page", "departure_id", "position"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    departure_id: Mapped[UUID] = mapped_column(ForeignKey("book_departures.id", ondelete="CASCADE"))
+    book_id: Mapped[UUID] = mapped_column(ForeignKey("books.id"))
+    bill_id: Mapped[UUID] = mapped_column(ForeignKey("sync_entities.id"))
+    business_date: Mapped[date]
+    position: Mapped[int] = mapped_column(BigInteger)
+    data: Mapped[dict] = mapped_column(JSONB)
+    person_name: Mapped[str | None] = mapped_column(String(40))

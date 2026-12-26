@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -39,6 +40,24 @@ class SyncEntity(Base):
             name="ck_entity_type",
         ),
         Index("ix_sync_entities_scope", "scope_id", "entity_type"),
+        Index(
+            "ix_sync_entities_payer_person",
+            "scope_id",
+            "payer_person_id",
+            postgresql_where=text("payer_person_id IS NOT NULL"),
+        ),
+        CheckConstraint(
+            """
+            CASE WHEN payer_kind = 'member'
+                     THEN payer_user_id IS NOT NULL AND payer_person_id IS NULL
+                 WHEN payer_kind = 'person'
+                      THEN payer_person_id IS NOT NULL AND payer_user_id IS NULL
+                 ELSE (payer_kind IS NULL OR payer_kind = 'unknown')
+                      AND payer_user_id IS NULL AND payer_person_id IS NULL
+            END
+            """,
+            name="ck_bill_payer",
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True)
     scope_id: Mapped[UUID] = mapped_column(ForeignKey("sync_scopes.id"))
@@ -46,6 +65,15 @@ class SyncEntity(Base):
     revision: Mapped[int] = mapped_column(BigInteger, default=1)
     deleted: Mapped[bool] = mapped_column(default=False)
     payload: Mapped[dict] = mapped_column(JSONB)
+    payer_kind: Mapped[str | None] = mapped_column(String(7))
+    payer_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    payer_person_id: Mapped[UUID | None] = mapped_column(ForeignKey("persons.id"))
+    payer_confirmed: Mapped[bool] = mapped_column(server_default="false")
+    payer_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_by_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    edited_by_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    money_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     balance_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

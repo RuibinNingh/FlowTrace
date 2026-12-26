@@ -9,6 +9,7 @@ import flowtrace_server.currencies.models  # noqa: F401
 import flowtrace_server.imports.models  # noqa: F401
 import flowtrace_server.imports.staging_models  # noqa: F401
 import flowtrace_server.jobs.models  # noqa: F401
+import flowtrace_server.people.models  # noqa: F401
 import flowtrace_server.sync.group_models  # noqa: F401
 from flowtrace_server.admin import models as admin_models
 from flowtrace_server.auth import models as auth_models

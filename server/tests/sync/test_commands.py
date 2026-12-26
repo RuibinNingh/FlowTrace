@@ -65,8 +65,6 @@ def test_all_six_entity_commands_and_empty_book_soft_delete(actors, postgres_eng
             )[0]["status"]
             == "applied"
         )
-    # An empty shared book emits each member's control notification, not their
-    # private account entries. Use the normal membership service's lock contract.
     with Session(postgres_engine) as session:
         from flowtrace_server.books.models import BookMembership
 
@@ -78,6 +76,13 @@ def test_all_six_entity_commands_and_empty_book_soft_delete(actors, postgres_eng
         session.get(SyncScope, bob.principal.user_id).permission_version += 1
         session.commit()
     remove_book["operation_id"] = str(uuid4())
+    shared_removal = push(postgres_engine, alice, remove_book)[0]
+    assert shared_removal["error"]["code"] == "book_has_members"
+    with Session(postgres_engine) as session, session.begin():
+        from flowtrace_server.books.models import BookMembership
+
+        session.get(BookMembership, (book_id, bob.principal.user_id)).active = False
+    remove_book["operation_id"] = str(uuid4())
     applied = push(postgres_engine, alice, remove_book)[0]
     assert applied["status"] == "applied", applied
     with Session(postgres_engine) as session:
@@ -87,7 +92,7 @@ def test_all_six_entity_commands_and_empty_book_soft_delete(actors, postgres_eng
                 select(SyncChange).where(SyncChange.commit_id == UUID(applied["commit_id"]))
             )
         )
-        assert len(events) == 3 and all(row.data is None and row.deleted for row in events)
+        assert len(events) == 2 and all(row.data is None and row.deleted for row in events)
 
 
 def test_reference_deletion_category_depth_and_budget_parent_overlap(actors, postgres_engine):
