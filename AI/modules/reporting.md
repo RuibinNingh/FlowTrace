@@ -6,6 +6,8 @@
 > - 必跑测试：`python -m pytest server/tests/domain/test_reporting.py server/tests/test_reports.py`（HTTP 需隔离 PG）；Flutter工程内`test/domain/reporting_test.dart`、`test/entry/home_page_test.dart`、`statistics_page_test.dart`、`spending_test.dart`和`budget_preferences_test.dart`，以及`test/ledger/reporting_adapter_test.dart`。
 > - 相关：[投影契约](../../contracts/reporting-v1.md)、[账务](../../contracts/ledger-rules.md)、[金额时间](../../contracts/money-time.md)、[本地账务](ledger-data.md)、[同步](sync.md)。
 
+2026-12-27 `LedgerLens` / `LensReading`（`data/ledger/ledger_lens.dart`）把几本账的报表合起来：只看一本时与原报表完全一致；不同币种不相加；起始日不同按自然月；`counts` 决定只算我付的还是所有人，预算始终按整本算。`LedgerReading` 在一次读账内记住每笔确认内容和每本账每段时间的结果，换看哪几本只做相加；账本变化时整个重建。见[记录](../logs/2026-12-27_people-client.md)。
+
 2026-12-26 `watchAll` 改为 `watchReading`：发出一次账本读取 `LedgerReading`，换分类或月份从中计算，退款和报销的分摊每段时间只算一次；口径不变，见[记录](../logs/2026-12-26_ui-v3-client.md)。
 
 2026-12-26 统计页改为「去向 / 节奏 / 变化 / 日历 / 预算」五页，`StatsTab` 指定打开哪一页，见[记录](../logs/2026-12-26_ui-v4-client.md)。

@@ -9,6 +9,8 @@
 
 ## 当前实现
 
+2026-12-27 左上角的账本名改为勾选看哪几本（`features/shared/lens_bar.dart`、`data/ledger/lens_controller.dart`），默认全选，本机存的是没选上的；旧的“正在看哪本”改作“上次记到哪本”。记一笔多了“记到”和“谁付的”；选别人付时不动自己的账户。流水顶部列出别人记成我付的账。见[记录](../logs/2026-12-27_people-client.md)。
+
 2026-12-26 流水和记一笔按[设计规范第二版](../plans/ux-overhaul/design-spec.md)重做，见[本次记录](../logs/2026-12-26_ui-v2-client.md)。以下各段中与此不同的旧界面描述以本段为准。
 
 - **流水**（`home_ledger_tab.dart`、`pulse_view.dart`、`pulse_builder.dart`、`month_pulse.dart`）：顶部蓝色块显示本期支出、和上期同一天的比较、累计走势线、预算线和分类行。拖动走势线与滚动账单互相跟随。数字全部来自 `LedgerReportingService.watchReading`：账本读一次得到 `LedgerReading`，换分类或月份从中计算，账本变化时重读；按分类筛选也走同一投影，不另算金额。月起始日不是 1 号时，宽屏三栏的标题写实际日期。同一天内的顺序沿用原规则（按编号），不按时间。

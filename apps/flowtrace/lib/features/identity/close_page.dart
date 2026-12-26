@@ -164,6 +164,8 @@ class _CloseAccountPageState extends State<CloseAccountPage> with PeopleDoing {
           FtSplit(
             columns: [
               [
+                if (preview == null && _error == null)
+                  const PeopleSay('正在数哪些账归你。', key: Key('close-counting')),
                 if (erase.isNotEmpty)
                   FtBlock(
                     '只有你在记的，整本删掉',

@@ -1073,8 +1073,9 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
             preview.day.compareTo(end) < 0
         ? preview
         : null;
-    if (ghost != null)
+    if (ghost != null) {
       days.putIfAbsent(ghost.day, () => (date: ghost.day, bills: [], kept: []));
+    }
     final dates = days.keys.toList()..sort();
     String name(int i) {
       if (ordinary) return const ['上旬', '中旬', '下旬'][i];

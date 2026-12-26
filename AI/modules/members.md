@@ -1,21 +1,24 @@
-# 一起记的人
+# 一起记的人：客户端
 
 > **速查**
-> - 职责：查看一本账里有谁、能做什么，邀请、改权限、移出，以及用邀请码加入别人的账本。
-> - 入口：`apps/flowtrace/lib/data/members/book_members.dart`、`features/members/members_page.dart`，从「我的 → 一起记的人」打开；已登录时才显示。
-> - 不变量：只能联网用，成员名单和邀请码都不写到设备上；谁能做什么由服务端裁决；换账号或退出后已打开的页面立即收起。
-> - 必跑测试：`test/members/`；服务端规则由 `server/tests` 的账本与身份测试覆盖。
-> - 相关：[服务端](server.md)、[权限契约](../../contracts/permissions.md)、[同步](client-sync.md)、[组件库](ui-kit.md)。
+> - 职责：一本账里有谁、谁付了多少，邀请、点头、移出、退出和快照；自己的人物和人情；昵称、头像、密码和注销；共用账本的最近变动。
+> - 入口：`apps/flowtrace/lib/data/people/`、`domain/attribution/`、`features/people/`、`features/identity/`，从「我的 → 一起记的人 / 人物 / 账号」打开。
+> - 不变量：谁付的、谁能改、算不算我花的都问 `BillPeople`，页面不各算各的；快照和人情不进合计；服务器没声明的能力不显示入口、不发送字段；换账号后旧回答不再使用。
+> - 必跑测试：`test/people/`、`test/identity/`、`test/members/`、`test/ledger/ledger_lens_test.dart`；真实后端用 `python tests/e2e/people/isolated.py`。
+> - 相关：[服务端](people.md)、[权限契约](../../contracts/permissions.md)、[客户端同步](client-sync.md)、[报表](reporting.md)、[组件库](ui-kit.md)、[讨论记录](../plans/people/decisions.md)。
 
 ## 当前行为
 
-- 使用服务端已有的 `/api/v1/books/{id}/members`、`/invites` 和 `/books/join`，没有新增接口。请求绑定打开页面时的账号空间，换账号后旧回答不再使用；切换账本后，上一本的回答也不再显示。
-- 三种身份写作「管这本账」（owner）、「能记账」（editor）、「只能看」（viewer）。只有管这本账的人能邀请、改权限和移出；管账的人自己不能被改或移出。移出前先确认，对方已记的账都留着。
-- 邀请码 7 天有效，只能用一次，只在生成后的页面里显示，离开就没有了。加入成功后刷新账号概览并立即同步；失败时填过的邀请码仍留在输入框里。
-- 服务端账单不记录是谁记的，所以页面只按身份显示人，不显示每人记了几笔。示例 v3 里的“谁记了几笔”没有做，需要先改服务端。
+- `PeopleController`（`app.people`）取人员、人物、资料和旧账的归属，按账号存在本机设置里，断网时照样能看。这一点和以前“成员名单不写到设备上”不同。邀请码仍不写到设备上。
+- `BillPeople` 把账本和人放在一起：付款人、记录人、`counts`（算不算我花的）、`reach`（能改全部、只能改备注、不能改）。判断规则在 `domain/attribution/`，和服务端跑同一份 `contracts/fixtures/ledger/attribution-cases.json`。
+- 每次打开看的是一本账。没有“管账的人”，拉人和移出要另一位点头，两个人的账本谁也移不走谁。
+- 退出：账回到个人账本，或输密码一笔勾销。留下的人看到数字空心的快照，不算进合计。
+- 人情只记事，不合计，不写谁欠谁。有人情的人物不能删，只能收起。
+- 别人都退出后，以前的账仍按原来的算法，不会突然都算成我花的。
+- 注销要登录名和密码都对。先写清每本账会怎样；不清除这台设备上存过的账。
+- 最近变动只在共用账本里有；误删的能找回来一次，退款、报销和调整余额找不回来。
+- 连旧服务器时（没有 `people-v1`），「一起记的人」退回原来的 `features/members/members_page.dart`。
 
-## 证据
+## 证据与缺口
 
-2026-12-26 `test/members/` 用进程内的虚构服务核对排序、改权限、移出、邀请码只显示一次和错误提示。没有用两个真实账号互相邀请过。见[落地记录](../logs/2026-12-26_ui-v3-client.md)。
-
-后端一期的平等成员、邀请审批及退出处理由[一起记的人服务端](people.md)维护，客户端依照服务能力逐步接入。
+见[前端完成记录](../logs/2026-12-27_people-client.md)。Windows 安装包和 Android 真机没有走过。旧页面的记录见[落地记录](../logs/2026-12-26_ui-v3-client.md)。

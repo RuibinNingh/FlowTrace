@@ -579,6 +579,7 @@ void main() {
       await settle(tester);
       expect(tester.takeException(), isNull);
       expect(find.byKey(ValueKey('close-book-${MadeUp.home}')), findsOneWidget);
+      expect(find.byKey(const Key('close-counting')), findsNothing);
       expect(find.textContaining('阿宁会接着记'), findsWidgets);
       FtButton go() =>
           tester.widget<FtButton>(find.byKey(const Key('close-go')));

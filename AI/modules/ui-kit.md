@@ -8,6 +8,8 @@
 
 ## 当前行为
 
+2026-12-27 新增和人有关的组件：`FtFace`（头像，没有照片时是一笔手写线）、`FtBookPick`（勾选账本，勾和名字分开点）、`ft_people.dart`（按人的柱）、`ft_asks.dart`（等你回答的事）、`ft_qr.dart`、`ft_crop.dart`、`ft_panel.dart`、`ft_fill.dart`（斜线等填法）。写淡只有一个意思：不算进上面那个数；快照不写淡，数字画成空心。见[记录](../logs/2026-12-27_people-client.md)。
+
 2026-12-26 新增统计用的五张顶部图：`FtRiver`（总数分成几股）、`FtBeat`（花一次落一个点）、`FtStairs`（从上个月走到这个月）、`FtCups`（一排上限），以及正文里的 `FtWords`、`FtLimit`、`FtDotStrip`、`FtWeekBars`、`FtMonthTable`。`FtPlanBand` 已移除，由 `FtCups` 加 `FtLimit` 代替。`FtTopPage.toTop` 用于在正文里点了一项、变化却在顶部图里的情况。选新图前先问这页回答什么问题，不要每页重复同一种画法。
 
 `FtGlassHost.steady`（页面里读 `context.glassSteady`）对应设置里的“滑过时按钮不变形”，默认开：水滴从按钮底下过去，只折射背后的内容；关掉后水滴在按钮上面。图上的水滴（`FtDrop.picture`）不受影响。切换选项时 `FtDock` 和 `FtNavBar` 会自己滑一遍给人看。见[记录](../logs/2026-12-26_ui-v4-client.md)。

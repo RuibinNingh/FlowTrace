@@ -58,7 +58,7 @@
 | 币种目录、偏好与日期化手工估值 | [币种模块](modules/currencies.md) |
 | 本地账本读写、余额投影与完整记账草稿 | [本地账务](modules/ledger-data.md) |
 | 账本模板、分类层级、标签分组与排序 | [配置管理](modules/management.md) |
-| 共享账本的成员、邀请和加入 | [一起记的人](modules/members.md) |
+| 共享账本的成员、邀请和加入 | [一起记的人：客户端](modules/members.md)、[前端完成记录](logs/2026-12-27_people-client.md) |
 | 账单搜索、实时详情与批量维护 | [流水维护](modules/transactions.md) |
 | 客户端离线队列、冲突和快照恢复 | [客户端同步模块](modules/client-sync.md) |
 | 服务端同步、权限投影、回执和分页 | [同步模块](modules/sync.md)、[真实HTTP联测](../tests/e2e/sync/README.md) |
