@@ -655,7 +655,8 @@ final class IdentityController extends ChangeNotifier {
     }
   }
 
-  Future<void> signOut() {
+  /// [because] is given when the server has already ended every session itself.
+  Future<void> signOut({String? because}) {
     if (busy) throw const ApiFailure('busy', '当前操作尚未完成。');
     final generation = ++_generation;
     _refreshing = null;
@@ -664,7 +665,7 @@ final class IdentityController extends ChangeNotifier {
     return _serial(() async {
       var remotelyRevoked = false;
       try {
-        if (online) {
+        if (online && because == null) {
           await authorizedRequest('POST', '/auth/logout');
           remotelyRevoked = true;
         }
@@ -674,9 +675,11 @@ final class IdentityController extends ChangeNotifier {
         if (generation == _generation) {
           await _expire(generation);
           if (!credentialCleanupFailed) {
-            message = remotelyRevoked
-                ? '已退出并撤销此设备会话。'
-                : '已退出本机。服务器撤销未确认，可稍后从其他已登录设备撤销。';
+            message =
+                because ??
+                (remotelyRevoked
+                    ? '已退出并撤销此设备会话。'
+                    : '已退出本机。服务器撤销未确认，可稍后从其他已登录设备撤销。');
           }
           busy = false;
           _changed();

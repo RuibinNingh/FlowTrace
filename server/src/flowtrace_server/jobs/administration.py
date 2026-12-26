@@ -29,6 +29,7 @@ EXECUTABLE_KINDS = frozenset(
         "import_preview",
         "import_apply",
         "book_leave",
+        "account_close",
     }
 )
 BACKUP_REQUEST_NAMESPACE = UUID("d4c895cb-8b34-44c3-b06d-7e61477ce4c0")
@@ -36,7 +37,14 @@ STATUSES = frozenset({"pending", "running", "succeeded", "retry_wait", "failed",
 
 
 def executable_kinds(settings=None):
-    result = {"backup_verify", "backup_quarantine", "import_preview", "import_apply", "book_leave"}
+    result = {
+        "backup_verify",
+        "backup_quarantine",
+        "import_preview",
+        "import_apply",
+        "book_leave",
+        "account_close",
+    }
     executable = settings.pg_dump_executable if settings is not None else None
     if executable is not None and executable.is_file():
         result.add("backup_create")
@@ -66,7 +74,7 @@ def get_job(session, principal, job_id, *, settings=None):
             and record.kind in executable_kinds(settings)
             and record.status in {"failed", "retry_wait"},
             "cancel": controls
-            and record.kind != "book_leave"
+            and record.kind not in {"book_leave", "account_close"}
             and record.status not in {"succeeded", "cancelled"},
         }.items()
         if allowed

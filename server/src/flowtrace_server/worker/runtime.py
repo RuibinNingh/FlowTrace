@@ -67,6 +67,7 @@ SUPPORTED_KINDS = frozenset(
         "import_preview",
         "import_apply",
         "book_leave",
+        "account_close",
     }
 )
 
@@ -177,6 +178,7 @@ class Worker:
             "backup_quarantine",
             "import_preview",
             "import_apply",
+            "account_close",
         }:
             renewer = threading.Thread(
                 target=self._renew_loop, args=(lease, stop, lost), daemon=True
@@ -204,6 +206,16 @@ class Worker:
                         session,
                         lease,
                         lambda current, job: departure_batch(current, job, attachments),
+                    )
+                    self._heartbeat(session)
+                return True
+            if kind == "account_close":
+                from flowtrace_server.people.erasure import close_step
+
+                directory = self.settings.data_directory
+                with Session(self.engine) as session, session.begin():
+                    store.complete(
+                        session, lease, lambda current, job: close_step(current, job, directory)
                     )
                     self._heartbeat(session)
                 return True
@@ -356,7 +368,7 @@ class Worker:
                 error.transient
                 if isinstance(error, (JobFailure, QuarantineExecutionError))
                 else not isinstance(error, ApiError)
-                or (kind == "book_leave" and error.status == 503)
+                or (kind in {"book_leave", "account_close"} and error.status == 503)
             )
             try:
                 with Session(self.engine) as session, session.begin():

@@ -157,6 +157,7 @@ def test_real_worker_four_stages_replay_and_published_ttl_undo(postgres_engine, 
         assert session.get(ImportPublication, stage.id).event_count == 61
         assert session.get(JobAttempt, (job.id, 1)).status == "succeeded"
         assert session.get(WorkerState, case.worker.id).supported_kinds == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",

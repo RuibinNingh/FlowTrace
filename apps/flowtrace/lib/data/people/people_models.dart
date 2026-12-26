@@ -420,6 +420,17 @@ typedef InvitePreview = ({
 /// 退出前服务器数出来的：归我的有几笔，各种钱各多少。
 typedef LeavePreview = ({int count, List<({String type, Money money})> totals});
 
+/// 注销时一本账会怎样：[erased] 是整本删掉，不然就是我退出、别人接着记。
+typedef ClosingBook = ({String id, String name, bool erased, int count});
+
+/// 注销前服务器说清楚会发生什么；[blocked] 不为空时现在还不能注销。
+typedef ClosePreview = ({
+  List<ClosingBook> books,
+  int accounts,
+  int persons,
+  String? blocked,
+});
+
 /// 退出时账怎么办。
 sealed class LeaveChoice {
   const LeaveChoice();

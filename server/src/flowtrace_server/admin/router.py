@@ -232,6 +232,8 @@ def failure_message(code: str) -> str:
         "restore_empty_target_changed": "目标状态已改变，已拒绝执行；现有资料会保留。",
         "restore_preview_identity_changed": "此预览属于其他管理身份或会话，请重新预览。",
         "password_input_invalid": "新密码需为12至256个字符，并且两次输入相同。",
+        "user_closed": "该账号已注销或正在注销，不能再修改。",
+        "account_close_already_started": "注销已经开始，不能取消。",
         "last_admin_protected": "不能移除最后一个有效的可恢复管理身份。",
         "last_owner_protected": "至少需要保留一个已启用的服务器所有者。请先设置其他所有者。",
         "admin_owner_required": "只有服务器所有者可以修改管理账号。",
@@ -1682,6 +1684,7 @@ async def user_enabled(user_id: UUID, request: Request, session: Session = Depen
         if "text/html" not in request.headers.get("accept", "") or error.code not in {
             "last_admin_protected",
             "last_owner_protected",
+            "user_closed",
         }:
             raise
         session.rollback()

@@ -257,14 +257,14 @@ def read_people(session, principal, after):
             .where(BookMembership.book_id.in_(ids))
             .order_by(BookMembership.user_id)
         ):
-            active = membership.active
+            active, closed = membership.active, user.closing_at is not None
             members[membership.book_id].append(
                 {
                     "user_id": user.id,
-                    "name": user_name(user) if active else membership.left_name,
+                    "name": user_name(user) if active else None if closed else membership.left_name,
                     "username": user.username if active else None,
                     "avatar_version": user.avatar_version if active else None,
-                    "state": "in" if active else "left",
+                    "state": "in" if active else "closed" if closed else "left",
                     "can_edit": active and membership.role != "viewer",
                     "open_edits": active and membership.open_edits,
                     "proxy_consent": membership.proxy_consent,

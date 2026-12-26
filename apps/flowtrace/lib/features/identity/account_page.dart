@@ -9,6 +9,7 @@ import '../../data/people/people_source.dart';
 import '../people/people_page.dart';
 import '../people/people_shell.dart';
 import '../settings/server_picker.dart';
+import 'close_page.dart';
 import 'identity_controller.dart';
 import 'identity_models.dart';
 import 'profile_boards.dart';
@@ -372,6 +373,26 @@ class _AccountPageState extends State<AccountPage> {
                   },
                 ),
                 FtDoing(children: _leaving(disabled)),
+                if (widget.app.people.has(PeopleFeature.close))
+                  FtPad(
+                    top: FlowSpace.x2,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FtTextAction(
+                        '注销账号',
+                        key: const Key('account-close'),
+                        onPressed: disabled
+                            ? null
+                            : () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      CloseAccountPage(app: widget.app),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ],

@@ -15,6 +15,7 @@ from flowtrace_server.books.models import Book, BookMembership
 
 PASSWORD_WINDOW_SECONDS = 15 * 60
 PASSWORD_WINDOW_FAILURES = 5
+CLOSED_NAME = "已注销的人"
 _failures = {}
 _failures_lock = Lock()
 
@@ -71,6 +72,8 @@ def share_book(session, viewer_id: UUID, subject_id: UUID) -> bool:
 
 
 def user_name(user):
+    if user.closing_at is not None:
+        return CLOSED_NAME
     return user.display_name or user.username
 
 

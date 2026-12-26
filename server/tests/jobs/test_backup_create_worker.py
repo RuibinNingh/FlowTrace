@@ -130,6 +130,7 @@ def test_actual_dump_becomes_complete_package_and_fenced_job_success(
         assert session.get(JobAttempt, (job_id, 1)).status == "succeeded"
         heartbeat = session.get(WorkerState, current.id)
         assert heartbeat.supported_kinds == [
+            "account_close",
             "backup_create",
             "backup_quarantine",
             "backup_verify",
@@ -265,6 +266,7 @@ def test_unconfigured_tool_never_claims_creation(queue_case, tmp_path, dump_call
         job = session.get(BackgroundJob, job_id)
         assert job.status == "pending" and job.attempt == job.lease_generation == 0
         assert session.get(WorkerState, current.id).supported_kinds == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",

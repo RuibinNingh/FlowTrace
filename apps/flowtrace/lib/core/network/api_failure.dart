@@ -72,6 +72,9 @@ final class ApiFailure implements Exception {
           'favor_limit' => '记得太多了，先删掉几件不用的。',
           'name_invalid' => '名字要在 1 到 20 个字之间，不能有特殊符号。',
           'password_incorrect' => '密码不对，什么都没有动。',
+          'close_name_mismatch' => '登录名不对，什么都没有动。',
+          'last_admin_protected' ||
+          'last_owner_protected' => '服务器只剩你一个管理员了，先让另一个人当管理员。',
           'password_unchanged' => '新密码和现在的一样，换一个。',
           'password_rate_limited' => '输错太多次了，过 15 分钟再试。',
           'image_invalid' => '这张照片打不开，换一张。',

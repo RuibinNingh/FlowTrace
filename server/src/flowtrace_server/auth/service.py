@@ -87,7 +87,11 @@ def register(session: Session, username: str, password: str, invite_token: str) 
         or invitation.expires_at <= now()
     ):
         raise ApiError("invite_invalid", 422)
-    if session.scalar(select(User.id).where(User.username == username)) is not None:
+    # Closed accounts are renamed to closed-<number>.
+    if (
+        username.lower().startswith("closed-")
+        or session.scalar(select(User.id).where(User.username == username)) is not None
+    ):
         raise ApiError("username_unavailable", 409)
     user = create_user(session, username, password)
     invitation.consumed_by = user.id
@@ -97,7 +101,7 @@ def register(session: Session, username: str, password: str, invite_token: str) 
 def verify_password(session: Session, username: str, password: str, admin: bool = False) -> User:
     user = session.scalar(select(User).where(User.username == username).with_for_update())
     valid = PASSWORDS.verify(password, user.password_hash if user else DUMMY_HASH)
-    if user is None or not valid or not user.enabled:
+    if user is None or not valid or not user.enabled or user.closing_at is not None:
         raise ApiError("invalid_credentials", 401)
     if admin and not roles_for(session, user.id).intersection(
         {"service_admin", "recovery_admin", "server_owner"}

@@ -17,6 +17,8 @@ class User(Base):
     profile_version: Mapped[int] = mapped_column(BigInteger, server_default="1")
     enabled: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AdminRole(Base):

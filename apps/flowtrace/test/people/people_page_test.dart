@@ -7,6 +7,7 @@ import 'package:flowtrace/data/people/book_shares.dart';
 import 'package:flowtrace/data/people/invite_link.dart';
 import 'package:flowtrace/data/people/people_models.dart';
 import 'package:flowtrace/features/home/home_page.dart';
+import 'package:flowtrace/features/identity/close_page.dart';
 import 'package:flowtrace/features/identity/profile_boards.dart';
 import 'package:flowtrace/features/people/join_page.dart';
 import 'package:flowtrace/features/people/leave_page.dart';
@@ -560,6 +561,51 @@ void main() {
     expect(find.textContaining('AI 也都停了'), findsOneWidget);
     await tap(tester, const Key('password-seen'));
     expect(closed, isTrue);
+    await close(tester, bench);
+  });
+
+  testWidgets('注销：说清每本账会怎样，登录名和密码都对才行', (tester) async {
+    for (final (size, text) in const [
+      (Size(360, 3000), 1.6),
+      (Size(1280, 1400), 1.0),
+    ]) {
+      final bench = await open(
+        tester,
+        (bench) => CloseAccountPage(app: bench.app),
+        size: size,
+        text: text,
+      );
+      await tester.runAsync(() => bench.app.people.load(bench.space));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(ValueKey('close-book-${MadeUp.home}')), findsOneWidget);
+      expect(find.textContaining('阿宁会接着记'), findsWidgets);
+      FtButton go() =>
+          tester.widget<FtButton>(find.byKey(const Key('close-go')));
+      expect(go().onPressed, isNull);
+      await tester.enterText(find.byKey(const Key('close-name')), 'xiaoman');
+      await tester.enterText(find.byKey(const Key('close-password')), 'wrong');
+      await settle(tester);
+      await tap(tester, const Key('close-go'));
+      expect(find.text('密码不对，什么都没有动。'), findsOneWidget);
+      expect(bench.source.closed, isFalse);
+      await tester.enterText(
+        find.byKey(const Key('close-password')),
+        MadeUpPeople.password,
+      );
+      await settle(tester);
+      await tap(tester, const Key('close-go'));
+      expect(bench.source.closed, isTrue);
+      await close(tester, bench);
+    }
+  });
+
+  testWidgets('只剩自己一个管理员时，说明原因，不能注销', (tester) async {
+    final bench = await open(tester, (bench) {
+      bench.source.blocked = 'last_owner_protected';
+      return CloseAccountPage(app: bench.app);
+    });
+    expect(find.byKey(const Key('close-blocked')), findsOneWidget);
     await close(tester, bench);
   });
 

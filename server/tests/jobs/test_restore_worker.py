@@ -256,6 +256,7 @@ def test_registered_target_handler_uses_fixed_budget_and_only_safe_result(
     assert current_job(restore_case, job_id) == ("succeeded", None, expected)
     assert calls == [job_id] and not renewals
     assert executable_kinds(settings) == {
+        "account_close",
         "backup_quarantine",
         "backup_verify",
         "book_leave",
@@ -267,6 +268,7 @@ def test_registered_target_handler_uses_fixed_budget_and_only_safe_result(
         assert session.get(JobAttempt, (job_id, 1)).status == "succeeded"
         state = session.get(WorkerState, case.worker_ids[-1])
         assert state.supported_kinds == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",
@@ -409,6 +411,7 @@ def test_unregistered_target_capability_is_not_advertised_or_claimed(queue_case,
     with Session(queue_case.engine) as session:
         assert session.get(BackgroundJob, job_id).status == "pending"
         assert session.get(WorkerState, instance.id).supported_kinds == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",

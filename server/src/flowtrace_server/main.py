@@ -35,6 +35,7 @@ from flowtrace_server.diagnostics.policy import build_diagnostic_policy
 from flowtrace_server.exports.router import router as exports_router
 from flowtrace_server.imports.router import router as imports_router
 from flowtrace_server.imports.staging_router import router as import_stages_router
+from flowtrace_server.people.closing import router as account_close_router
 from flowtrace_server.people.favors import router as favors_router
 from flowtrace_server.people.links import router as person_links_router
 from flowtrace_server.people.router import router as people_router
@@ -149,6 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "bill-attribution-v1",
                 "book-leave-v1",
                 "favors-v1",
+                "account-close-v1",
             ],
         )
 
@@ -158,6 +160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(people_router)
     app.include_router(favors_router)
     app.include_router(person_links_router)
+    app.include_router(account_close_router)
     app.include_router(ai_access_router)
     app.include_router(ai_changes_router)
     app.include_router(books_router)

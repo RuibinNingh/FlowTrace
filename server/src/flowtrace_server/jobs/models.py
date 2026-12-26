@@ -27,7 +27,7 @@ class BackgroundJob(Base):
         CheckConstraint(
             "kind IN ('recurring_occurrence','installment_occurrence','import_preview',"
             "'import_apply','export','backup_create','backup_verify','restore_rehearsal',"
-            "'backup_quarantine','book_leave')",
+            "'backup_quarantine','book_leave','account_close')",
             name="ck_job_kind",
         ),
         CheckConstraint("attempt >= 0 AND attempt <= 5", name="ck_job_attempt"),

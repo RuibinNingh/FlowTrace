@@ -35,6 +35,7 @@ KINDS = frozenset(
         "restore_rehearsal",
         "backup_quarantine",
         "book_leave",
+        "account_close",
     }
 )
 BACKOFF = (5, 30, 120, 600)
@@ -45,6 +46,7 @@ LEASE_SECONDS = 60
 LEASE_SECONDS_BY_KIND = {
     "import_preview": 300,
     "import_apply": 900,
+    "account_close": 300,
     "backup_create": 300,
     "restore_rehearsal": 900,
     "backup_quarantine": 900,
@@ -348,7 +350,8 @@ def complete(session, lease, effect):
             .where(User.id == job.owner_user_id)
             .execution_options(populate_existing=True)
         )
-        if owner is None or not owner.enabled:
+        finished_closing = job.kind == "account_close" and owner and owner.closed_at is not None
+        if owner is None or not (owner.enabled or finished_closing):
             raise LeaseLost("job_owner_changed")
         _end_attempt(session, job, "succeeded")
         current = stamp(session)
@@ -385,6 +388,8 @@ def cancel(session, job_id):
         raise JobConflict("job_not_found")
     if job.kind == "book_leave":
         raise JobConflict("book_leave_already_started")
+    if job.kind == "account_close":
+        raise JobConflict("account_close_already_started")
     if job.status == "succeeded":
         raise JobConflict("job_already_completed")
     if job.status != "cancelled":

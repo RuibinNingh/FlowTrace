@@ -21,6 +21,7 @@ const _all = {
   PeopleFeature.attribution,
   PeopleFeature.leave,
   PeopleFeature.favors,
+  PeopleFeature.close,
 };
 
 final class _Member {
@@ -215,6 +216,49 @@ final class MadeUpPeople implements PeopleSource {
     await _call();
     if (now != password) _no('password_incorrect', '密码不对，什么都没有动。');
     return stopAi ? _aiKeys = 0 : _aiKeys;
+  }
+
+  /// 注销了没有。
+  bool closed = false;
+
+  /// 只剩自己一个管理员时不能注销。
+  String? blocked;
+
+  @override
+  Future<ClosePreview> closing() async {
+    await _call();
+    final view = await LedgerRepository(world.repository).read(world.space);
+    return (
+      books: [
+        for (final MapEntry(key: id, value: book) in _books.entries)
+          (
+            id: id,
+            name: view.books.firstWhere((one) => one.id == id).name,
+            erased: book.count < 2,
+            count: book.count < 2
+                ? view.bills.where((bill) => bill.scopeId == id).length
+                : (await _mine(id)).length,
+          ),
+      ],
+      accounts: view.accounts.length,
+      persons: _persons.length,
+      blocked: blocked,
+    );
+  }
+
+  @override
+  Future<void> closeAccount({
+    required String username,
+    required String password,
+  }) async {
+    await _call();
+    if (username != _logins[MadeUp.me]) {
+      _no('close_name_mismatch', '登录名不对，什么都没有动。');
+    }
+    if (password != MadeUpPeople.password) {
+      _no('password_incorrect', '密码不对，什么都没有动。');
+    }
+    closed = true;
   }
 
   // ---------------------------------------------------------------- 人物

@@ -23,6 +23,7 @@ from flowtrace_server.domain.calendar_rules import business_date
 from flowtrace_server.domain.money import DomainError, Money, parse_display
 from flowtrace_server.domain.timezone_rules import instant_business_date
 from flowtrace_server.people.models import Person
+from flowtrace_server.profiles.service import user_name
 from flowtrace_server.reports.service import read_book_report
 from flowtrace_server.sync.attribution import rights
 from flowtrace_server.sync.common import (
@@ -245,10 +246,10 @@ class _Names:
         member = self.session.get(BookMembership, (book_id, user_id))
         if member is None:
             return None
-        if not member.active:
-            return member.left_name
         user = self.session.get(User, user_id)
-        return (user.display_name or user.username) if user else None
+        if not member.active and (user is None or user.closing_at is None):
+            return member.left_name
+        return user_name(user) if user else None
 
     def _bill_attribution(self, row):
         paid_by = self._member_name(row.scope_id, row.payer_user_id)

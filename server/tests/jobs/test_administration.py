@@ -76,6 +76,7 @@ def test_management_projection_uses_current_role_and_omits_payload(queue_case):
         assert str(export_id) not in {row["job_id"] for row in result["items"]}
         assert all(row["kind"] in administration.RECOVERY_KINDS for row in result["items"])
         assert result["executable_kinds"] == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",
@@ -236,6 +237,7 @@ def test_backup_create_command_is_current_recovery_idempotent_and_caller_owned(
         assert administration.list_jobs(session, principal, settings=settings)[
             "executable_kinds"
         ] == [
+            "account_close",
             "backup_create",
             "backup_quarantine",
             "backup_verify",

@@ -63,6 +63,7 @@ def test_actual_worker_verifies_real_dump_and_persists_only_metadata(queue_case,
         heartbeat = session.get(WorkerState, worker.id)
         assert heartbeat.active_job_id is None
         assert heartbeat.supported_kinds == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",
@@ -132,6 +133,7 @@ def test_unimplemented_kind_is_never_claimed_by_worker(queue_case, tmp_path):
         assert job.status == "pending" and job.attempt == 0 and job.lease_generation == 0
         assert list(session.scalars(select(JobAttempt).where(JobAttempt.job_id == job_id))) == []
         assert session.get(WorkerState, worker.id).supported_kinds == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",
@@ -154,6 +156,7 @@ def test_missing_registered_tool_is_not_advertised_or_claimed(queue_case, tmp_pa
     with Session(case.engine) as session:
         assert session.get(BackgroundJob, job_id).status == "pending"
         assert session.get(WorkerState, worker.id).supported_kinds == [
+            "account_close",
             "backup_quarantine",
             "backup_verify",
             "book_leave",

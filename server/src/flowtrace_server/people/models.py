@@ -192,7 +192,8 @@ class DepartedBill(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     departure_id: Mapped[UUID] = mapped_column(ForeignKey("book_departures.id", ondelete="CASCADE"))
     book_id: Mapped[UUID] = mapped_column(ForeignKey("books.id"))
-    bill_id: Mapped[UUID] = mapped_column(ForeignKey("sync_entities.id"))
+    # Not a foreign key: the snapshot stays when the bill itself is erased.
+    bill_id: Mapped[UUID]
     business_date: Mapped[date]
     position: Mapped[int] = mapped_column(BigInteger)
     data: Mapped[dict] = mapped_column(JSONB)

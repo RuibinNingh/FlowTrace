@@ -129,15 +129,16 @@ def _target(session, source, actor, book_id):
     return book
 
 
-def _finish_membership(session, record, member):
+def finish_membership(session, book_id, member):
     stamp = now()
     member.active = False
     member.left_at = stamp
     user = session.get(User, member.user_id)
-    member.left_name = (user.display_name or user.username)[:40]
+    # A closing account leaves no name behind.
+    member.left_name = None if user.closing_at else (user.display_name or user.username)[:40]
     change_permission(session, member.book_id, member.user_id)
     settle_membership(session, member.book_id, member.user_id)
-    audit(session, member.user_id, "book.departed", record.book_id)
+    audit(session, member.user_id, "book.departed", book_id)
 
 
 def _queue(session, record):
@@ -162,13 +163,16 @@ def start_departure(
     new_name=None,
     password=None,
     removed=False,
+    closing=False,
 ):
     source = session.get(Book, member.book_id, populate_existing=True)
     if _running(session, source.id) is not None:
         raise ApiError("book_leaving", 409)
     if len(active_members(session, source.id)) <= 1:
         raise ApiError("book_last_member", 409)
-    if mode == "wipe":
+    if closing:
+        pass  # The password was checked once for the whole account.
+    elif mode == "wipe":
         verify_current_password(session.get(User, member.user_id), password)
     elif target_id is not None:
         _target(session, source, member.user_id, target_id)
@@ -179,7 +183,7 @@ def start_departure(
         id=uuid4(),
         book_id=source.id,
         user_id=member.user_id,
-        reason="removed" if removed else "left",
+        reason="closed" if closing else "removed" if removed else "left",
         mode=mode,
         target_book_id=target_id,
         state="running",
@@ -194,10 +198,10 @@ def start_departure(
     audit(session, actor, "book.departure_started", source.id)
     if next(departure_candidates(session, member), None) is None:
         record.state, record.finished_at = "done", now()
-        _finish_membership(session, record, member)
+        finish_membership(session, record.book_id, member)
     else:
         if removed:
-            _finish_membership(session, record, member)
+            finish_membership(session, record.book_id, member)
         _queue(session, record)
     return record
 
@@ -269,7 +273,7 @@ def _snapshot(session, record, bill, position):
             business_date=date.fromisoformat(payload["business_date"]),
             position=position,
             data=data,
-            person_name=person.name if person else None,
+            person_name=person.name if person and record.reason != "closed" else None,
         )
     )
 
@@ -371,7 +375,7 @@ def select_departure_batch(session, record, member):
     return bills, relations
 
 
-def _detach(receipt, source):
+def detach(receipt, source):
     payload = deepcopy(receipt.payload)
     removed = [row for row in payload["allocations"] if row["source_bill_id"] == str(source.id)]
     if not removed:
@@ -390,6 +394,18 @@ def _detach(receipt, source):
         payload["category_id"] = None
     receipt.payload = payload
     return True
+
+
+def changed_events(session, bill):
+    """What everyone who can see this live bill has to hear about it."""
+    from flowtrace_server.sync.projections import entity_event, private_finance
+
+    events = [entity_event(session, bill)]
+    for scope in account_scopes(session, bill.payload):
+        if scope.kind == "user":
+            data = private_finance(session, bill, scope.owner_user_id)
+            events.append(PendingEvent(scope.id, "bill", bill.id, bill.revision, False, data))
+    return events
 
 
 def _drop_refs(session, bill):
@@ -633,7 +649,7 @@ def departure_batch(session, job, attachments):
                 source, receipt = (
                     (bill, other) if bill.payload["bill_type"] == "expense" else (other, bill)
                 )
-                if _detach(receipt, source):
+                if detach(receipt, source):
                     touched[receipt.id] = receipt
                     touched[source.id] = source
     owners_by_bill = {}
@@ -663,12 +679,9 @@ def departure_batch(session, job, attachments):
             events.append(PendingEvent(owner, "bill", bill.id, bill.revision, data is None, data))
     for bill in touched.values():
         _touch(bill)
-        events.append(entity_event(session, bill))
-        for scope in account_scopes(session, bill.payload):
-            if scope.kind == "user":
-                data = private_finance(session, bill, scope.owner_user_id)
-                events.append(PendingEvent(scope.id, "bill", bill.id, bill.revision, False, data))
-    for account, delta in sorted(deltas.items()):
+        events.extend(changed_events(session, bill))
+    # The accounts of a closing person go away too, so there is nothing to keep level.
+    for account, delta in sorted(deltas.items()) if record.reason != "closed" else ():
         _adjustment(session, record, account, delta, events)
     if events:
         for identifier in {event.scope_id for event in events} - scopes.keys():
@@ -689,7 +702,7 @@ def departure_batch(session, job, attachments):
     else:
         record.state, record.finished_at = "done", now()
         if member.active:
-            _finish_membership(session, record, member)
+            finish_membership(session, record.book_id, member)
     return {
         "code": "book_leave_progress" if more else "book_leave_done",
         "artifact_id": str(record.id),

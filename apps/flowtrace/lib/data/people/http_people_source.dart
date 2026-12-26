@@ -157,6 +157,36 @@ final class HttpPeopleSource implements PeopleSource {
     return _read(() => data['active_ai_keys']! as int);
   }
 
+  @override
+  Future<ClosePreview> closing() async {
+    final data = await _send('GET', '/users/me/close');
+    return _read(
+      () => (
+        books: [
+          for (final row in _items(data['books']))
+            (
+              id: row['book_id']! as String,
+              name: row['name']! as String,
+              erased: row['result'] == 'erase',
+              count: row['bill_count']! as int,
+            ),
+        ],
+        accounts: data['account_count']! as int,
+        persons: data['person_count']! as int,
+        blocked: data['blocked'] as String?,
+      ),
+    );
+  }
+
+  @override
+  Future<void> closeAccount({
+    required String username,
+    required String password,
+  }) => _send('POST', '/users/me/close', {
+    'confirm_username': username,
+    'password': password,
+  });
+
   // ---------------------------------------------------------------- 我的人物
 
   Future<List<MyPerson>> _persons(

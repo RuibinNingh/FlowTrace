@@ -142,6 +142,8 @@ def set_admin_roles(
     )
     if target is None:
         raise ApiError("not_found", 404)
+    if target.closing_at is not None:
+        raise ApiError("user_closed", 409)
     previous = roles_for(session, target_id)
     protect_management_identity(session, target_id, selected, target.enabled)
     for record in session.scalars(select(AdminRole).where(AdminRole.user_id == target_id)):
@@ -190,6 +192,8 @@ def reset_user_password(
     )
     if target is None:
         raise ApiError("not_found", 404)
+    if target.closing_at is not None:
+        raise ApiError("user_closed", 409)
     if roles_for(session, target_id) and "server_owner" not in roles:
         raise ApiError("admin_owner_required", 403)
     target.password_hash = PASSWORDS.hash(replacement)
@@ -221,6 +225,8 @@ def recover_admin(session: Session, username: str, password: str) -> User:
     user = session.scalar(select(User).where(User.username == username).with_for_update())
     if user is None:
         raise ApiError("recovery_target_missing", 404)
+    if user.closing_at is not None:
+        raise ApiError("user_closed", 409)
     user.password_hash = PASSWORDS.hash(password)
     user.enabled = True
     current = roles_for(session, user.id)
@@ -269,6 +275,8 @@ def set_user_enabled(
     target = session.scalar(select(User).where(User.id == target_id).with_for_update())
     if target is None:
         raise ApiError("not_found", 404)
+    if target.closing_at is not None:
+        raise ApiError("user_closed", 409)
     target_roles = roles_for(session, target_id)
     if target_roles and "server_owner" not in roles_for(session, principal.user_id):
         raise ApiError("admin_owner_required", 403)

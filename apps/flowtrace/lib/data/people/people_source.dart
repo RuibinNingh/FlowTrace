@@ -12,6 +12,7 @@ abstract final class PeopleFeature {
   static const attribution = 'bill-attribution-v1';
   static const leave = 'book-leave-v1';
   static const favors = 'favors-v1';
+  static const close = 'account-close-v1';
 }
 
 /// 人员信息从哪里来。正式应用用 `HttpPeopleSource`，预览和测试用内存里假的。
@@ -39,6 +40,13 @@ abstract interface class PeopleSource {
     required String now,
     required String next,
     bool stopAi = false,
+  });
+
+  /// 注销会带走什么，和真的注销。注销后这里的登录立刻失效。
+  Future<ClosePreview> closing();
+  Future<void> closeAccount({
+    required String username,
+    required String password,
   });
 
   // 我的人物
