@@ -186,7 +186,7 @@ async function journeys(a,b) {
   mark('mapping_ms',stamp()-began);
   await click(a,'看看要导入的账');
   await see(a,/导入 105 笔/,60000);
-  assert.match(await snap(a),/支出 100/);
+  await see(a,/支出 100/,60000);
   await noMoney(a);
   await pic(a,'08-preview');
   await click(a,'退款 3');
