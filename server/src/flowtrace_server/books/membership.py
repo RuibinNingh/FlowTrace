@@ -14,6 +14,8 @@ from flowtrace_server.books.permissions import authorize_scope
 from flowtrace_server.people.models import BookDeparture, BookRequest
 from flowtrace_server.sync.common import lock_scopes
 
+from .activities import record_if_shared
+
 
 def active_members(session, book_id):
     return list(
@@ -124,6 +126,9 @@ def _request(session, book_id, actor, kind, *, invite=None, subject=None):
     session.add(record)
     session.get(Book, book_id).people_version += 1
     audit(session, actor, "book.request_created", book_id)
+    record_if_shared(
+        session, book_id, actor, "request.opened", entity_id=subject, data={"request": kind}
+    )
     return record
 
 
@@ -224,6 +229,13 @@ def join_invite(session, principal, token):
     change_permission(session, invitation.book_id, principal.user_id)
     settle_membership(session, invitation.book_id)
     audit(session, principal.user_id, "book.join", invitation.book_id)
+    record_if_shared(
+        session,
+        invitation.book_id,
+        principal.user_id,
+        "member.joined",
+        entity_id=principal.user_id,
+    )
     session.commit()
     return {"book_id": str(invitation.book_id), "role": membership.role, "replayed": False}
 
@@ -259,6 +271,14 @@ def close_request(session, record, actor, state):
         else:
             invite.revoked_at = record.decided_at
     audit(session, actor, "book.request_" + state, record.book_id)
+    record_if_shared(
+        session,
+        record.book_id,
+        actor,
+        "request." + state,
+        entity_id=record.subject_user_id,
+        data={"request": record.kind},
+    )
 
 
 def update_membership(session, principal, book_id, user_id, role):

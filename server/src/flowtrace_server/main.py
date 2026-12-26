@@ -25,6 +25,7 @@ from flowtrace_server.assets.router import router as assets_router
 from flowtrace_server.attachments.router import router as attachments_router
 from flowtrace_server.auth.errors import ApiError, api_error_handler
 from flowtrace_server.auth.router import router as auth_router
+from flowtrace_server.books.activity_routes import router as book_activities_router
 from flowtrace_server.books.departure_routes import router as book_departure_router
 from flowtrace_server.books.requests import router as book_requests_router
 from flowtrace_server.books.router import router as books_router
@@ -151,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "book-leave-v1",
                 "favors-v1",
                 "account-close-v1",
+                "book-activity-v1",
             ],
         )
 
@@ -165,6 +167,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ai_changes_router)
     app.include_router(books_router)
     app.include_router(book_requests_router)
+    app.include_router(book_activities_router)
     app.include_router(book_departure_router)
     app.include_router(attachments_router)
     app.include_router(sync_router)

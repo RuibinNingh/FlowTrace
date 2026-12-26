@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from flowtrace_server.auth.dependencies import Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal, now
+from flowtrace_server.books.activities import capture, record_command
 from flowtrace_server.books.permissions import authorize_scope
 from flowtrace_server.diagnostics import event
 from flowtrace_server.domain.money import DomainError, parse_minor
@@ -159,6 +160,7 @@ def push_operations(
             if failure is None:
                 if before_apply is not None:
                     before_apply(operation, entity)
+                before = capture(session, entity)
                 try:
                     # Rejection rolls back every entity, posting and secondary
                     # revision. A small rejected receipt may survive outside it.
@@ -175,6 +177,7 @@ def push_operations(
                             ),
                         )
                         commit_id, revisions = write_changes(session, scopes, events)
+                        record_command(session, principal, operation, before, entity)
                         result = {
                             "operation_id": operation.operation_id,
                             "status": "applied",

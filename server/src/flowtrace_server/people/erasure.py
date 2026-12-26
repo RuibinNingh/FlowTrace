@@ -202,6 +202,17 @@ def _clean(session, user, payload, _):
     session.execute(
         text(
             """
+            UPDATE book_activities SET data = '{}'::jsonb
+            WHERE book_id = :book AND kind LIKE 'bill.%'
+              AND (entity_id = ANY(:gone)
+                   OR entity_id IN (SELECT id FROM sync_entities WHERE scope_id = ANY(:doomed)))
+            """
+        ),
+        {**values, "gone": gone},
+    )
+    session.execute(
+        text(
+            """
             UPDATE attachments a SET status = 'deleting' WHERE a.scope_id = :book
               AND a.created_by = :user AND a.status = 'ready' AND NOT EXISTS
                   (SELECT 1 FROM attachment_refs r WHERE r.attachment_id = a.id)
@@ -400,6 +411,7 @@ def _erase_book_step(session, user, book):
     values = {"book": book.id}
     for statement in (
         "DELETE FROM ai_change_items WHERE scope_id = :book",
+        "DELETE FROM book_activities WHERE book_id = :book",
         "DELETE FROM book_departures WHERE book_id = :book",
         "DELETE FROM departed_bills WHERE book_id = :book",
         "DELETE FROM book_requests WHERE book_id = :book",

@@ -2,6 +2,7 @@
 
 import base64
 import heapq
+from collections import Counter
 from copy import deepcopy
 from datetime import datetime
 from uuid import UUID, uuid5
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from flowtrace_server.auth.dependencies import CLIENT_PURPOSES, Principal
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal, now
+from flowtrace_server.books.activities import record_import
 from flowtrace_server.books.permissions import authorize_scope
 from flowtrace_server.domain.money import DomainError
 from flowtrace_server.persistence.models import ServerState
@@ -695,6 +697,9 @@ def apply_import_in_transaction(
     if category_receipts:
         result["category_receipts"] = category_receipts
     batch.required_scopes, batch.result = [str(i) for i in sorted(scopes)], deepcopy(result)
+    record_import(
+        session, principal, Counter(item.scope_id for item in items if item.entity_type == "bill")
+    )
     assert_active_principal(session, principal, lock=True)
     if before_commit:
         before_commit(result)
@@ -834,6 +839,12 @@ def undo_import_in_transaction(
     }
     if published is not None:
         result.update(publication_id=str(publication_id), commit_ids=list(published.commit_ids))
+    record_import(
+        session,
+        principal,
+        Counter(item.scope_id for item in items if item.entity_type == "bill"),
+        undone=True,
+    )
     assert_active_principal(session, principal, lock=True)
     if before_commit:
         before_commit(result)

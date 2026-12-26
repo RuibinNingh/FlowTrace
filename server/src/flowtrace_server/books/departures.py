@@ -24,6 +24,8 @@ from flowtrace_server.sync.common import PendingEvent, RetryScopeSet, lock_scope
 from flowtrace_server.sync.models import LedgerEntry, SyncEntity
 from flowtrace_server.sync.service import initialize_book_sync
 
+from .activities import forget_bills
+from .activities import record as record_activity
 from .membership import active_members, change_permission, settle_membership
 from .models import Book, BookMembership, SyncScope
 
@@ -129,11 +131,19 @@ def _target(session, source, actor, book_id):
     return book
 
 
-def finish_membership(session, book_id, member):
+def finish_membership(session, book_id, member, *, removed=False):
     stamp = now()
     member.active = False
     member.left_at = stamp
     user = session.get(User, member.user_id)
+    # Written for whoever stays, even when that is one person.
+    record_activity(
+        session,
+        book_id,
+        None if removed else member.user_id,
+        "member.closed" if user.closing_at else "member.removed" if removed else "member.left",
+        entity_id=member.user_id,
+    )
     # A closing account leaves no name behind.
     member.left_name = None if user.closing_at else (user.display_name or user.username)[:40]
     change_permission(session, member.book_id, member.user_id)
@@ -198,10 +208,10 @@ def start_departure(
     audit(session, actor, "book.departure_started", source.id)
     if next(departure_candidates(session, member), None) is None:
         record.state, record.finished_at = "done", now()
-        finish_membership(session, record.book_id, member)
+        finish_membership(session, record.book_id, member, removed=removed)
     else:
         if removed:
-            finish_membership(session, record.book_id, member)
+            finish_membership(session, record.book_id, member, removed=True)
         _queue(session, record)
     return record
 
@@ -634,6 +644,8 @@ def departure_batch(session, job, attachments):
     for position, bill in enumerate(current, start=record.bill_count + 1):
         _snapshot(session, record, bill, position)
     moving = {bill.id for bill in current}
+    # Only the last snapshot stays behind, not the story of each bill.
+    forget_bills(session, record.book_id, moving)
     for bill in current:
         for other in relations[bill.id]:
             if other is None or other.deleted:

@@ -198,3 +198,26 @@ class DepartedBill(Base):
     position: Mapped[int] = mapped_column(BigInteger)
     data: Mapped[dict] = mapped_column(JSONB)
     person_name: Mapped[str | None] = mapped_column(String(40))
+
+
+class BookActivity(Base):
+    """One line of what happened in a book while several people used it."""
+
+    __tablename__ = "book_activities"
+    __table_args__ = (
+        CheckConstraint("seq > 0", name="ck_book_activity_seq"),
+        CheckConstraint("octet_length(data::text) <= 4096", name="ck_book_activity_size"),
+        Index(
+            "ix_book_activities_entity",
+            "book_id",
+            "entity_id",
+            postgresql_where=text("entity_id IS NOT NULL"),
+        ),
+    )
+    book_id: Mapped[UUID] = mapped_column(ForeignKey("books.id"), primary_key=True)
+    seq: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(24))
+    entity_id: Mapped[UUID | None]
+    data: Mapped[dict] = mapped_column(JSONB)
