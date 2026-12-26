@@ -15,10 +15,53 @@ import 'package:flowtrace/data/data_tools/stage_import_lease.dart';
 import 'package:flowtrace/data/data_tools/stage_import_store.dart';
 import 'package:flowtrace/data/data_tools/data_tools_models.dart';
 import 'package:flowtrace/data/local/app_database.dart';
+import 'package:flowtrace/data/ledger/ledger_models.dart';
+import 'package:flowtrace/data/ledger/ledger_repository.dart';
 import 'package:flowtrace/data/local/local_repository.dart';
+import 'package:flowtrace/data/preferences/app_preferences.dart';
 import 'package:flowtrace/features/data_tools/data_tools_page.dart';
 
 String _id(int n) => '88888888-8888-4888-8888-${n.toString().padLeft(12, '0')}';
+
+/// About three months of made-up bills in the only book.
+Future<void> _seed(LedgerRepository ledger, DataSpace space) async {
+  await ledger.save(
+    space,
+    entityType: 'book',
+    entityId: _id(10),
+    scopeId: space.userId,
+    payload: {
+      'name': '日常生活',
+      'currency': 'CNY',
+      'timezone': 'Asia/Shanghai',
+      'month_start_day': 1,
+      'show_assets': true,
+    },
+  );
+  final now = DateTime.now();
+  for (var i = 0; i < 90; i++) {
+    final on = now.subtract(Duration(days: i));
+    if (i % 7 == 3) continue;
+    await ledger.save(
+      space,
+      entityType: 'bill',
+      entityId: _id(1000 + i),
+      scopeId: _id(10),
+      payload: {
+        'book_id': _id(10),
+        'bill_type': 'expense',
+        'money': {
+          'currency': 'CNY',
+          'currency_scale': 2,
+          'amount_minor': '${900 + (i * 7919) % 26000}',
+        },
+        'business_date': on.toIso8601String().substring(0, 10),
+        'business_timezone': 'Asia/Shanghai',
+        'note': const ['午饭', '地铁', '超市', '咖啡'][i % 4],
+      },
+    );
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,6 +81,42 @@ Future<void> main() async {
     userId: _id(1),
   );
   await local.registerSpace(space);
+  final ledger = LedgerRepository(local);
+  await _seed(ledger, space);
+  final saved = await ledger.read(
+    space,
+    query: const LedgerQuery(includeArchived: true),
+  );
+  // The export counts only what the server has; pretend all of it has arrived.
+  LedgerEntity there(LedgerEntity e) => LedgerEntity(
+    id: e.id,
+    type: e.type,
+    scopeId: e.scopeId,
+    revision: e.revision,
+    payload: e.payload,
+    projection: e.projection,
+    pending: false,
+    conflicted: false,
+    deleted: false,
+    canEdit: e.canEdit,
+    effectiveArchived: false,
+  );
+  final bills = [for (final bill in saved.bills) there(bill)];
+  final view = LedgerView(
+    epoch: saved.epoch,
+    syncStatus: saved.syncStatus,
+    pendingCount: 0,
+    writable: true,
+    entities: [...saved.books, ...bills],
+    books: saved.books,
+    categories: const [],
+    tags: const [],
+    accounts: const [],
+    bills: bills,
+    balances: const {},
+    scopeRoles: saved.scopeRoles,
+  );
+  final hide = Uri.base.queryParameters['hide'] == 'on';
   final authority = ChangeNotifier();
   Future<Map<String, Object?>> previewRequest(
     String method,
@@ -120,11 +199,15 @@ Future<void> main() async {
       home: DataToolsPage(
         repository: DataToolsRepository(local),
         captureLease: () => data,
+        ledger: view,
+        hideAmounts: hide,
+        preferences: AppPreferences(hideAmounts: hide),
+        initialTab: Uri.base.queryParameters['tab'] == 'export' ? 1 : 0,
         loadCatalog: (_) async => DataToolsCatalog(
           books: [
             DataToolsBookOption(
               id: _id(10),
-              name: '导入验收账本（合成）',
+              name: '日常生活',
               currency: 'CNY',
               currencyScale: 2,
               timezone: 'Asia/Shanghai',

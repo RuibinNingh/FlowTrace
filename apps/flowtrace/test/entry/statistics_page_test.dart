@@ -171,7 +171,7 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 /// The single hero number on the statistics view: this period's expense.
 String _heroExpense(WidgetTester tester) =>
-    tester.widget<FtHeroNumber>(find.byKey(const Key('stats-expense'))).value;
+    tester.widget<Text>(find.byKey(const Key('stats-expense'))).data!;
 
 /// Plain text of the period label in the top bar.
 String _period(WidgetTester tester) => tester
@@ -247,17 +247,16 @@ void main() {
       await _mount(tester, app);
       expect(_period(tester), '10月31日 – 11月29日  2026');
       expect(_heroExpense(tester), '0.20');
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('stats-count')),
-          matching: find.text('2 笔'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('看全部 2 笔'), findsOneWidget);
       await _tap(tester, find.text('预算'));
-      expect(find.text('已用 0.30'), findsOneWidget);
-      expect(find.text('剩余 9.70'), findsOneWidget);
-      expect(find.textContaining('限额 10.00'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('budget-left'))).data,
+        '9.70',
+      );
+      expect(
+        tester.widget<FtPlanBand>(find.byType(FtPlanBand)).value,
+        '预算 10.00，用了 0.30',
+      );
     },
   );
 
@@ -324,9 +323,8 @@ void main() {
     (tester, app) async {
       await _prepareAttachments(tester, app);
       await _mount(tester, app, tab: 1);
-      // The 31st-start window initially shows October; navigate within the same
-      // business period to November before selecting the actual calendar cell.
-      await _tap(tester, find.byTooltip('下一个日历月'));
+      // The 31st-start period is one calendar, from October 31 on.
+      expect(find.byKey(const ValueKey('calendar-2026-10-31')), findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('calendar-2026-11-15')));
       await _tap(tester, find.byKey(const Key('calendar-add-entry')));
       expect(
@@ -368,7 +366,7 @@ void main() {
         );
         await _mount(tester, app);
         expect(_heroExpense(tester), '123.45');
-        await _tap(tester, find.byTooltip('全屏趋势'));
+        await _tap(tester, find.text('按天看'));
         expect(find.text('收支趋势'), findsOneWidget);
         expect(find.byType(ReportDailyChart), findsOneWidget);
         if (revoke) {
@@ -472,7 +470,7 @@ void main() {
         );
         await _mount(tester, app);
         expect(_heroExpense(tester), '1234.56');
-        await _tap(tester, find.byTooltip('全屏趋势'));
+        await _tap(tester, find.text('按天看'));
         final point = find.byWidgetPredicate(
           (widget) =>
               widget is Tooltip &&
@@ -505,7 +503,6 @@ void main() {
         expect(_heroExpense(tester), '••••');
         expect(find.text('100.0%'), findsNothing);
         await _tap(tester, find.text('日历'));
-        await _tap(tester, find.byTooltip('下一个日历月'));
         await _tap(tester, find.byKey(const ValueKey('calendar-2026-11-15')));
         expect(find.textContaining('1,234.56'), findsNothing);
         final calendarSemantics = tester
@@ -519,7 +516,7 @@ void main() {
           app.preferences.value.copyWith(hideAmounts: false),
         );
         await _flush(tester);
-        await _tap(tester, find.text('统计'));
+        await _tap(tester, find.text('去向'));
         expect(_heroExpense(tester), '1,234.56');
         expect(
           (await app.ledger.read(app.space!)).bills.single.payload['money'],
@@ -532,7 +529,7 @@ void main() {
   );
 
   _case(
-    'calendar uses persisted device week start and a chip writes the same preference',
+    'calendar follows the persisted device week start as soon as it changes',
     (tester, app) async {
       await app.preferences.initialize();
       await app.preferences.update(
@@ -549,7 +546,10 @@ void main() {
           .map((text) => text.data)
           .toList();
       expect(labels(), ['日', '一', '二', '三', '四', '五', '六']);
-      await _tap(tester, find.text('周一开始'));
+      await app.preferences.update(
+        app.preferences.value.copyWith(weekStartsMonday: true),
+      );
+      await _flush(tester);
       expect(labels(), ['一', '二', '三', '四', '五', '六', '日']);
       final reopened = PreferencesController(app.repository);
       await reopened.initialize();

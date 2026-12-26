@@ -10,6 +10,8 @@
 
 ## 当前行为
 
+2026-12-26 管理页改用新页框，分类和标签就地展开改名、加小类，写入路径不变。账本的切换、新建入口和每月从几日算起放在「我的」顶部的书架和格子里；改起始日直接保存并可撤销。见[记录](../logs/2026-12-26_ui-v3-client.md)。
+
 2026-12-20 分类编辑和预览支持单个可见字标，支持组合表情。只有目标端声明 `category-glyph-v1` 才开放编辑，留空还原首字。
 
 `ManagementPage` 接受 `LedgerRepository`、固定 `DataSpace`、`initialBookId`、`isCurrent`、可选 `sessionChanges` 和 `onBookSelected`。三个标签页共用 `watch(includeArchived:true)` 的一致视图，不另建数据库或网络通道。账本选择通过回调交还首页；尚未登录的 provisional 空间不以此页面产生正式账本。

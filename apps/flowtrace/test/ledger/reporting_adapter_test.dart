@@ -267,6 +267,29 @@ void main() {
     },
   );
 
+  test('one reading answers for every category, also when it cannot', () async {
+    final requests = <ReportRequest>[
+      (query: query, category: null),
+      (query: query, category: qParent),
+      (query: query, category: null),
+    ];
+    var [all, one, again] = await reports.readAll(f.space, requests);
+    expect(one.totals!.expense.minor.toString(), '1234');
+    expect(jsonEncode(again.toJson()), jsonEncode(all.toJson()));
+    expect(jsonEncode(all.toJson()), jsonEncode((await read()).toJson()));
+
+    final data = (await f.entity(qa)).projection;
+    data.remove('remaining_allocatable_minor');
+    await f.put('bill', qa, qBook, data);
+    final reading = await reports.watchReading(f.space).first;
+    for (final result in [
+      ...reading.reports(requests),
+      ...reading.reports(requests),
+    ]) {
+      expect(result.issues, ['report.allocations_incomplete']);
+    }
+  });
+
   test(
     'missing canonical remaining is explicit and cannot use private finance to fill it',
     () async {

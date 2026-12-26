@@ -11,6 +11,7 @@
 | 当前任务 | 阅读入口 |
 |---|---|
 | 功能升级：备注标签搜索、AI 接入、液态玻璃（计划已写，实施中） | [进度](plans/feature-upgrade/progress.md)、[计划](plans/feature-upgrade/plan.md)、[AI 接入设计](plans/feature-upgrade/mcp.md) |
+| 其余页面重新设计，已落到 Flutter | [落地记录](logs/2026-12-26_ui-v3-client.md)、[示例 v3](plans/ux-overhaul/prototype-v3/index.html)、[记录](logs/2026-12-26_ui-prototype-v3.md)、[进度](plans/ux-overhaul/progress.md) |
 | 界面第二版，三端 0.3.0+9 已上线 | [落地与发布记录](logs/2026-12-26_ui-v2-client.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[示例 v2](plans/ux-overhaul/prototype-v2/index.html)、[进度](plans/ux-overhaul/progress.md) |
 | 三端 0.2.1+8 已上线，含 Windows 安装程序 | [本次上线记录](logs/2026-12-25_update-check-after-sync.md)、[安装和发布手册](../deployment/updates/README.md) |
 | 功能升级，三端 0.2.0+7 已上线 | [本次上线记录](logs/2026-12-24_feature-upgrade-release.md)、[升级进度](plans/feature-upgrade/progress.md)、[安装和发布手册](../deployment/updates/README.md) |
@@ -55,6 +56,7 @@
 | 币种目录、偏好与日期化手工估值 | [币种模块](modules/currencies.md) |
 | 本地账本读写、余额投影与完整记账草稿 | [本地账务](modules/ledger-data.md) |
 | 账本模板、分类层级、标签分组与排序 | [配置管理](modules/management.md) |
+| 共享账本的成员、邀请和加入 | [一起记的人](modules/members.md) |
 | 账单搜索、实时详情与批量维护 | [流水维护](modules/transactions.md) |
 | 客户端离线队列、冲突和快照恢复 | [客户端同步模块](modules/client-sync.md) |
 | 服务端同步、权限投影、回执和分页 | [同步模块](modules/sync.md)、[真实HTTP联测](../tests/e2e/sync/README.md) |

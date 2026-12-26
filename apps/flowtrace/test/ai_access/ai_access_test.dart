@@ -171,7 +171,12 @@ void main() {
     await settle(tester);
   }
 
-  Future<void> run(WidgetTester tester, Future<void> Function() body) async {
+  Future<void> run(
+    WidgetTester tester,
+    Future<void> Function() body, {
+    void Function()? before,
+  }) async {
+    before?.call();
     tester.view.physicalSize = const Size(390, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -270,7 +275,7 @@ void main() {
     'risky permissions are listed and can be declined',
     (tester) => run(tester, () async {
       await tap(tester, find.byKey(const Key('ai-key-new')));
-      await tap(tester, find.text('日常记账'));
+      await tap(tester, find.byKey(const ValueKey('ai-preset-daily')));
       expect(on(tester, 'bills.write'), isTrue);
       expect(on(tester, 'delete'), isFalse);
       expect(find.text('改错会影响余额和统计。'), findsOneWidget);
@@ -296,7 +301,7 @@ void main() {
     'full access warns in red and needs the login password',
     (tester) => run(tester, () async {
       await tap(tester, find.byKey(const Key('ai-key-new')));
-      await tap(tester, find.text('完全访问'));
+      await tap(tester, find.byKey(const ValueKey('ai-preset-full')));
       expect(
         AiPermission.all.every((permission) => on(tester, permission)),
         isTrue,
@@ -323,8 +328,8 @@ void main() {
     'every permission in chosen books only is not full access',
     (tester) => run(tester, () async {
       await tap(tester, find.byKey(const Key('ai-key-new')));
-      await tap(tester, find.text('完全访问'));
-      await tap(tester, find.text('自定义'));
+      await tap(tester, find.byKey(const ValueKey('ai-preset-full')));
+      await tap(tester, find.byKey(const ValueKey('ai-preset-custom')));
       await tap(tester, find.byKey(const Key('ai-key-create')));
       expect(find.text('这把密钥有这些风险'), findsOneWidget);
       await tap(tester, find.byKey(const Key('ai-risk-agree')));
@@ -345,46 +350,50 @@ void main() {
 
   testWidgets(
     'the log shows what changed and undoes one change',
-    (tester) => run(tester, () async {
-      server.changes = [
-        _change(),
-        _change(
-          id: 'c2',
-          tool: 'export_bills',
-          type: 'export',
-          count: 1,
-          canUndo: false,
-          labels: [
-            {'name': '日常生活', 'count': 12},
+    (tester) => run(
+      tester,
+      () async {
+        server.undoAnswer = {
+          'change_id': 'c1',
+          'undone': false,
+          'results': [
+            {'index': 0, 'status': 'undone', 'error': null, 'lost_images': 0},
+            {
+              'index': 1,
+              'status': 'skipped',
+              'error': {'code': 'changed_since', 'message': '这项内容之后又被改过，没有撤销。'},
+              'lost_images': 0,
+            },
           ],
-        ),
-        _change(id: 'c3', canUndo: false, undoUntil: '2026-01-01T00:00:00Z'),
-      ];
-      server.undoAnswer = {
-        'change_id': 'c1',
-        'undone': false,
-        'results': [
-          {'index': 0, 'status': 'undone', 'error': null, 'lost_images': 0},
-          {
-            'index': 1,
-            'status': 'skipped',
-            'error': {'code': 'changed_since', 'message': '这项内容之后又被改过，没有撤销。'},
-            'lost_images': 0,
-          },
-        ],
-      };
-      await tap(tester, find.byKey(const Key('ai-log')));
-      expect(find.text('记了 2 笔账单'), findsNWidgets(2));
-      expect(find.text('12月3日 · 早午餐0 · −48.00'), findsNWidgets(2));
-      expect(find.text('导出 12 笔账单'), findsOneWidget);
-      expect(find.text('不能撤销'), findsOneWidget);
-      expect(find.text('超过 7 天'), findsOneWidget);
-      expect(find.byKey(const ValueKey('ai-undo-c2')), findsNothing);
-      server.changes[0] = _change(undone: 1);
-      await tap(tester, find.byKey(const ValueKey('ai-undo-c1')));
-      expect(find.text('1 项没有撤销。这项内容之后又被改过，没有撤销。'), findsOneWidget);
-      expect(find.text('12月3日 · 早午餐0 · −48.00（已撤销）'), findsOneWidget);
-    }),
+        };
+        expect(find.textContaining('记了 2 笔账单'), findsNWidgets(2));
+        expect(find.text('12月3日 · 早午餐0 · −48.00'), findsNWidgets(2));
+        expect(find.textContaining('导出 12 笔账单'), findsOneWidget);
+        expect(find.text('不能撤销'), findsOneWidget);
+        expect(find.text('超过 7 天'), findsOneWidget);
+        expect(find.byKey(const ValueKey('ai-undo-c2')), findsNothing);
+        server.changes[0] = _change(undone: 1);
+        await tap(tester, find.byKey(const ValueKey('ai-undo-c1')));
+        expect(find.text('1 项没有撤销。这项内容之后又被改过，没有撤销。'), findsOneWidget);
+        expect(find.text('12月3日 · 早午餐0 · −48.00（已撤销）'), findsOneWidget);
+      },
+      before: () {
+        server.changes = [
+          _change(),
+          _change(
+            id: 'c2',
+            tool: 'export_bills',
+            type: 'export',
+            count: 1,
+            canUndo: false,
+            labels: [
+              {'name': '日常生活', 'count': 12},
+            ],
+          ),
+          _change(id: 'c3', canUndo: false, undoUntil: '2026-01-01T00:00:00Z'),
+        ];
+      },
+    ),
   );
 
   testWidgets(

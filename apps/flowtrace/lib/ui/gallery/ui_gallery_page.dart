@@ -24,6 +24,13 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
 
   bool _busy = false;
   int? _mark;
+  Object? _part;
+  double _limit = 80;
+  (int, int) _range = (4, 22);
+  int _at = 6, _day = 15;
+  bool _open = false;
+  String _week = 'mon';
+  final _lit = <Object>{'read', 'write'};
   String _option = 'all';
   String _color = FtColorSwatch.palette.first;
 
@@ -381,12 +388,214 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
           padding: ftPagePadding(context, top: 12),
           child: FtNoteField(controller: _note, hint: '备注，输入 # 加标签'),
         ),
-        const FtSectionHeader('可复制的内容', caption: 'FtCopyField'),
+        const FtSectionHeader(
+          '一页的顶部',
+          caption:
+              'FtTopPage 里放一张图：FtBand / FtPlanBand / FtStems / FtWave / FtLamps',
+        ),
+        FtTopArea(
+          child: Padding(
+            padding: ftPagePadding(context, top: 14, bottom: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FtSearchField(controller: _note, hint: '搜账单'),
+                const SizedBox(height: FlowSpace.x5),
+                FtBand(
+                  parts: const [
+                    FtBandPart('home', '居住', 28),
+                    FtBandPart('buy', '购物', 9),
+                    FtBandPart('food', '餐饮', 10),
+                  ],
+                  selected: _part,
+                  onSelected: (value) => setState(() => _part = value),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtPlanBand(
+                  used: 54,
+                  limit: _limit,
+                  scale: 100,
+                  due: 50,
+                  label: '预算',
+                  value: '${_limit.round()}',
+                  usedText: '花了 54',
+                  limitText: '预算 ${_limit.round()}',
+                  onChanged: (value) => setState(() => _limit = value),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtStems(
+                  slots: 30,
+                  label: '哪些日子有账',
+                  ticks: const {0: '12月1日', 14: '15日'},
+                  stems: [
+                    for (var i = 0; i < 30; i += 2)
+                      (slot: i, size: .2 + (i % 7) / 10, strong: i > 8),
+                  ],
+                  range: _range,
+                  onRange: (from, to) => setState(() => _range = (from, to)),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtWave(
+                  values: const [40, 38, 52, 50, 47, 60, 58],
+                  at: _at,
+                  label: '余额',
+                  describe: (i) => '第 ${i + 1} 天',
+                  onAt: (i) => setState(() => _at = i),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtLamps(
+                  lamps: [
+                    for (final (value, tag) in const [
+                      ('read', '账单'),
+                      ('write', '记账'),
+                      ('delete', '删除'),
+                    ])
+                      FtLamp(
+                        value,
+                        tag,
+                        on: _lit.contains(value),
+                        says: tag,
+                        fixed: value == 'read',
+                      ),
+                  ],
+                  onToggle: (value) => setState(
+                    () => _lit.contains(value)
+                        ? _lit.remove(value)
+                        : _lit.add(value),
+                  ),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtShelf(
+                  onAdd: () {},
+                  children: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      FtSpine(
+                        name: '日常生活',
+                        weight: 1,
+                        selected: true,
+                        onTap: () {},
+                      ),
+                      const SizedBox(width: 5),
+                      FtSpine(
+                        name: '旅行',
+                        weight: .3,
+                        selected: false,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                const FtSweep(),
+              ],
+            ),
+          ),
+        ),
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                '正文里的一段',
+                note: 'FtBlock / FtLine / FtMore',
+                children: [
+                  FtLine(
+                    title: '餐饮',
+                    note: '12 笔',
+                    amount: '1,038.00',
+                    yuan: 1038,
+                    expanded: _open,
+                    onTap: () => setState(() => _open = !_open),
+                  ),
+                  FtMore(
+                    open: _open,
+                    child: FtBoard(
+                      child: FtDoing(
+                        children: [
+                          FtButton.quiet('改名', onPressed: () {}),
+                          FtButton.danger('删除', onPressed: () {}),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: FlowSpace.x3),
+                    child: FtMiniBand(
+                      parts: [(part: .4, tone: FtBandTone.plain, faded: false)],
+                      track: true,
+                    ),
+                  ),
+                  FtTiles(
+                    children: [
+                      FtTile(
+                        lead: true,
+                        label: '从钱迹导入',
+                        value: '大约一分钟',
+                        onTap: () {},
+                      ),
+                      FtTile(label: '分类', value: '15 个', onTap: () {}),
+                      FtTile(label: '标签', value: '6 个', onTap: () {}),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+            [
+              FtBlock(
+                '选一个',
+                note: 'FtOptionItem / FtDayPick',
+                children: [
+                  FtOptionItem<String>(
+                    title: '每周从',
+                    value: _week,
+                    options: const [
+                      FtOption('mon', '周一'),
+                      FtOption('sun', '周日'),
+                    ],
+                    onChanged: (value) => setState(() => _week = value),
+                  ),
+                  FtDayPick(
+                    selected: _day,
+                    onSelected: (value) => setState(() => _day = value),
+                  ),
+                  const FtSecret(label: '只给看一次', value: 'preview-7Q2mX4kP'),
+                  FtVersus(
+                    sides: [
+                      FtVersusSide(
+                        who: '这台设备上',
+                        title: '午饭',
+                        amount: '29.00',
+                        yuan: 29,
+                        action: '留这个',
+                        onTap: () {},
+                      ),
+                      FtVersusSide(
+                        who: '服务器上',
+                        title: '午饭',
+                        amount: '32.00',
+                        yuan: 32,
+                        action: '留这个',
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                  const FtSample(
+                    lead: '花了',
+                    value: '238.00',
+                    children: [Text('平安夜晚饭')],
+                  ),
+                  const FtFoot('一页最后的说明。'),
+                ],
+              ),
+            ],
+          ],
+        ),
         Padding(
-          padding: ftPagePadding(context),
-          child: const FtCopyField(
-            label: '地址',
-            value: 'https://example.com/mcp',
+          padding: const EdgeInsets.symmetric(vertical: FlowSpace.x4),
+          child: FtSelectionBar(
+            label: '已选 3 笔',
+            onClear: () {},
+            actions: [FtButton.text('移动', onPressed: () {})],
           ),
         ),
         const FtSectionHeader('柱状图', caption: 'FtBarChart'),

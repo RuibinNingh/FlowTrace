@@ -180,7 +180,7 @@ void main() {
         ),
       ),
     );
-    Rect drop() => tester.getRect(find.byType(AnimatedPositioned));
+    Rect drop() => tester.getRect(find.byKey(const ValueKey('ft-drop')));
     expect(drop().center.dx, tester.getCenter(find.byKey(const Key('a'))).dx);
     await tester.tap(find.byKey(const Key('b')));
     await tester.pumpAndSettle();
@@ -189,7 +189,7 @@ void main() {
     expect(drop().width, tester.getSize(find.byKey(const Key('b'))).width);
     update(() => selected = 'none');
     await tester.pumpAndSettle();
-    expect(find.byType(AnimatedPositioned), findsNothing);
+    expect(find.byKey(const ValueKey('ft-drop')), findsNothing);
   });
 
   testWidgets('form cells, choices and keypad work at large text and dark', (
@@ -276,7 +276,7 @@ void main() {
         ),
       );
       final list = find.byType(Scrollable).first;
-      for (var i = 0; i < 12; i++) {
+      for (var i = 0; i < 16; i++) {
         expect(tester.takeException(), isNull, reason: '$width 第 $i 屏');
         await tester.drag(list, const Offset(0, -700));
         // 进度示例一直在动，等不到静止。

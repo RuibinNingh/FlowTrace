@@ -10,8 +10,11 @@ import '../../data/ledger/ledger_query.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/search/bill_search.dart';
+import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
-import '../shared/money_format.dart';
+import '../shared/bill_line.dart';
+import '../shared/day_slots.dart';
+import '../shared/month_list.dart';
 import '../transactions/bill_detail_page.dart';
 import '../transactions/bill_batch_page.dart';
 import '../transactions/bill_image_export_page.dart';
@@ -66,6 +69,13 @@ class _SearchPageState extends State<SearchPage> {
   late BillQueryResult _result;
   List<(LedgerEntity, int)> _elsewhere = const [];
 
+  /// 没有条件时的那些账：图上的底，和「常记的」从这里来。
+  (LedgerView, Set<String>?)? _based;
+  _Base _base = _Base.none;
+
+  /// 点了哪个提示，再改字就不算了。
+  String? _tip;
+
   DateTime get _now => widget.clock?.call() ?? DateTime.now();
   bool get _current =>
       mounted &&
@@ -98,7 +108,8 @@ class _SearchPageState extends State<SearchPage> {
 
   /// Turns finished words into conditions. The last word is finished once a
   /// space or Enter follows it.
-  void _typed(LedgerView view, {bool finished = false}) {
+  void _typed(LedgerView view, {bool finished = false, String? tip}) {
+    _tip = tip;
     final value = _keyword.value;
     if (!finished && value.composing.isValid && !value.composing.isCollapsed) {
       return _show(_filter.withSearch(keyword: value.text));
@@ -132,6 +143,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _removeCondition(SearchCondition condition, {bool keepWord = false}) {
+    _tip = null;
     if (keepWord) {
       _plain.addAll(splitSearchText(condition.word));
       _setText('${'${_keyword.text.trim()} ${condition.word}'.trim()} ');
@@ -150,6 +162,7 @@ class _SearchPageState extends State<SearchPage> {
   void _openBook(LedgerView view, String bookId) {
     final next = searchInBooks(_filter, view, {bookId}, now: _now);
     _plain.clear();
+    _tip = null;
     _setText(next.keyword);
     _show(next);
   }
@@ -199,7 +212,36 @@ class _SearchPageState extends State<SearchPage> {
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
+  /// 点一个提示：换成它的字；再点一次就清空。
+  void _use(LedgerView view, String tip) {
+    _filter = _filter.withSearch(keyword: '', conditions: const []);
+    _plain.clear();
+    if (tip == _tip) return _clear(view);
+    _setText(tip);
+    _typed(view, finished: true, tip: tip);
+  }
+
+  void _clear(LedgerView view) {
+    _setText('');
+    _typed(view);
+  }
+
   void _query(LedgerView view) {
+    if (_based case (
+      final v,
+      final books,
+    ) when identical(v, view) && setEquals(books, _filter.bookIds)) {
+    } else {
+      _based = (view, _filter.bookIds);
+      _base = _Base.of(
+        queryBills(
+          view,
+          filter: BillFilter(bookIds: _filter.bookIds),
+          withinIds: widget.withinIds,
+        ),
+        today: searchVocabulary(view, _filter.bookIds, now: _now).today,
+      );
+    }
     if (_waiting.isNotEmpty) {
       final vocabulary = searchVocabulary(view, _filter.bookIds, now: _now);
       var conditions = _filter.conditions;
@@ -248,133 +290,243 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.app,
-    builder: (context, _) => Scaffold(
-      appBar: FtTopBar(title: widget.withinIds == null ? '搜索账单' : '这次导入的账单'),
-      body: !_current
-          ? const Center(child: Text('账号已切换，请返回当前账本。'))
-          : StreamBuilder<LedgerView>(
-              stream: _stream,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const Center(child: Text('账单读取失败，请重试。'));
-                }
-                final view = snapshot.data;
-                if (view == null) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                _query(view);
-                _selected.retainAll(_result.idSet);
-                final rows = _rows(view);
-                return FtReadable(
-                  child: Column(
-                    children: [
-                      _field(view),
-                      if (_selected.isNotEmpty) _actions(),
-                      Expanded(
-                        child: ListView.builder(
-                          key: const Key('bill-search-results'),
-                          padding: const EdgeInsets.only(bottom: FlowSpace.x8),
-                          itemCount: rows.length,
-                          itemBuilder: (context, index) => rows[index](),
-                        ),
-                      ),
-                    ],
-                  ),
+    builder: (context, _) => !_current
+        ? const FtTopPage(
+            title: '搜索账单',
+            children: [FtEmpty(title: '账号已切换，请返回当前账本。')],
+          )
+        : StreamBuilder<LedgerView>(
+            stream: _stream,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const FtTopPage(
+                  title: '搜索账单',
+                  children: [FtEmpty(title: '账单读取失败，请重试。')],
                 );
-              },
-            ),
-    ),
-  );
-
-  Widget _field(LedgerView view) => Padding(
-    padding: ftPagePadding(context, top: FlowSpace.x3, bottom: FlowSpace.x2),
-    child: Row(
-      children: [
-        Expanded(
-          child: TextField(
-            key: const Key('bill-search-keyword'),
-            controller: _keyword,
-            textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: '备注、分类、标签、账户或金额',
-            ),
-            onChanged: (_) => _typed(view),
-            onEditingComplete: () => _typed(view, finished: true),
+              }
+              final view = snapshot.data;
+              if (view == null) return const FtTopPage(title: '搜索账单');
+              _query(view);
+              _selected.retainAll(_result.idSet);
+              return _page(view);
+            },
           ),
-        ),
-        const SizedBox(width: 8),
-        IconButton(
-          tooltip: '组合筛选',
-          onPressed: () => _filters(view),
-          icon: const Icon(Icons.filter_alt_outlined),
-        ),
-      ],
-    ),
   );
 
-  /// Everything below the search box, one builder per line, so that long
-  /// results are only built as they scroll into view.
-  List<Widget Function()> _rows(LedgerView view) {
+  Widget _page(LedgerView view) {
     final searching =
         _filter.conditions.isNotEmpty || _filter.keyword.trim().isNotEmpty;
     final today = searchVocabulary(view, _filter.bookIds, now: _now).today;
     final sheet = widget.withinIds == null ? _sheetLabel(today) : null;
-    final words = splitSearchText(_filter.keyword);
-    final rows = <Widget Function()>[
-      if (_filter.conditions.isNotEmpty || sheet != null)
-        () => _conditions(today, sheet),
-      if (!searching && sheet == null && widget.withinIds == null)
-        () => _examples(view),
-      () => _summary(),
-      if (_result.issues.isNotEmpty)
-        () => const FtBanner(message: '部分账单信息不完整，未计入合计。'),
-      if (_result.bills.isEmpty) () => _empty(view, searching || sheet != null),
-    ];
-    String? day;
-    for (final (index, bill) in _result.bills.indexed) {
-      final date = _result.dates[index];
-      if (date != day) {
-        day = date;
-        rows.add(
-          () => FtDayHeader(
-            title: date == '9999-12-31'
-                ? '未定日期'
-                : searchDateLabel(
-                    date,
-                    isoBusinessDate(
-                      businessDate(date).add(const Duration(days: 1)),
-                    ),
-                    today,
-                  ),
-            caption: date == '9999-12-31'
-                ? null
-                : '周${'一二三四五六日'[businessDate(date).weekday - 1]}',
-          ),
-        );
-      }
-      rows.add(() => _billRow(view, bill, words));
-    }
-    for (final (book, count) in _elsewhere) {
-      rows.add(
-        () => FtGroup(
-          padding: ftPagePadding(context, top: FlowSpace.x4),
-          children: [
-            FtListItem(
-              key: ValueKey('search-elsewhere-${book.id}'),
-              title: '「${book.name}」里有 $count 笔',
-              value: '去看看',
-              onTap: () => _openBook(view, book.id),
+    final idle = !searching && sheet == null && widget.withinIds == null;
+    return FtTopPage(
+      listKey: const Key('bill-search-results'),
+      back: widget.withinIds != null,
+      bar: Row(
+        children: [
+          Expanded(
+            child: FtSearchField(
+              fieldKey: const Key('bill-search-keyword'),
+              controller: _keyword,
+              hint: '搜账单',
+              onChanged: (_) => _typed(view),
+              onDone: () => _typed(view, finished: true),
+              onClear: () => _clear(view),
             ),
-          ],
-        ),
-      );
-    }
-    return rows;
+          ),
+          IconButton(
+            tooltip: '组合筛选',
+            onPressed: () => _filters(view),
+            icon: const Icon(Icons.tune_rounded, size: 21),
+          ),
+          if (widget.withinIds == null)
+            TextButton(
+              key: const Key('close-search'),
+              onPressed: () => Navigator.maybePop(context),
+              style: TextButton.styleFrom(
+                foregroundColor: context.ft.onTop,
+                padding: const EdgeInsets.symmetric(horizontal: FlowSpace.x1),
+                minimumSize: const Size(40, 40),
+              ),
+              child: const Text('取消'),
+            ),
+        ],
+      ),
+      figure: _figure(view, idle),
+      picture: _stems(idle),
+      options: widget.withinIds != null
+          ? null
+          : FtOptions<String>(
+              options: [for (final tip in _tips(view)) FtOption(tip, tip)],
+              selected: _tip,
+              onSelected: (tip) => _use(view, tip),
+            ),
+      bottom: _selected.isEmpty ? null : _actions(),
+      slivers: _slivers(view, idle, searching, today, sheet),
+    );
   }
 
-  Widget _conditions(String today, String? sheet) => Padding(
-    padding: ftPagePadding(context, top: FlowSpace.x1, bottom: FlowSpace.x2),
+  List<String> _tips(LedgerView view) {
+    final vocabulary = searchVocabulary(view, _filter.bookIds, now: _now);
+    String? first(Iterable<String> names) => names
+        .where((name) => name.isNotEmpty && !name.contains(RegExp(r'[\s#]')))
+        .firstOrNull;
+    final category = first(vocabulary.categories.map((c) => c.name));
+    final tag = first(vocabulary.tags.map((t) => t.name));
+    return {
+      for (final often
+          in _base.often
+              .where((o) => o.note.length <= 6 && !o.note.contains(' '))
+              .take(2))
+        often.note,
+      if (vocabulary.currency != null) '大于200',
+      if (tag != null) '#$tag',
+      '上个月${category == null ? '' : ' $category'}',
+      '本周 支出',
+      '去年',
+    }.toList();
+  }
+
+  Widget _figure(LedgerView view, bool idle) {
+    if (idle) {
+      return const FtTopFigure(lead: '想找哪笔', text: '名字、标签、账户、月份都能搜，几个词用空格隔开');
+    }
+    final count = _result.bills.length;
+    if (count == 0) {
+      final books = _filter.bookIds;
+      final book = books?.length == 1
+          ? view.find('book', books!.single)?.name
+          : null;
+      return FtTopFigure(
+        lead: '没有找到',
+        text: book == null ? '换个写法，或者少写一个词' : '「$book」里没有，换个写法试试',
+      );
+    }
+    String sum(Money? money) =>
+        money == null ? '算不出来' : _preferences.formatMoney(money);
+    final totals = _result.totalsByCurrency;
+    final words = [
+      for (final MapEntry(key: currency, value: total) in totals.entries)
+        for (final (type, label) in const [('expense', '支出'), ('income', '收入')])
+          if (total.byType.containsKey(type))
+            '$label ${totals.length > 1 ? '$currency ' : ''}${sum(total.byType[type])}',
+    ];
+    final one = totals.length == 1 ? totals.values.single.byType : null;
+    final type = one == null
+        ? null
+        : one.containsKey('expense')
+        ? 'expense'
+        : one.containsKey('income')
+        ? 'income'
+        : null;
+    final lead = widget.withinIds == null ? '$count 笔' : '这次导入 $count 笔';
+    if (type == null) {
+      return FtTopFigure(
+        lead: lead,
+        text: words.isEmpty ? '都不是收支' : words.join('，'),
+      );
+    }
+    return FtTopFigure(
+      lead: lead,
+      value: sum(one![type]),
+      text: words.length > 1
+          ? words.skip(1).join('，')
+          : _biggest(view, type) ?? (type == 'income' ? '都是收入' : '都是支出'),
+    );
+  }
+
+  String? _biggest(LedgerView view, String type) {
+    if (_preferences.hideAmounts || _result.bills.length < 2) return null;
+    (LedgerEntity, BigInt)? most;
+    for (final bill in _result.bills) {
+      if (bill.brief.billType != type) continue;
+      final minor = Money.fromJson(bill.payload['money']).minor;
+      if (most == null || minor > most.$2) most = (bill, minor);
+    }
+    final day = most?.$1.brief.day;
+    if (day == null || day == '9999-12-31') return null;
+    final date = businessDate(day);
+    final year = date.year == _now.year ? '' : '${date.year}年';
+    return '最多的一笔是$year${date.month}月${date.day}日的'
+        '${BillLine.present(view, most!.$1, _preferences).title}';
+  }
+
+  Widget _stems(bool idle) => FtStems(
+    slots: _base.days.slots,
+    ticks: _base.days.ticks,
+    label: idle ? '每笔账落在哪些日子' : '找到的账落在哪些日子',
+    stems: _base.stems(_result, strong: !idle, flat: _preferences.hideAmounts),
+  );
+
+  // ---------- 正文 ----------
+
+  List<Widget> _slivers(
+    LedgerView view,
+    bool idle,
+    bool searching,
+    String today,
+    String? sheet,
+  ) {
+    final words = splitSearchText(_filter.keyword);
+    return [
+      SliverList.list(
+        children: [
+          if (_filter.conditions.isNotEmpty || sheet != null)
+            _conditions(today, sheet),
+          if (_result.issues.isNotEmpty)
+            const FtBanner(message: '部分账单信息不完整，未计入合计。'),
+          if (idle && _base.often.isNotEmpty) _often(view),
+          if (_result.bills.isEmpty) _empty(searching || sheet != null),
+        ],
+      ),
+      ...monthSlivers(
+        context,
+        dates: _result.dates,
+        today: today,
+        line: (i, dense) => _line(view, _result.bills[i], words, dense: dense),
+      ),
+      if (_elsewhere.isNotEmpty)
+        SliverToBoxAdapter(
+          child: FtBlock(
+            '别的账本里也有',
+            children: [
+              for (final (book, count) in _elsewhere)
+                FtListItem(
+                  key: ValueKey('search-elsewhere-${book.id}'),
+                  title: book.name,
+                  value: '$count 笔，去看看',
+                  onTap: () => _openBook(view, book.id),
+                ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  Widget _often(LedgerView view) => FtBlock(
+    '常记的',
+    children: [
+      for (final often in _base.often.take(8))
+        FtLine(
+          title: often.note,
+          note: '${often.count} 次',
+          amount: often.total == null
+              ? ''
+              : _preferences.formatMoney(often.total!),
+          yuan: _preferences.hideAmounts || often.total == null
+              ? 0
+              : yuanOf(often.total!),
+          onTap: () {
+            _setText(often.note);
+            _typed(view, finished: true);
+          },
+        ),
+    ],
+  );
+
+  Widget _conditions(String today, String? sheet) => FtPad(
+    top: FlowSpace.x1,
+    bottom: FlowSpace.x2,
     child: Wrap(
       spacing: FlowSpace.x2,
       runSpacing: FlowSpace.x2,
@@ -407,245 +559,98 @@ class _SearchPageState extends State<SearchPage> {
     ),
   );
 
-  Widget _examples(LedgerView view) {
-    final vocabulary = searchVocabulary(view, _filter.bookIds, now: _now);
-    final category = vocabulary.categories
-        .where((c) => c.name.isNotEmpty && !c.name.contains(' '))
-        .firstOrNull;
-    final tag = vocabulary.tags
-        .where((t) => t.name.isNotEmpty && !t.name.contains(' '))
-        .firstOrNull;
-    final examples = [
-      '上个月${category == null ? '' : ' ${category.name}'}${vocabulary.currency == null ? '' : ' 大于100'}',
-      if (tag != null) '#${tag.name}',
-      '本周 支出',
-      '去年',
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FtSectionHeader(
-          '可以这样搜',
-          padding: ftPagePadding(
+  Widget _empty(bool filtered) => FtEmpty(
+    title: !filtered ? '这里还没有账单' : '没有找到',
+    message: !filtered
+        ? null
+        : _filter.conditions.isEmpty
+        ? '换个词试试，或者调整筛选。'
+        : '去掉一个条件再试试。',
+  );
+
+  Widget _actions() => FtSelectionBar(
+    label: '已选 ${_selected.length} 笔',
+    onClear: () => setState(_selected.clear),
+    actions: [
+      FtButton(
+        '批量维护',
+        onPressed: () async {
+          await Navigator.push(
             context,
-            top: FlowSpace.x3,
-            bottom: FlowSpace.x2,
-          ),
-        ),
-        FtChipRow(
-          children: [
-            for (final example in examples)
-              FtPillButton(
-                example,
-                onTap: () {
-                  _setText(example);
-                  _typed(view, finished: true);
-                },
-              ),
-          ],
-        ),
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x3),
-          child: Text(
-            '用空格隔开，会同时满足。日期、金额、分类和标签会自动变成条件。',
-            style: FlowText.captionSmall.copyWith(color: context.ft.ink2),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _summary() {
-    final t = context.ft;
-    final small = FlowText.caption.copyWith(color: t.ink2);
-    final strong = FlowText.section.copyWith(
-      color: t.ink,
-      fontFeatures: FlowText.tabular,
-    );
-    String sum(Money? money) =>
-        money == null ? '不可用' : _preferences.formatMoney(money);
-    final many = _result.totalsByCurrency.length > 1;
-    return Padding(
-      padding: ftPagePadding(context, top: FlowSpace.x3, bottom: FlowSpace.x1),
-      child: Wrap(
-        spacing: FlowSpace.x4,
-        runSpacing: 2,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text.rich(
-            TextSpan(
-              text: '共 ',
-              children: [
-                TextSpan(text: '${_result.bills.length}', style: strong),
-                const TextSpan(text: ' 笔'),
-              ],
-            ),
-            style: small,
-          ),
-          for (final MapEntry(key: currency, value: totals)
-              in _result.totalsByCurrency.entries)
-            for (final (type, label) in const [
-              ('expense', '支出'),
-              ('income', '收入'),
-            ])
-              if (totals.byType.containsKey(type))
-                Text.rich(
-                  TextSpan(
-                    text: many ? '$label $currency ' : '$label ',
-                    children: [
-                      TextSpan(text: sum(totals.byType[type]), style: strong),
-                    ],
-                  ),
-                  style: small,
-                ),
-          if (_result.bills.isNotEmpty)
-            Text(
-              _selected.isEmpty ? '长按选择多笔' : '已选 ${_selected.length} 笔',
-              style: small,
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _empty(LedgerView view, bool filtered) {
-    final books = _filter.bookIds;
-    final book = books?.length == 1
-        ? view.find('book', books!.single)?.name
-        : null;
-    return FtEmpty(
-      title: book == null ? '没有找到' : '「$book」里没有找到',
-      message: !filtered
-          ? '这里还没有账单。'
-          : _filter.conditions.isEmpty
-          ? '换个词试试，或者调整筛选。'
-          : '去掉一个条件再试试。',
-    );
-  }
-
-  Widget _actions() => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    padding: ftPagePadding(context, bottom: FlowSpace.x2),
-    child: Row(
-      children: [
-        FtTextAction(
-          '选择全部匹配',
-          onPressed: () => setState(() => _selected.addAll(_result.ids)),
-        ),
-        FtButton.text('取消选择', onPressed: () => setState(_selected.clear)),
-        FtButton(
-          '批量维护',
-          onPressed: () async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute<bool>(
-                builder: (_) => BillBatchPage(
-                  app: widget.app,
-                  space: widget.space,
-                  ids: Set.unmodifiable(_selected),
-                ),
-              ),
-            );
-            if (_current) setState(_selected.clear);
-          },
-        ),
-        const SizedBox(width: FlowSpace.x2),
-        FtButton.quiet(
-          '移动到账本',
-          key: const Key('move-selected-bills'),
-          onPressed: () async {
-            final saved = await Navigator.push<bool>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => BillBookMovePage(
-                  app: widget.app,
-                  space: widget.space,
-                  ids: Set.unmodifiable(_selected),
-                ),
-              ),
-            );
-            if (_current && saved == true) setState(_selected.clear);
-          },
-          icon: Icons.drive_file_move_outlined,
-        ),
-        const SizedBox(width: FlowSpace.x2),
-        FtButton.quiet(
-          '导出图片',
-          key: const Key('export-selected-images'),
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => BillImageExportPage(
+            MaterialPageRoute<bool>(
+              builder: (_) => BillBatchPage(
                 app: widget.app,
                 space: widget.space,
                 ids: Set.unmodifiable(_selected),
               ),
             ),
+          );
+          if (_current) setState(_selected.clear);
+        },
+      ),
+      FtButton.quiet(
+        '移动到账本',
+        key: const Key('move-selected-bills'),
+        onPressed: () async {
+          final saved = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => BillBookMovePage(
+                app: widget.app,
+                space: widget.space,
+                ids: Set.unmodifiable(_selected),
+              ),
+            ),
+          );
+          if (_current && saved == true) setState(_selected.clear);
+        },
+        icon: Icons.drive_file_move_outlined,
+      ),
+      FtButton.quiet(
+        '导出图片',
+        key: const Key('export-selected-images'),
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => BillImageExportPage(
+              app: widget.app,
+              space: widget.space,
+              ids: Set.unmodifiable(_selected),
+            ),
           ),
-          icon: Icons.download_outlined,
         ),
-      ],
-    ),
+        icon: Icons.download_outlined,
+      ),
+      if (_selected.length < _result.bills.length)
+        FtButton.text(
+          '选择全部匹配',
+          onPressed: () => setState(() => _selected.addAll(_result.ids)),
+        ),
+    ],
   );
 
-  Widget _billRow(LedgerView view, LedgerEntity bill, List<String> words) {
-    final payload = bill.payload, type = payload['bill_type'];
-    final money = Money.fromJson(payload['money']);
-    final category = payload['category_id'] == null
-        ? null
-        : view.find('category', payload['category_id'] as String);
-    final name = category?.name ?? billTypeNames[type] ?? '未分类';
-    final parent = category?.payload['parent_id'];
-    final presentation = BillPresentation.create(
-      preferences: _preferences,
-      category: name,
-      note: payload['note'] as String? ?? '',
-      searchWords: words,
-      parentCategory: parent is String
-          ? view.find('category', parent)?.name
-          : null,
-    );
-    final accountId = payload['account_id'] ?? payload['from_account_id'];
-    final subtitle = [
-      ?presentation.subtitle,
-      if (accountId is String) ?view.find('account', accountId)?.name,
-    ].where((part) => part.isNotEmpty).join(' · ');
-    final tone = MoneyFormat.tone(type);
-    final selected = _selected.contains(bill.id);
+  Widget _line(
+    LedgerView view,
+    LedgerEntity bill,
+    List<String> words, {
+    required bool dense,
+  }) {
     void toggle() => setState(() {
       if (!_selected.remove(bill.id)) _selected.add(bill.id);
     });
-    return FtLedgerRow(
+    return BillLine(
       key: ValueKey('search-bill-${bill.id}'),
-      leading: _selected.isNotEmpty
-          ? Checkbox(value: selected, onChanged: (_) => toggle())
-          : !_preferences.showCategoryIcons
-          ? null
-          : FtGlyph.of(
-              name,
-              glyph: category?.payload['glyph'] as String?,
-              tone: type == 'income' ? FtGlyphTone.income : FtGlyphTone.neutral,
-            ),
-      title: presentation.title,
-      titleMarks: searchHighlights(presentation.title, words),
-      subtitle: subtitle.isEmpty ? null : subtitle,
-      subtitleMarks: searchHighlights(subtitle, words),
-      tags: [
-        for (final id in payload['tag_ids'] as List? ?? const [])
-          ?view.find('tag', id as String)?.name,
-      ],
-      trailing: FtAmount(
-        MoneyFormat.signed(
-          _preferences,
-          money,
-          type,
-          bookCurrency:
-              view.find('book', bill.scopeId)?.payload['currency'] as String?,
-        ),
-        tone: tone,
-        color: MoneyFormat.colorOverride(context, _preferences, tone),
-      ),
-      highlight: widget.withinIds != null,
+      view: view,
+      bill: bill,
+      preferences: _preferences,
+      currency:
+          view.find('book', bill.scopeId)?.payload['currency'] as String? ??
+          'CNY',
+      words: words,
+      full: true,
+      dense: dense,
+      fresh: widget.withinIds != null,
+      selected: _selected.isEmpty ? null : _selected.contains(bill.id),
       onLongPress: () => setState(() => _selected.add(bill.id)),
       onTap: _selected.isNotEmpty
           ? toggle
@@ -661,6 +666,74 @@ class _SearchPageState extends State<SearchPage> {
             ),
     );
   }
+}
+
+typedef _Often = ({String note, int count, Money? total});
+
+/// All bills of the searched books: how long the time line is, and which notes
+/// come back most.
+final class _Base {
+  const _Base._(this.days, this.often);
+  static final none = _Base._(DaySlots.none, const []);
+
+  factory _Base.of(BillQueryResult all, {required String today}) {
+    final notes = <String, (int, Money?)>{};
+    String? first;
+    var last = today;
+    for (final (i, bill) in all.bills.indexed) {
+      final day = all.dates[i];
+      if (day != '9999-12-31') {
+        if (first == null || day.compareTo(first) < 0) first = day;
+        if (day.compareTo(last) > 0) last = day;
+      }
+      final p = bill.payload, type = p['bill_type'];
+      if (type != 'expense' && type != 'income') continue;
+      final note = noteLine(p['note'] as String? ?? '');
+      if (note.isEmpty) continue;
+      final money = Money.fromJson(p['money']);
+      final (count, total) = notes[note] ?? (0, null);
+      notes[note] = (
+        count + 1,
+        count == 0
+            ? money
+            : total == null || total.currency != money.currency
+            ? null
+            : Money(
+                money.currency,
+                money.currencyScale,
+                total.minor + money.minor,
+              ),
+      );
+    }
+    final often = [
+      for (final MapEntry(key: note, value: (count, total)) in notes.entries)
+        if (count > 1) (note: note, count: count, total: total),
+    ]..sort((a, b) => b.count.compareTo(a.count));
+    return _Base._(
+      first == null ? DaySlots.none : DaySlots(first, last),
+      often.take(20).toList(),
+    );
+  }
+
+  final DaySlots days;
+  final List<_Often> often;
+
+  List<FtStem> stems(
+    BillQueryResult result, {
+    required bool strong,
+    required bool flat,
+  }) => [
+    for (final (i, bill) in result.bills.indexed)
+      if (result.dates[i] != '9999-12-31')
+        (
+          slot: days.of(result.dates[i]),
+          size: DaySlots.sizeOf(
+            yuanOf(Money.fromJson(bill.payload['money'])),
+            flat: flat,
+          ),
+          strong: strong,
+        ),
+  ];
 }
 
 class _FilterEditor extends StatefulWidget {

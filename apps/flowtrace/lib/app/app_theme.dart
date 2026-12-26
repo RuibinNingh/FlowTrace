@@ -71,7 +71,8 @@ abstract final class AppTheme {
     final control = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(FlowRadius.control),
     );
-    final buttonText = FlowText.bodyStrong;
+    final buttonText = FlowText.body.copyWith(fontWeight: FontWeight.w600);
+    const pill = StadiumBorder();
     WidgetStateProperty<Color?> overlay(Color base) =>
         WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.pressed)
@@ -113,14 +114,14 @@ abstract final class AppTheme {
         },
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: t.ground,
-        foregroundColor: t.ink,
+        backgroundColor: t.top,
+        foregroundColor: t.onTop,
         surfaceTintColor: const Color(0x00000000),
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: s(FlowText.title),
-        iconTheme: IconThemeData(color: t.ink, size: 22),
+        titleTextStyle: s(FlowText.title, t.onTop),
+        iconTheme: IconThemeData(color: t.onTop, size: 22),
       ),
       iconTheme: IconThemeData(color: t.ink, size: 22),
       dividerTheme: DividerThemeData(color: t.line, thickness: 1, space: 1),
@@ -180,7 +181,7 @@ abstract final class AppTheme {
           padding: const WidgetStatePropertyAll(
             EdgeInsets.symmetric(horizontal: 22),
           ),
-          shape: WidgetStatePropertyAll(control),
+          shape: const WidgetStatePropertyAll(pill),
           elevation: const WidgetStatePropertyAll(0),
           textStyle: WidgetStatePropertyAll(buttonText),
           backgroundColor: WidgetStateProperty.resolveWith(
@@ -209,21 +210,27 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
-          shape: WidgetStatePropertyAll(control),
+          minimumSize: const WidgetStatePropertyAll(Size(48, 40)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 18),
+          ),
+          shape: const WidgetStatePropertyAll(pill),
           textStyle: WidgetStatePropertyAll(buttonText),
           foregroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.disabled) ? t.ink3 : t.ink,
+            (states) =>
+                states.contains(WidgetState.disabled) ? t.ink3 : t.picked,
           ),
-          backgroundColor: WidgetStatePropertyAll(t.surface2),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled) ? t.cell : t.pick,
+          ),
           side: const WidgetStatePropertyAll(BorderSide.none),
-          overlayColor: overlay(t.ink),
+          overlayColor: overlay(t.accent),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: ButtonStyle(
           minimumSize: const WidgetStatePropertyAll(Size(40, 40)),
-          shape: WidgetStatePropertyAll(control),
+          shape: const WidgetStatePropertyAll(pill),
           textStyle: WidgetStatePropertyAll(buttonText),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) =>

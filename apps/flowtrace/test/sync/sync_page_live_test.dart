@@ -107,8 +107,7 @@ void main() {
             ),
           );
           await _flush(tester);
-          expect(find.widgetWithText(OutlinedButton, '使用服务器版本'), findsOneWidget);
-          expect(find.widgetWithText(OutlinedButton, '保留我的修改'), findsNothing);
+          _onlyServerCanBeKept();
           expect(find.textContaining('再重新移动或编辑'), findsOneWidget);
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
@@ -201,8 +200,7 @@ void main() {
         );
         await _flush(tester);
         expect(find.textContaining('目标账本中的最新用户输入'), findsOneWidget);
-        expect(find.widgetWithText(OutlinedButton, '使用服务器版本'), findsOneWidget);
-        expect(find.widgetWithText(OutlinedButton, '保留我的修改'), findsNothing);
+        _onlyServerCanBeKept();
         expect(find.textContaining('再重新移动或编辑'), findsOneWidget);
         final after = await tester.runAsync(() => repo.pending(space));
         expect(
@@ -219,4 +217,11 @@ void main() {
       }
     },
   );
+}
+
+/// Both sides are shown, but only the server's one can be picked.
+void _onlyServerCanBeKept() {
+  expect(find.byKey(ValueKey('keep-server-${operationId(1)}')), findsOneWidget);
+  expect(find.byKey(ValueKey('keep-mine-${operationId(1)}')), findsOneWidget);
+  expect(find.text('留这个'), findsOneWidget);
 }

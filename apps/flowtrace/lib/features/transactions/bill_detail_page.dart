@@ -440,8 +440,8 @@ class _BillDetailPageState extends State<BillDetailPage> {
           ],
         ),
         if (note.isNotEmpty)
-          Padding(
-            padding: ftPagePadding(context, bottom: FlowSpace.x4),
+          FtPad(
+            bottom: FlowSpace.x4,
             child: SelectableText(
               note,
               key: const Key('bill-detail-note'),
@@ -449,8 +449,8 @@ class _BillDetailPageState extends State<BillDetailPage> {
             ),
           ),
         if (tagIds.isNotEmpty)
-          Padding(
-            padding: ftPagePadding(context, bottom: FlowSpace.x4),
+          FtPad(
+            bottom: FlowSpace.x4,
             child: Wrap(
               spacing: FlowSpace.x2,
               runSpacing: FlowSpace.x2,
@@ -485,8 +485,8 @@ class _BillDetailPageState extends State<BillDetailPage> {
           ],
         ),
         if (bill.editMode == 'metadata')
-          Padding(
-            padding: ftPagePadding(context, top: FlowSpace.x3),
+          FtPad(
+            top: FlowSpace.x3,
             child: Text(
               '这笔账单关联了你无法查看的账户，只能修改备注、分类、标签和统计标记。',
               style: FlowText.caption.copyWith(color: t.ink2),
@@ -494,8 +494,7 @@ class _BillDetailPageState extends State<BillDetailPage> {
           ),
         if (ids.isNotEmpty && view.epoch != null) ...[
           const FtSectionHeader('图片'),
-          Padding(
-            padding: ftPagePadding(context),
+          FtPad(
             child: FutureBuilder(
               future: widget.app.attachments(),
               builder: (context, snapshot) {

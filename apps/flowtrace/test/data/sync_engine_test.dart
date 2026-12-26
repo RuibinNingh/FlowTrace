@@ -132,7 +132,10 @@ void main() {
       );
       final received = await db.select(db.serverShadows).getSingle();
       expect(received.entityId, imported);
-      expect(jsonDecode(received.dataJson)['payload']['name'], 'imported on server');
+      expect(
+        jsonDecode(received.dataJson)['payload']['name'],
+        'imported on server',
+      );
       expect(engine.busy, isFalse);
     },
   );

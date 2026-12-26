@@ -16,12 +16,13 @@ class FtEmpty extends StatelessWidget {
     this.secondary,
     this.onSecondary,
     this.actionKey,
+    this.secondaryKey,
     super.key,
   });
   final String title;
   final String? label, message, action, secondary;
   final VoidCallback? onAction, onSecondary;
-  final Key? actionKey;
+  final Key? actionKey, secondaryKey;
 
   @override
   Widget build(BuildContext context) {
@@ -54,12 +55,35 @@ class FtEmpty extends StatelessWidget {
           ],
           if (secondary != null) ...[
             const SizedBox(height: FlowSpace.x2),
-            FtButton.text(secondary!, onPressed: onSecondary),
+            FtButton.text(
+              secondary!,
+              key: secondaryKey,
+              onPressed: onSecondary,
+            ),
           ],
         ],
       ),
     );
   }
+}
+
+/// 一页最后的说明小字：规则、去哪儿改。
+class FtFoot extends StatelessWidget {
+  const FtFoot(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      FlowSpace.page(context),
+      FlowSpace.x5,
+      FlowSpace.page(context),
+      0,
+    ),
+    child: Text(
+      text,
+      style: FlowText.captionSmall.copyWith(color: context.ft.ink2),
+    ),
+  );
 }
 
 /// 页面顶部的提示横幅：“刚从钱迹导入 105 笔账单 · 撤销 · ×”。
@@ -82,7 +106,7 @@ class FtBanner extends StatelessWidget {
     final t = context.ft;
     final x = FlowSpace.page(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(x, 0, x, FlowSpace.x2),
+      padding: EdgeInsets.fromLTRB(x, FlowSpace.x3, x, FlowSpace.x1),
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
         constraints: const BoxConstraints(minHeight: 44),

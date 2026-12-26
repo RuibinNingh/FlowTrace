@@ -67,15 +67,11 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _scaffold(BuildContext context) {
     final t = context.ft;
     final identity = widget.controller.identity;
-    return FtPage(
-      title: '设置',
-      children: [
-        if (localTestBuild)
-          const FtBanner(
-            message: '本机测试构建：可连接本机或局域网的 HTTP 测试服务；公网服务仍须使用 HTTPS。',
-          ),
-        if (widget.preferences != null) ..._preferenceCards(context),
-        if (widget.preferences == null) ...[
+    final has = widget.preferences != null;
+    final columns = [
+      if (has) ...[_displayCards(context), _featureCards(context)],
+      [
+        if (!has) ...[
           const FtSectionHeader('外观'),
           FtGroup(
             children: [
@@ -169,10 +165,22 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ],
+      ],
+    ];
+    return FtTopPage(
+      title: '设置',
+      maxWidth: has ? FlowLayout.page : FlowLayout.readable,
+      children: [
+        if (localTestBuild)
+          const FtBanner(
+            message: '本机测试构建：可连接本机或局域网的 HTTP 测试服务；公网服务仍须使用 HTTPS。',
+          ),
+        if (has) ..._trouble(context),
+        FtSplit(columns: columns),
         Padding(
           padding: const EdgeInsets.only(top: FlowSpace.x12),
           child: Text(
-            '流迹 FlowTrace\n离线记账 · 自动同步 · 自建服务器',
+            '流迹 FlowTrace',
             textAlign: TextAlign.center,
             style: FlowText.captionSmall.copyWith(color: t.ink2),
           ),
@@ -217,23 +225,14 @@ class _SettingsPageState extends State<SettingsPage> {
         : (next) => _savePreferences(change(next)),
   );
 
-  List<Widget> _preferenceCards(BuildContext context) {
+  /// 设置读不出来或存不下时怎么办。
+  List<Widget> _trouble(BuildContext context) {
     final controller = widget.preferences!;
-    final value = controller.value;
-    final enabled =
-        controller.ready && !controller.saving && !controller.needsRecovery;
-    final preview = BillPresentation.create(
-      preferences: value,
-      category: '晚餐',
-      parentCategory: '餐饮',
-      note: '和朋友一起吃饭',
-    );
-    final sample = Money('CNY', 2, BigInt.from(123456));
     return [
       if (controller.error != null) ...[
         FtBanner(danger: true, message: controller.error!),
-        Padding(
-          padding: ftPagePadding(context, bottom: FlowSpace.x2),
+        FtPad(
+          bottom: FlowSpace.x2,
           child: Wrap(
             spacing: FlowSpace.x2,
             children: [
@@ -273,17 +272,33 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ],
+    ];
+  }
+
+  List<Widget> _displayCards(BuildContext context) {
+    final controller = widget.preferences!;
+    final value = controller.value;
+    final enabled =
+        controller.ready && !controller.saving && !controller.needsRecovery;
+    final preview = BillPresentation.create(
+      preferences: value,
+      category: '晚餐',
+      parentCategory: '餐饮',
+      note: '和朋友一起吃饭',
+    );
+    final sample = Money('CNY', 2, BigInt.from(123456));
+    return [
       const FtSectionHeader('外观与显示', caption: '只对这台设备生效'),
       FtGroup(
         children: [
-          FtChoiceItem<ThemeMode>(
+          FtOptionItem<ThemeMode>(
             key: ValueKey('preferences-theme-${value.themeMode.name}'),
             title: '外观',
             value: value.themeMode,
             options: const [
-              (ThemeMode.system, '跟随系统'),
-              (ThemeMode.light, '浅色'),
-              (ThemeMode.dark, '深色'),
+              FtOption(ThemeMode.system, '跟随系统'),
+              FtOption(ThemeMode.light, '浅色'),
+              FtOption(ThemeMode.dark, '深色'),
             ],
             onChanged: !enabled
                 ? null
@@ -305,11 +320,11 @@ class _SettingsPageState extends State<SettingsPage> {
                     value.copyWith(incomeExpenseColors: colors),
                   ),
           ),
-          FtChoiceItem<bool>(
+          FtOptionItem<bool>(
             key: ValueKey('preferences-week-${value.weekStartsMonday}'),
-            title: '每周第一天',
+            title: '一周从',
             value: value.weekStartsMonday,
-            options: const [(true, '星期一'), (false, '星期日')],
+            options: const [FtOption(true, '周一'), FtOption(false, '周日')],
             onChanged: !enabled
                 ? null
                 : (monday) => _savePreferences(
@@ -333,8 +348,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       const FtSectionHeader('账单显示'),
-      Padding(
-        padding: ftPagePadding(context),
+      FtPad(
         child: FtBillLine(
           key: const Key('preferences-bill-preview'),
           leading: value.showCategoryIcons
@@ -398,6 +412,12 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+    ];
+  }
+
+  List<Widget> _featureCards(BuildContext context) {
+    final value = widget.preferences!.value;
+    return [
       const FtSectionHeader('功能', caption: '关闭只隐藏入口，已有记录保留'),
       FtGroup(
         children: [
@@ -467,8 +487,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows)
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x4),
+        FtPad(
+          top: FlowSpace.x4,
           child: Text(
             '这个平台用文件选择和本机密码保护，不提供 Android 桌面小部件、震动反馈或生物识别解锁。',
             style: FlowText.captionSmall.copyWith(color: context.ft.ink2),

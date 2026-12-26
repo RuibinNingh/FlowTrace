@@ -17,11 +17,22 @@ final class LedgerQuery {
     this.bookId,
     this.includeArchived = false,
     this.includeDeleted = false,
+    this.includeMovements = false,
   });
   final String? bookId;
   final bool includeArchived;
   final bool includeDeleted;
+
+  /// Also work out [LedgerView.movements]; only the asset page needs them.
+  final bool includeMovements;
 }
+
+/// One bill's exact effect on one of the user's own accounts.
+typedef LedgerMovement = ({String billId, String day, BigInt minor});
+
+/// Everything readable that moved one account. [complete] only when the opening
+/// and these movements add up to exactly its balance.
+typedef LedgerMovements = ({bool complete, List<LedgerMovement> list});
 
 typedef LedgerBrief = ({
   String? book,
@@ -118,6 +129,7 @@ final class LedgerView {
     required List<LedgerEntity> bills,
     required Map<String, LedgerBalance> balances,
     required Map<String, String> scopeRoles,
+    this.movements = const {},
     this.issue,
   }) : _entities = List.unmodifiable(entities),
        books = List.unmodifiable(books),
@@ -147,6 +159,9 @@ final class LedgerView {
     _entities.where((entity) => entity.type == 'tag' && !entity.deleted),
   );
   final Map<String, LedgerBalance> balances;
+
+  /// By account, the user's own ones only; see [LedgerQuery.includeMovements].
+  final Map<String, LedgerMovements> movements;
   final Map<String, String> scopeRoles;
   String? roleFor(String scopeId) => scopeRoles[scopeId];
   bool canCreate(String entityType, String scopeId) =>

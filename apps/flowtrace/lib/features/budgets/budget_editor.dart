@@ -253,8 +253,8 @@ class _BudgetEditorState extends State<BudgetEditor> {
           ),
         ],
       ),
-      Padding(
-        padding: ftPagePadding(context, bottom: FlowSpace.x4),
+      FtPad(
+        bottom: FlowSpace.x4,
         child: Wrap(
           spacing: FlowSpace.x2,
           runSpacing: FlowSpace.x2,
@@ -284,8 +284,8 @@ class _BudgetEditorState extends State<BudgetEditor> {
         ),
       ),
       if (_mode != 'categories')
-        Padding(
-          padding: ftPagePadding(context, bottom: FlowSpace.x2),
+        FtPad(
+          bottom: FlowSpace.x2,
           child: amountField(
             const Key('budget-total'),
             _total,
@@ -326,16 +326,16 @@ class _BudgetEditorState extends State<BudgetEditor> {
           ],
         ),
       ],
-      Padding(
-        padding: ftPagePadding(context, top: FlowSpace.x5),
+      FtPad(
+        top: FlowSpace.x5,
         child: Text(
           '标了“不计入预算”的账单不占预算。总预算等于分类预算之和时只统计这些分类；大于时还包括其他分类。',
           style: FlowText.captionSmall.copyWith(color: t.ink2),
         ),
       ),
       if (_error != null)
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x3),
+        FtPad(
+          top: FlowSpace.x3,
           child: Text(
             _error!,
             key: const Key('budget-error'),

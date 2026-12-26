@@ -6,6 +6,8 @@
 必跑测试：Flutter工程内 `flutter --no-version-check test --no-pub test/assets`、`dart analyze lib/domain/assets lib/data/assets lib/features/assets lib/features/currencies test/assets`；共享账务变更另核对账务/领域目标。
 相关材料：[资产契约](../../contracts/assets-v1.md)、[本地账务](ledger-data.md)、[金额时间](../../contracts/money-time.md)、[账务规则](../../contracts/ledger-rules.md)、[P4任务](../plans/flowtrace/tasks.md#p4-01-资产信用卡债务与多币种)、[工作区能力与缺口](workspace.md)。
 
+2026-12-26 资产页顶部是净资产和随日子走的线，拖到哪天看哪天。每天的数由 `data/assets/asset_days.dart` 从已有账单倒推，只覆盖写了期初日期的账户；没写的不画线，只算进今天的合计。余额、信用卡和估值规则不变。见[记录](../logs/2026-12-26_ui-v3-client.md)。
+
 ## 当前实现
 
 2026-12-24 AI 密钥有“管理资产”时可以新建、修改和删除私人账户、调整余额、保存汇率，规则见[AI 接入](mcp.md)。账户仍走同步写入，应用端行为不变。

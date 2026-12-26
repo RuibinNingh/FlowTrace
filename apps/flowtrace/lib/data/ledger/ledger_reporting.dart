@@ -33,8 +33,8 @@ final class LedgerReportingService {
     String? budgetId,
   }) => _db.readSnapshot(() async {
     try {
-      final projection = await _load(space);
-      return _LocalReport(projection, query, budgetId).build();
+      final reading = LedgerReading._(await _load(space));
+      return _LocalReport(reading, query, budgetId).build();
     } on DomainError catch (error) {
       return ReportResult.unavailable(query, [error.code]);
     } on FormatException {
@@ -48,28 +48,15 @@ final class LedgerReportingService {
   Future<List<ReportResult>> readAll(
     DataSpace space,
     List<ReportRequest> requests,
-  ) => _db.readSnapshot(() async {
-    final projection = await _load(space);
-    return [
-      for (final (:query, :category) in requests)
-        () {
-          try {
-            return _LocalReport(projection, query, null, category).build();
-          } on DomainError catch (error) {
-            return ReportResult.unavailable(query, [error.code]);
-          } on FormatException {
-            return ReportResult.unavailable(query, ['report.invalid_data']);
-          } on TypeError {
-            return ReportResult.unavailable(query, ['report.invalid_data']);
-          }
-        }(),
-    ];
-  });
+  ) async => (await _read(space)).reports(requests);
 
-  Stream<List<ReportResult>> watchAll(
-    DataSpace space,
-    List<ReportRequest> requests,
-  ) => _changes().asyncMap((_) => readAll(space, requests));
+  Future<LedgerReading> _read(DataSpace space) =>
+      _db.readSnapshot(() async => LedgerReading._(await _load(space)));
+
+  /// The ledger as it is now and after every change. Another month or category
+  /// is reported from the latest reading without going to the database again.
+  Stream<LedgerReading> watchReading(DataSpace space) =>
+      _changes().asyncMap((_) => _read(space));
 
   Stream<ReportResult> watch(
     DataSpace space,
@@ -126,14 +113,52 @@ final class LedgerReportingService {
   }
 }
 
+/// One consistent reading of the ledger that any number of reports can use.
+final class LedgerReading {
+  LedgerReading._(this._projection);
+  final LedgerProjection _projection;
+  late final LedgerView _view = _projection.view(
+    const LedgerQuery(includeArchived: true, includeDeleted: true),
+  );
+  final _periods = <Object, _LocalReport>{};
+
+  /// What refunds and reimbursements leave of every bill is the same for each
+  /// category of a period, so it is only worked out once.
+  _LocalReport _period(ReportQuery query) => _periods.putIfAbsent((
+    query.bookId,
+    query.reportCurrency,
+    query.reportScale,
+    query.startDate,
+    query.endDateExclusive,
+  ), () => _LocalReport(this, query, null));
+
+  /// The reports in the order asked.
+  List<ReportResult> reports(List<ReportRequest> requests) => [
+    for (final (:query, :category) in requests)
+      () {
+        try {
+          return _period(query).build(category);
+        } on DomainError catch (error) {
+          return ReportResult.unavailable(query, [error.code]);
+        } on FormatException {
+          return ReportResult.unavailable(query, ['report.invalid_data']);
+        } on TypeError {
+          return ReportResult.unavailable(query, ['report.invalid_data']);
+        }
+      }(),
+  ];
+}
+
 final class _LocalReport {
-  _LocalReport(this.projection, this.query, this.budgetId, [this.category]);
-  final LedgerProjection projection;
+  _LocalReport(this.reading, this.query, this.budgetId);
+  final LedgerReading reading;
+  LedgerProjection get projection => reading._projection;
   final ReportQuery query;
-  final String? budgetId, category;
-  late final LedgerView view;
-  late final Map<String, LedgerEntity> bills;
-  late final Set<String> sources;
+  final String? budgetId;
+  LedgerView get view => reading._view;
+  // Set again when a preparation that failed is asked for once more.
+  late Map<String, LedgerEntity> bills;
+  late Set<String> sources;
 
   bool _inPeriod(Map<String, Object?> payload) {
     final day = payload['business_date'];
@@ -150,7 +175,29 @@ final class _LocalReport {
             flags['exclude_from_budget'] == true);
   }
 
-  ReportResult build() {
+  late final _ready = _prepare();
+
+  ReportResult build([String? category]) {
+    final (bills: all, :parents) = _ready;
+    return buildReport(
+      category == null
+          ? all
+          : [
+              for (final bill in all)
+                ReportBill(
+                  id: bill.id,
+                  payload: _only(category, bills[bill.id]!.payload, parents),
+                  remainingAllocatableMinor: bill.remainingAllocatableMinor,
+                  hiddenAllocationCount: bill.hiddenAllocationCount,
+                ),
+            ],
+      query,
+      categoryParents: parents,
+      budget: category == null ? _budget() : null,
+    );
+  }
+
+  ({List<ReportBill> bills, Map<String, String?> parents}) _prepare() {
     if (!projection.space.verified ||
         projection.rows.syncState == null ||
         projection.rows.syncState!.status != 'active') {
@@ -190,9 +237,6 @@ final class _LocalReport {
         throw const DomainError('report.local_conflict');
       }
     }
-    view = projection.view(
-      const LedgerQuery(includeArchived: true, includeDeleted: true),
-    );
     bills = {
       for (final entity in view.bills)
         if (entity.scopeId == query.bookId && !entity.deleted)
@@ -206,9 +250,6 @@ final class _LocalReport {
     final parents = _parents();
     final reports = <ReportBill>[];
     for (final bill in bills.values) {
-      final payload = category == null
-          ? bill.payload
-          : _only(category!, bill.payload, parents);
       String? remaining;
       if (sources.contains(bill.id)) {
         remaining = _remaining(bill, deltas[bill.id] ?? BigInt.zero);
@@ -216,7 +257,7 @@ final class _LocalReport {
       reports.add(
         ReportBill(
           id: bill.id,
-          payload: payload,
+          payload: bill.payload,
           remainingAllocatableMinor: remaining,
           // Canonical remaining plus proven local deltas also supports hidden
           // foreign receipts. It does not prove their detailed split.
@@ -225,12 +266,7 @@ final class _LocalReport {
         ),
       );
     }
-    return buildReport(
-      reports,
-      query,
-      categoryParents: parents,
-      budget: category == null ? _budget() : null,
-    );
+    return (bills: reports, parents: parents);
   }
 
   /// Everything outside [root] is left out through the ordinary flags, so that

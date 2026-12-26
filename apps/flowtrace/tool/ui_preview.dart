@@ -1,16 +1,21 @@
 // Synthetic UI acceptance entry point. Never connects to an API or opens the
 // normal application database. Production builds continue to use lib/main.dart.
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'package:flowtrace/app/app_controller.dart';
 import 'package:flowtrace/app/flowtrace_app.dart';
 import 'package:flowtrace/core/config/data_space.dart';
 import 'package:flowtrace/core/config/server_address.dart';
+import 'package:flowtrace/core/network/api_client.dart';
 import 'package:flowtrace/data/local/app_database.dart';
+import 'package:flowtrace/data/local/local_repository.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
+import 'package:flowtrace/features/identity/identity_controller.dart';
 
 import 'preview_host_native.dart'
     if (dart.library.js_interop) 'preview_host_web.dart';
+import 'preview_server.dart';
 import 'preview_steps.dart';
 
 String _id(int n) => '77777777-7777-4777-8777-${n.toString().padLeft(12, '0')}';
@@ -166,16 +171,55 @@ Future<void> main(List<String> args) async {
     );
     return;
   }
-  final app = AppController(AppDatabase(await openPreviewDatabase(run)))
-    ..space = DataSpace(
-      server: ServerAddress.parse('http://127.0.0.1:18207'),
-      serverInstanceId: 'synthetic-ui-preview',
+  final database = AppDatabase(await openPreviewDatabase(run));
+  // who=in: signed in to a made-up server; who=out: the sign-in page.
+  final who = options['who'];
+  final AppController app;
+  if (who == 'in' || who == 'out') {
+    final address = ServerAddress.parse('https://flowtrace.example.test');
+    final server = PreviewServer(
       userId: _id(1),
-    )
-    ..loading = false;
+      epoch: _id(3),
+      bookId: _id(10),
+      web: kIsWeb,
+    );
+    final identity = IdentityController(
+      repository: LocalRepository(database),
+      api: ApiClient(server.client),
+      vault: PreviewVault(),
+      csrfReader: () => 'synthetic-preview-csrf',
+    );
+    app = AppController(database, identity: identity);
+    await app.setServerAddress(address.toString());
+    await identity.configure(address);
+    if (who == 'in') {
+      await identity.signIn(
+        username: 'xiaoman',
+        password: 'preview-only-password',
+      );
+      while (app.switchingSpace || app.space?.id != identity.accountSpace?.id) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+    app.loading = false;
+  } else {
+    app = AppController(database)
+      ..space = DataSpace(
+        server: ServerAddress.parse('http://127.0.0.1:18207'),
+        serverInstanceId: 'synthetic-ui-preview',
+        userId: _id(1),
+      )
+      ..loading = false;
+  }
   final space = app.space!;
-  await app.repository.registerSpace(space);
-  await SyncStore(app.repository).configure(space, _id(2), _id(3));
+  if (space.verified) {
+    await app.repository.registerSpace(space);
+    if (await SyncStore(app.repository).state(space) == null) {
+      await SyncStore(
+        app.repository,
+      ).configure(space, app.identity?.clientId ?? _id(2), _id(3));
+    }
+  }
   await app.preferences.initialize();
   await app.preferences.update(
     app.preferences.value.copyWith(
@@ -185,8 +229,7 @@ Future<void> main(List<String> args) async {
   );
   await app.labs.setGlass(options['glass'] != 'off');
   await app.protection.initialize();
-  final existing = await app.ledger.read(space);
-  if (existing.books.isEmpty) {
+  if (space.verified && (await app.ledger.read(space)).books.isEmpty) {
     final now = DateTime.now();
     String day(int n) =>
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${n.toString().padLeft(2, '0')}';
@@ -256,6 +299,8 @@ Future<void> main(List<String> args) async {
           'name': item.$1,
           'kind': item.$2,
           'opening': money(item.$3),
+          'opening_date':
+              '${DateTime(now.year, now.month - 2).year}-${DateTime(now.year, now.month - 2).month.toString().padLeft(2, '0')}-01',
           'include_in_net_assets': true,
           'hidden': false,
         },
@@ -276,6 +321,43 @@ Future<void> main(List<String> args) async {
           'sort_order': i,
         },
       );
+    }
+    // 另外三本，书架上才看得出厚薄。
+    for (final (b, (name, count)) in [
+      ('装修', 61),
+      ('旅行', 38),
+      ('爸妈家', 19),
+    ].indexed) {
+      await app.ledger.save(
+        space,
+        entityType: 'book',
+        entityId: _id(130 + b),
+        scopeId: space.userId,
+        payload: {
+          'name': name,
+          'currency': 'CNY',
+          'timezone': 'Asia/Shanghai',
+          'month_start_day': 1,
+          'show_assets': true,
+        },
+      );
+      for (var i = 0; i < count; i++) {
+        final on = now.subtract(Duration(days: 1 + i * 2 + b));
+        await app.ledger.save(
+          space,
+          entityType: 'bill',
+          entityId: _id(3000 + b * 200 + i),
+          scopeId: _id(130 + b),
+          payload: {
+            'book_id': _id(130 + b),
+            'bill_type': 'expense',
+            'money': money('${1200 + (i * 7919) % 90000}'),
+            'business_date': on.toIso8601String().substring(0, 10),
+            'business_timezone': 'Asia/Shanghai',
+            'note': name,
+          },
+        );
+      }
     }
     // 前两个月和这个月（只到今天），和已经确认的示例是同一份虚构账单。
     var serial = 200;

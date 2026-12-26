@@ -6,6 +6,7 @@ import '../../app/app_controller.dart';
 import '../../core/network/api_failure.dart';
 import '../settings/server_picker.dart';
 import 'identity_controller.dart';
+import 'identity_models.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({required this.app, super.key});
@@ -22,6 +23,9 @@ class _AccountPageState extends State<AccountPage> {
   bool _register = false;
   bool _submitting = false;
   bool _choosingServer = false;
+
+  /// 正在看的那台设备。
+  String? _device;
   String? _error;
   IdentityController get identity => widget.app.identity!;
 
@@ -50,18 +54,15 @@ class _AccountPageState extends State<AccountPage> {
     key: const Key('auth-server-form'),
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Padding(
-        padding: ftPagePadding(
-          context,
-          top: FlowSpace.x6,
-          bottom: FlowSpace.x4,
-        ),
+      FtPad(
+        top: FlowSpace.x6,
+        bottom: FlowSpace.x4,
         child: Row(
           children: [
             Expanded(
               child: Text(
                 '选择服务器',
-                style: FlowText.lead.copyWith(color: context.ft.ink),
+                style: FlowText.title.copyWith(color: context.ft.ink),
               ),
             ),
             FtTextAction(
@@ -144,269 +145,287 @@ class _AccountPageState extends State<AccountPage> {
   }
 
   String _role(String role) => switch (role) {
-    'owner' => '所有者',
-    'editor' => '可编辑',
-    'viewer' => '只读',
+    'owner' => '你管这本账',
+    'editor' => '你能记账',
+    'viewer' => '你只能看',
     _ => '权限待确认',
   };
+
+  String _day(DateTime value) {
+    final d = value.toLocal();
+    return '${d.year == DateTime.now().year ? '' : '${d.year}年'}${d.month}月${d.day}日';
+  }
+
+  Future<void> _revoke(DeviceSession session, bool here) async {
+    if (await _confirm(
+      here ? '让这台设备退出？' : '让这台设备的登录失效？',
+      '失效后它不能再同步；已经存在那台设备上的数据无法远程删除。',
+    )) {
+      await _perform(() => identity.revokeSession(session.id));
+    }
+  }
+
+  /// 登录着的设备立在架子上，选中哪台就在下面打开哪台。
+  Widget _shelf(IdentityAccount account) => FtShelf(
+    children: FtDrop(
+      selected: _device,
+      onSelected: (id) => setState(() => _device = id as String),
+      radius: 9,
+      outset: 4,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final (i, session)
+              in identity.sessions.where((item) => !item.revoked).indexed) ...[
+            if (i > 0) const SizedBox(width: 5),
+            FtDropSpot(
+              value: session.id,
+              child: FtSpine(
+                name: session.deviceName,
+                weight: session.id == account.sessionId ? .6 : .2,
+                selected: session.id == _device,
+                onTap: () => setState(
+                  () => _device = _device == session.id ? null : session.id,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  Widget _sessionRow(DeviceSession session, bool here, bool disabled) {
+    final open = session.id == _device;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FtLine(
+          key: ValueKey('session-${session.id}'),
+          title: session.deviceName,
+          note: here
+              ? '这台设备，登录到${_day(session.expiresAt)}'
+              : '登录到${_day(session.expiresAt)}',
+          amount: '',
+          expanded: open,
+          onTap: () => setState(() => _device = open ? null : session.id),
+        ),
+        FtMore(
+          open: open,
+          child: FtDoing(
+            children: [
+              FtButton.danger(
+                here ? '让这台设备退出' : '让它退出',
+                key: ValueKey('revoke-session-${session.id}'),
+                onPressed: disabled ? null : () => _revoke(session, here),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _signedIn(IdentityAccount account, bool disabled) {
+    final active = identity.sessions.where((item) => !item.revoked).toList();
+    final gone = identity.sessions.length - active.length;
+    return [
+      FtSplit(
+        columns: [
+          [
+            if (identity.online)
+              FtBlock(
+                '登录的设备',
+                note: gone == 0 ? null : '另有 $gone 台已经退出',
+                children: [
+                  for (final session in active)
+                    _sessionRow(
+                      session,
+                      session.id == account.sessionId,
+                      disabled,
+                    ),
+                ],
+              ),
+            if (identity.online)
+              FtBlock(
+                '能看到的账本',
+                children: [
+                  if (identity.books.isEmpty) const FtFoot('还没有账本'),
+                  for (final book in identity.books)
+                    FtLine(
+                      title: book.name,
+                      note: [
+                        _role(book.role),
+                        if (book.shared) '和别人一起记',
+                      ].join('，'),
+                      amount: book.currency == 'CNY' ? '' : book.currency,
+                    ),
+                ],
+              ),
+          ],
+          [
+            FtBlock(
+              '账号',
+              children: [
+                FtListItem(
+                  title: '服务器',
+                  value: identity.server?.isOfficial == false
+                      ? '自建，${identity.server}'
+                      : '官方',
+                ),
+                FtListItem(
+                  title: '同步与备份',
+                  onTap: () => Navigator.pushNamed(context, '/sync'),
+                ),
+                const SizedBox(height: FlowSpace.x2),
+                FtDoing(
+                  children: [
+                    FtButton.quiet(
+                      identity.online ? '刷新' : '重新联网验证',
+                      onPressed: disabled
+                          ? null
+                          : () => _perform(
+                              identity.online
+                                  ? identity.loadOverview
+                                  : () => identity.configure(identity.server!),
+                            ),
+                    ),
+                    FtButton.danger(
+                      '退出登录',
+                      key: const Key('sign-out'),
+                      onPressed: disabled
+                          ? null
+                          : () async {
+                              if (await _confirm(
+                                '退出这台设备？',
+                                '没记完的内容仍保留在这台设备上。联网时会同时让这台设备的登录失效。',
+                              )) {
+                                await _perform(identity.signOut);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: identity,
     builder: (context, _) {
-      final t = context.ft;
       final account = identity.account;
       final disabled = _submitting || identity.busy;
-      return Scaffold(
-        appBar: FtTopBar(title: account == null ? '登录' : '账号与登录设备'),
-        body: ListView(
-          key: ValueKey(account?.sessionId ?? 'signed-out'),
-          padding: const EdgeInsets.only(bottom: FlowSpace.x12),
-          children: [
-            FtReadable(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (identity.busy) const LinearProgressIndicator(),
-                  if (_error != null || identity.message != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: FlowSpace.x2),
-                      child: FtBanner(
-                        key: const Key('identity-message'),
-                        danger: _error != null,
-                        message: _error ?? identity.message!,
-                      ),
-                    ),
-                  if (identity.credentialCleanupFailed)
-                    Padding(
-                      padding: ftPagePadding(context, bottom: FlowSpace.x2),
-                      child: FtButton.quiet(
-                        '重试清除保存的登录信息',
-                        onPressed: disabled
-                            ? null
-                            : () => _perform(identity.retryCredentialCleanup),
-                      ),
-                    ),
-                  if (account != null) ...[
-                    Padding(
-                      padding: ftPagePadding(context, top: 16, bottom: 8),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 52,
-                            height: 52,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: t.ink,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Text(
-                              FtGlyph.glyphFor(account.username).toUpperCase(),
-                              style: FlowText.titleLarge.copyWith(
-                                color: t.ground,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  account.username,
-                                  key: const Key('signed-in-username'),
-                                  style: FlowText.titleLarge.copyWith(
-                                    color: t.ink,
-                                  ),
-                                ),
-                                Text(
-                                  identity.online
-                                      ? '已登录 · ${identity.server}'
-                                      : '离线，联网后需要重新验证',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: FlowText.captionSmall.copyWith(
-                                    color: t.ink2,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: ftPagePadding(context, top: 8),
-                      child: Wrap(
-                        spacing: FlowSpace.x2,
-                        runSpacing: FlowSpace.x2,
-                        children: [
-                          FtButton.quiet(
-                            identity.online ? '刷新账号资料' : '重新联网验证',
-                            onPressed: disabled
-                                ? null
-                                : () => _perform(
-                                    identity.online
-                                        ? identity.loadOverview
-                                        : () => identity.configure(
-                                            identity.server!,
-                                          ),
-                                  ),
-                          ),
-                          FtButton.danger(
-                            '退出登录',
-                            key: const Key('sign-out'),
-                            onPressed: disabled
-                                ? null
-                                : () async {
-                                    if (await _confirm(
-                                      '退出这台设备？',
-                                      '没记完的内容仍保留在这台设备上。联网时会同时让这台设备的登录失效。',
-                                    )) {
-                                      await _perform(identity.signOut);
-                                    }
-                                  },
-                          ),
-                        ],
-                      ),
-                    ),
-                    const FtSectionHeader('同步'),
-                    FtGroup(
-                      children: [
-                        FtListItem(
-                          title: '同步与备份',
-                          subtitle: '自动同步、需要核对的记录和恢复备份',
-                          onTap: () => Navigator.pushNamed(context, '/sync'),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (!identity.online)
-                    if (_choosingServer)
-                      _serverForm()
-                    else
-                      Semantics(
-                        key: const Key('login-controls'),
-                        container: true,
-                        explicitChildNodes: true,
-                        child: _loginForm(disabled),
-                      ),
-                  if (identity.online) ...[
-                    const FtSectionHeader('可访问的账本'),
-                    if (identity.books.isEmpty)
-                      Padding(
-                        padding: ftPagePadding(context),
-                        child: Text(
-                          '还没有可访问的账本。',
-                          style: FlowText.caption.copyWith(color: t.ink2),
-                        ),
-                      ),
-                    FtGroup(
-                      children: [
-                        for (final book in identity.books)
-                          FtListItem(
-                            leading: FtGlyph.of(
-                              book.name,
-                              size: FtGlyphSize.small,
-                            ),
-                            title: book.name,
-                            subtitle:
-                                '${book.shared ? '共享账本' : '私人账本'} · ${_role(book.role)} · ${book.currency}',
-                          ),
-                      ],
-                    ),
-                    const FtSectionHeader('登录设备'),
-                    FtGroup(
-                      children: [
-                        for (final session in identity.sessions)
-                          FtListItem(
-                            title: session.deviceName,
-                            subtitle:
-                                (session.id == account?.sessionId
-                                    ? '这台设备 · '
-                                    : '') +
-                                (session.revoked
-                                    ? '已失效'
-                                    : '有效至 ${session.expiresAt.toLocal().toIso8601String().substring(0, 16).replaceFirst('T', ' ')}'),
-                            trailing: session.revoked
-                                ? null
-                                : FtButton.text(
-                                    '撤销',
-                                    key: ValueKey(
-                                      'revoke-session-${session.id}',
-                                    ),
-                                    onPressed: disabled
-                                        ? null
-                                        : () async {
-                                            if (await _confirm(
-                                              session.id == account?.sessionId
-                                                  ? '让这台设备退出？'
-                                                  : '让这台设备的登录失效？',
-                                              '失效后它不能再同步；已经存在那台设备上的数据无法远程删除。',
-                                            )) {
-                                              await _perform(
-                                                () => identity.revokeSession(
-                                                  session.id,
-                                                ),
-                                              );
-                                            }
-                                          },
-                                  ),
-                          ),
-                      ],
-                    ),
-                  ],
-                  Padding(
-                    padding: ftPagePadding(context, top: FlowSpace.x8),
-                    child: Text(
-                      '密码不会保存在这台设备上。换账号或服务器时，各自的数据分开保存。',
-                      textAlign: TextAlign.center,
-                      style: FlowText.captionSmall.copyWith(color: t.ink2),
-                    ),
-                  ),
-                ],
+      final devices = identity.sessions.where((item) => !item.revoked).length;
+      final form = !identity.online;
+      return FtTopPage(
+        key: ValueKey(account?.sessionId ?? 'signed-out'),
+        title: account == null ? '流迹' : '账号',
+        maxWidth: account == null ? 540 : FlowLayout.page,
+        figure: account == null
+            ? FtTopFigure(
+                lead: _choosingServer
+                    ? '用哪个服务器'
+                    : _register
+                    ? '开始记账'
+                    : '欢迎回来',
+                text: _choosingServer
+                    ? '每个服务器的账号和账分开存'
+                    : '登录后，记的账会自动出现在你的其他设备上',
+                inline: false,
+              )
+            : FtTopFigure(
+                lead: account.username,
+                valueKey: const Key('signed-in-username'),
+                value: identity.online && devices > 0 ? '$devices' : '',
+                unit: identity.online && devices > 0 ? '台设备' : null,
+                text: identity.online ? '都登录着这个账号' : '离线，联网后需要重新验证',
               ),
-            ),
-          ],
-        ),
+        picture: account == null
+            ? const FtSweep()
+            : identity.online && devices > 0
+            ? _shelf(account)
+            : null,
+        options: !form || _choosingServer
+            ? null
+            : FtOptions<bool>(
+                options: const [
+                  FtOption(false, '登录'),
+                  FtOption(true, '用邀请码注册'),
+                ],
+                selected: _register,
+                onSelected: disabled
+                    ? null
+                    : (value) => setState(() {
+                        _register = value;
+                        _error = null;
+                      }),
+              ),
+        children: [
+          // One child: the form keeps its place while rows above it come and go.
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (identity.busy) const LinearProgressIndicator(),
+              if (_error != null || identity.message != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: FlowSpace.x2),
+                  child: FtBanner(
+                    key: const Key('identity-message'),
+                    danger: _error != null,
+                    message: _error ?? identity.message!,
+                  ),
+                ),
+              if (identity.credentialCleanupFailed)
+                FtPad(
+                  bottom: FlowSpace.x2,
+                  child: FtButton.quiet(
+                    '重试清除保存的登录信息',
+                    onPressed: disabled
+                        ? null
+                        : () => _perform(identity.retryCredentialCleanup),
+                  ),
+                ),
+              if (account != null) ..._signedIn(account, disabled),
+              if (form)
+                if (_choosingServer)
+                  _serverForm()
+                else
+                  Semantics(
+                    key: const Key('login-controls'),
+                    container: true,
+                    explicitChildNodes: true,
+                    child: _loginForm(disabled),
+                  ),
+              FtPad(
+                top: FlowSpace.x8,
+                child: Text(
+                  '密码不会保存在这台设备上。换账号或服务器时，各自的数据分开保存。',
+                  textAlign: TextAlign.center,
+                  style: FlowText.captionSmall.copyWith(color: context.ft.ink2),
+                ),
+              ),
+            ],
+          ),
+        ],
       );
     },
   );
 
-  Widget _loginForm(bool disabled) => Padding(
+  Widget _loginForm(bool disabled) => FtPad(
     // Progress and status rows can change this child's position. Keep the
     // form's keyed ancestor stable instead of grafting its global-key subtree.
     key: const Key('auth-form-card'),
-    padding: ftPagePadding(context, top: FlowSpace.x6),
+    top: FlowSpace.x4,
     child: Form(
       key: _form,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            _register ? '用邀请码注册' : '登录你的账号',
-            style: FlowText.lead.copyWith(color: context.ft.ink),
-          ),
-          const SizedBox(height: FlowSpace.x2),
-          Text(
-            '登录后，记的账会自动同步到你的其他设备。',
-            style: FlowText.caption.copyWith(color: context.ft.ink2),
-          ),
-          const SizedBox(height: FlowSpace.x5),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FtSegmented<bool>(
-              segments: const [(false, '登录'), (true, '邀请码注册')],
-              selected: _register,
-              onChanged: disabled
-                  ? null
-                  : (value) => setState(() {
-                      _register = value;
-                      _error = null;
-                    }),
-            ),
-          ),
-          const SizedBox(height: FlowSpace.x2),
           Row(
             children: [
               Expanded(

@@ -223,21 +223,59 @@ class _RenderGlassSource extends RenderRepaintBoundary {
 
   @override
   void detach() {
+    release();
     if (identical(_link._source, this)) _link._source = null;
     super.detach();
   }
 
   bool _capturing = false;
 
+  ui.Image? _whole;
+  List<Object?>? _wholeSeen;
+
+  /// All of this source with a margin, captured once and used until it changes.
+  /// Kept only as long as glass is sliding over it, see [release].
+  ({ui.Image image, Offset origin})? captureWhole(double margin, double ratio) {
+    if (!attached || !hasSize) return null;
+    final origin = _origin, area = (origin & size).inflate(margin);
+    final now = <Object?>[size, margin, ratio];
+    final known = describe(area, now);
+    if (!known || _whole == null || !listEquals(now, _wholeSeen)) {
+      release();
+      _whole = capture(area, ratio);
+      _wholeSeen = now;
+    }
+    final image = _whole;
+    return image == null ? null : (image: image, origin: area.topLeft);
+  }
+
+  void release() {
+    _whole?.dispose();
+    _whole = _wholeSeen = null;
+  }
+
+  Offset get _origin =>
+      MatrixUtils.transformPoint(getTransformTo(null), Offset.zero);
+
+  /// Lists everything painted inside [global]. Two equal lists mean the same
+  /// picture. False when that cannot be told.
+  bool describe(Rect global, List<Object?> into) {
+    final painted = layer;
+    if (painted == null || !attached || !hasSize) {
+      into.add(null);
+      return true;
+    }
+    final origin = _origin;
+    into.add(global.topLeft - origin);
+    return _describe(painted, Offset.zero, global.shift(-origin), into);
+  }
+
   /// The picture inside [global], or null while nothing has been painted.
   /// Glass placed inside its own source would ask again without end.
   ui.Image? capture(Rect global, double ratio) {
     final painted = layer as OffsetLayer?;
     if (painted == null || !attached || !hasSize || _capturing) return null;
-    final origin = MatrixUtils.transformPoint(
-      getTransformTo(null),
-      Offset.zero,
-    );
+    final origin = _origin;
     _capturing = true;
     try {
       return painted.toImageSync(global.shift(-origin), pixelRatio: ratio);
@@ -245,6 +283,86 @@ class _RenderGlassSource extends RenderRepaintBoundary {
       _capturing = false;
     }
   }
+}
+
+/// Shadows and strokes may reach a little outside of what was laid out.
+const _overhang = 48.0;
+
+bool _describe(
+  ContainerLayer parent,
+  Offset at,
+  Rect area,
+  List<Object?> into,
+) {
+  for (
+    var child = parent.firstChild;
+    child != null;
+    child = child.nextSibling
+  ) {
+    switch (child) {
+      case PictureLayer():
+        if (child.canvasBounds.shift(at).inflate(_overhang).overlaps(area)) {
+          into
+            ..add(child.picture)
+            ..add(at);
+        }
+      case _LiquidLayer():
+        final place = (at + child.offset) & child.box.size;
+        if (place.inflate(_overhang).overlaps(area)) {
+          into
+            ..add(child._current)
+            ..add(place);
+        }
+      case ImageFilterLayer():
+        return false;
+      case TransformLayer():
+        final matrix = child.transform ?? Matrix4.identity();
+        final move = MatrixUtils.getAsTranslation(matrix);
+        if (move != null) {
+          if (!_describe(child, at + child.offset + move, area, into)) {
+            return false;
+          }
+        } else {
+          into
+            ..add(matrix.clone())
+            ..add(at + child.offset);
+          // Places inside are no longer comparable, so all of it counts.
+          if (!_describe(child, Offset.zero, Rect.largest, into)) return false;
+        }
+      case OpacityLayer():
+        into.add(child.alpha);
+        if (!_describe(child, at + child.offset, area, into)) {
+          return false;
+        }
+      case OffsetLayer():
+        if (!_describe(child, at + child.offset, area, into)) return false;
+      case ClipRectLayer():
+        final clip = child.clipRect?.shift(at);
+        if (clip != null && !clip.overlaps(area)) continue;
+        into.add(clip);
+        if (!_describe(child, at, area, into)) return false;
+      case ClipRRectLayer():
+        into
+          ..add(child.clipRRect)
+          ..add(at);
+        if (!_describe(child, at, area, into)) return false;
+      case ClipPathLayer():
+        into
+          ..add(child.clipPath)
+          ..add(at);
+        if (!_describe(child, at, area, into)) return false;
+      case ColorFilterLayer():
+        into.add(child.colorFilter);
+        if (!_describe(child, at, area, into)) return false;
+      case LeaderLayer():
+        if (!_describe(child, at + child.offset, area, into)) return false;
+      case AnnotatedRegionLayer():
+        if (!_describe(child, at, area, into)) return false;
+      default:
+        return false;
+    }
+  }
+  return true;
 }
 
 /// 一块玻璃底板。只用于浮起来的层：导航、工具条、菜单、弹层和提示。
@@ -257,6 +375,8 @@ class FtGlass extends StatelessWidget {
     required this.radius,
     this.sources = const [],
     this.lift = 1,
+    this.ground,
+    this.sliding = false,
     this.child,
     super.key,
   });
@@ -266,7 +386,18 @@ class FtGlass extends StatelessWidget {
 
   /// 0 到 1：玻璃从贴着底面到完全浮起。
   final double lift;
+
+  /// 背后的画面透明处垫什么颜色；默认是页面底色。
+  final Color? ground;
+
+  /// 玻璃在一小块不动的画面上滑（选项行上的水滴）：那块画面只截一次。
+  /// 只用于单个来源的透镜。
+  final bool sliding;
   final Widget? child;
+
+  /// 一共画过几次玻璃，只给测试看：背后没变时不该增加。
+  @visibleForTesting
+  static int drawn = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -283,7 +414,7 @@ class FtGlass extends StatelessWidget {
       tint: contrast
           ? base
           : base.withValues(alpha: dark ? style.tintDark : style.tint),
-      ground: t.ground,
+      ground: ground ?? t.ground,
       shine: style.solid
           ? FlowGlass.shineEnd(Brightness.dark)
           : FlowGlass.shine(brightness),
@@ -302,6 +433,7 @@ class FtGlass extends StatelessWidget {
         look: look,
         program: program,
         sources: sources,
+        sliding: sliding,
         // A strongly blurred picture needs few pixels, and browsers read every
         // one of them back from the graphics card.
         ratio: MediaQuery.devicePixelRatioOf(
@@ -440,6 +572,7 @@ final class _Look {
       other.tint == tint &&
       other.ground == ground &&
       other.shine == shine &&
+      other.shineEnd == shineEnd &&
       other.shadow == shadow &&
       other.ink == ink;
   @override
@@ -470,20 +603,23 @@ class _LiquidBox extends SingleChildRenderObjectWidget {
     required this.look,
     required this.program,
     required this.sources,
+    required this.sliding,
     required this.ratio,
     super.child,
   });
   final _Look look;
   final ui.FragmentProgram program;
   final List<FtGlassLink> sources;
+  final bool sliding;
   final double ratio;
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderLiquid(look, program, sources, ratio);
+      _RenderLiquid(look, program, sources, ratio)..sliding = sliding;
   @override
   void updateRenderObject(BuildContext context, _RenderLiquid box) => box
     ..look = look
     ..sources = sources
+    ..sliding = sliding
     ..ratio = ratio;
 }
 
@@ -495,7 +631,9 @@ class _RenderLiquid extends RenderProxyBox {
     this.ratio,
   ) : _shader = program.fragmentShader();
   final ui.FragmentShader _shader;
+  final _layer = LayerHandle<_LiquidLayer>();
   List<FtGlassLink> sources;
+  bool sliding = false;
   double ratio;
   _Look _look;
   set look(_Look value) {
@@ -515,20 +653,57 @@ class _RenderLiquid extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    context.addLayer(_LiquidLayer(this, offset));
+    // Kept between paints, so that what it has drawn can be used again.
+    context.addLayer((_layer.layer ??= _LiquidLayer(this))..offset = offset);
     super.paint(context, offset);
   }
 
   @override
+  void detach() {
+    if (sliding) sources.firstOrNull?._source?.release();
+    super.detach();
+  }
+
+  @override
   void dispose() {
+    _layer.layer = null;
     _shader.dispose();
     super.dispose();
   }
 
-  /// Draws the glass with what is behind it right now. Nothing captured is
-  /// kept after this returns, so a locked or switched account leaves no copy.
+  static const _pad = 16.0;
+
+  /// What is captured around the glass. Browsers set up a new surface whenever
+  /// the size differs from the last one, and a moving drop changes its size
+  /// with every frame, so sizes go up in steps.
+  Rect get _area {
+    final step = 64 / ratio;
+    double up(double v) => ((v + _pad * 2) / step).ceil() * step;
+    return const Offset(-_pad, -_pad) & Size(up(size.width), up(size.height));
+  }
+
+  /// Everything the drawn glass depends on, or null when that is not known.
+  List<Object?>? describe() {
+    final origin = MatrixUtils.transformPoint(
+      getTransformTo(null),
+      Offset.zero,
+    );
+    final area = _area.shift(origin);
+    final all = <Object?>[_look, size, ratio];
+    for (final link in sources.take(2)) {
+      final source = link._source;
+      if (source == null) {
+        all.add(null);
+      } else if (!source.describe(area, all)) {
+        return null;
+      }
+    }
+    return all;
+  }
+
+  /// Draws the glass with what is behind it right now. The captured images are
+  /// released before this returns; the drawn glass itself goes with its layer.
   ui.Picture compose() {
-    const pad = 16.0;
     final style = _look.style;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -537,11 +712,18 @@ class _RenderLiquid extends RenderProxyBox {
       getTransformTo(null),
       Offset.zero,
     );
-    final area = (Offset.zero & size).inflate(pad);
+    final whole = sliding && style.soften == 0
+        ? sources.firstOrNull?._source?.captureWhole(_pad * 2, ratio)
+        : null;
+    final area = _area;
     final images = [
-      for (final link in sources.take(2))
-        ?link._source?.capture(area.shift(origin), ratio),
+      if (whole != null)
+        whole.image
+      else
+        for (final link in sources.take(2))
+          ?link._source?.capture(area.shift(origin), ratio),
     ];
+    final from = whole == null ? -area.topLeft : origin - whole.origin;
     final rrect = _look.shape(size);
     canvas
       ..save()
@@ -570,7 +752,8 @@ class _RenderLiquid extends RenderProxyBox {
       final band = lens ? style.band : style.band.clamp(0.0, size.height / 2.1);
       final shape = lens ? const Size(184, 152) : size;
       final values = [
-        size.width, size.height, pad, ratio, //
+        size.width, size.height, from.dx, from.dy, ratio, //
+        images.first.width.toDouble(), images.first.height.toDouble(),
         shape.width, shape.height, lens ? 76.0 : rrect.tlRadiusX, band, //
         style.bend * (lens ? _look.lift : 1), style.spread, lens ? 0.0 : 1.0,
         lens ? 1 + (style.saturation - 1) * _look.lift : style.saturation,
@@ -587,23 +770,30 @@ class _RenderLiquid extends RenderProxyBox {
     _look.paintFace(canvas, size);
     canvas.restore();
     final picture = recorder.endRecording();
-    for (final image in images) {
-      image.dispose();
+    if (whole == null) {
+      for (final image in images) {
+        image.dispose();
+      }
     }
     return picture;
   }
 }
 
-/// Composed again with every frame, so the glass always shows the same frame
-/// as the content under it, without a delay and without its own ticker.
+/// Checked with every frame, so the glass always shows the same frame as the
+/// content under it, without a delay and without its own ticker. It is drawn
+/// again only when that content has changed: capturing it is slow in browsers,
+/// which read every pixel back from the graphics card.
 class _LiquidLayer extends Layer {
-  _LiquidLayer(this.box, this.offset);
+  _LiquidLayer(this.box);
   final _RenderLiquid box;
-  final Offset offset;
+  Offset offset = Offset.zero;
 
   /// Pictures with the frame they were made in. The engine may still be
   /// drawing the last ones, so they are released a few frames later.
   final List<(int, ui.Picture)> _drawn = [];
+  List<Object?>? _seen;
+
+  ui.Picture? get _current => _drawn.isEmpty ? null : _drawn.last.$2;
 
   @override
   bool get alwaysNeedsAddToScene => true;
@@ -617,12 +807,20 @@ class _LiquidLayer extends Layer {
     if (frames.length > 3) {
       final oldest = frames[frames.length - 3];
       _drawn.removeWhere((entry) {
-        if (entry.$1 >= oldest) return false;
+        if (entry.$1 >= oldest || entry == _drawn.last) return false;
         entry.$2.dispose();
         return true;
       });
     }
+    final now = box.describe();
+    final same = now != null && listEquals(now, _seen) ? _current : null;
+    if (same != null) {
+      builder.addPicture(offset, same);
+      return;
+    }
     final picture = box.compose();
+    FtGlass.drawn++;
+    _seen = now;
     _drawn.add((frame, picture));
     builder.addPicture(offset, picture);
   }

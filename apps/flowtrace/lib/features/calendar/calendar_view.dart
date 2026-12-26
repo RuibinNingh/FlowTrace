@@ -1,426 +1,275 @@
 import 'package:flutter/material.dart';
 
-import '../../core/money/money.dart';
-import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/calendar_rules.dart';
-import '../../domain/reporting/reporting.dart';
-import '../../data/preferences/app_preferences.dart';
-import '../../data/preferences/preferences_scope.dart';
 import '../../ui/ui.dart';
-import '../shared/money_format.dart';
-import '../statistics/report_widgets.dart';
 
-const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+/// 月历里的一天。
+typedef DayMark = ({double yuan, bool income, String amount, String says});
 
-/// 月历：每格是日期和当天金额简写；下方列出选中日的账单。
-class LedgerCalendar extends StatefulWidget {
-  const LedgerCalendar({
-    required this.query,
-    required this.report,
-    required this.onOpenDay,
-    required this.onAddDay,
-    required this.canAdd,
-    this.weekStartsMonday = true,
-    this.onWeekStartChanged,
-    this.preferences,
-    this.view,
-    this.bookId,
-    this.today,
-    this.onOpenBill,
+/// 月历：花得越多的日子，数字越大越重；有收入的日子带一个小加号。
+///
+/// 放在顶部的蓝里或白底上都行。按住可以滑着看，松开才选那一天。
+class HeftCalendar extends StatelessWidget {
+  const HeftCalendar({
+    required this.days,
+    required this.mark,
+    required this.selected,
+    required this.onSelected,
+    required this.today,
+    required this.weekStartsMonday,
+    this.keyPrefix = 'calendar',
     super.key,
   });
-  final ReportQuery query;
-  final ReportResult report;
-  final ValueChanged<String> onOpenDay, onAddDay;
-  final bool canAdd;
+
+  /// 这段时间的每一天（yyyy-MM-dd），可以跨两个月。
+  final List<String> days;
+
+  /// 金额隐藏时 `yuan` 传 0、`amount` 传空。
+  final DayMark Function(String day) mark;
+  final String? selected;
+  final ValueChanged<String> onSelected;
+  final String today;
   final bool weekStartsMonday;
-  final ValueChanged<bool>? onWeekStartChanged;
-  final AppPreferences? preferences;
+  final String keyPrefix;
 
-  /// 用来列出选中日的账单；为 null 时只显示当天合计。
-  final LedgerView? view;
-  final String? bookId;
-
-  /// 账本时区里的今天（yyyy-MM-dd），加一圈细边框。
-  final String? today;
-  final ValueChanged<LedgerEntity>? onOpenBill;
-  @override
-  State<LedgerCalendar> createState() => _LedgerCalendarState();
-}
-
-class _LedgerCalendarState extends State<LedgerCalendar> {
-  late DateTime _month;
-  String? _selected;
-  late bool _monday = widget.weekStartsMonday;
-  String _mode = 'expense';
-  @override
-  void initState() {
-    super.initState();
-    final first = businessDate(widget.query.startDate);
-    _month = DateTime.utc(first.year, first.month);
-  }
-
-  @override
-  void didUpdateWidget(LedgerCalendar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.weekStartsMonday != widget.weekStartsMonday) {
-      _monday = widget.weekStartsMonday;
-    }
-    if (oldWidget.query.startDate != widget.query.startDate ||
-        oldWidget.query.endDateExclusive != widget.query.endDateExclusive) {
-      final first = businessDate(widget.query.startDate);
-      _month = DateTime.utc(first.year, first.month);
-      _selected = null;
-    }
-  }
-
-  AppPreferences get _preferences =>
-      widget.preferences ?? AppPreferencesScope.of(context);
-
-  String _money(Money? value) => MoneyFormat.plain(
-    _preferences,
-    value ??
-        Money(
-          widget.query.reportCurrency,
-          widget.query.reportScale,
-          BigInt.zero,
-        ),
-  );
-
-  /// 格子里的简写：2.8k、1.2万。只用于展示。
-  String _short(BigInt minor) {
-    if (minor == BigInt.zero || _preferences.hideAmounts) return '';
-    final sign = minor.isNegative ? '−' : '';
-    final yuan =
-        minor.abs().toDouble() /
-        BigInt.from(10).pow(widget.query.reportScale).toDouble();
-    String trim(double v) => v.toStringAsFixed(1).replaceAll('.0', '');
-    if (yuan >= 10000) return '$sign${trim(yuan / 10000)}万';
-    if (yuan >= 1000) return '$sign${trim(yuan / 1000)}k';
-    return '$sign${yuan.round()}';
-  }
-
-  void _move(DateTime month) => setState(() {
-    _month = month;
-    _selected = null;
-  });
+  static const _names = ['日', '一', '二', '三', '四', '五', '六'];
 
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
-    final start = businessDate(widget.query.startDate),
-        end = businessDate(widget.query.endDateExclusive);
-    final days = DateTime.utc(_month.year, _month.month + 1, 0).day;
-    final offset = (_month.weekday - (_monday ? 1 : 0)) % 7;
-    final previous = DateTime.utc(_month.year, _month.month - 1);
-    final next = DateTime.utc(_month.year, _month.month + 1);
-    final labels = _monday
-        ? ['一', '二', '三', '四', '五', '六', '日']
-        : ['日', '一', '二', '三', '四', '五', '六'];
-    final calendar = widget.report.calendar ?? {};
-    final x = FlowSpace.page(context);
+    final top = FtTopArea.covers(context);
+    final wide = FlowLayout.isWide(context);
+    final ink = top ? t.onTop : t.ink, soft = top ? t.onTop2 : t.ink2;
+    final weekday = businessDate(days.first).weekday; // 1 = Monday
+    final lead = weekStartsMonday ? weekday - 1 : weekday % 7;
+    final height = (wide ? 46 : 44) * FtBillLine.scaleOf(context);
+    Widget cell(String day) {
+      final date = businessDate(day);
+      final (:yuan, :income, :amount, :says) = mark(day);
+      final heft = FlowHeft.of(yuan);
+      final future = day.compareTo(today) > 0;
+      final quiet = amount.isEmpty && !income;
+      final number = TextSpan(
+        text: '${date.day}',
+        style: FlowText.day.copyWith(
+          fontSize: (wide ? 17 : 15) + heft * (wide ? 17 : 13),
+          fontWeight: FlowHeft.amount(yuan),
+          color: future
+              ? ink.withValues(alpha: .45)
+              : quiet && day != selected
+              ? soft.withValues(alpha: .85)
+              : ink,
+        ),
+      );
+      return Semantics(
+        button: true,
+        selected: day == selected,
+        label: '${date.month}月${date.day}日，$says',
+        excludeSemantics: true,
+        onTap: () => onSelected(day),
+        child: InkWell(
+          key: ValueKey('$keyPrefix-$day'),
+          overlayColor: FtDrop.overlay(context),
+          splashFactory: NoSplash.splashFactory,
+          borderRadius: BorderRadius.circular(height / 2),
+          onTap: () => onSelected(day),
+          child: Center(
+            child: FtDropSpot(
+              value: day,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: height),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: wide ? 8 : 0),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          number,
+                          if (income)
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.top,
+                              child: Text(
+                                '+',
+                                style: FlowText.caption.copyWith(
+                                  color: ink,
+                                  height: 1,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          if (wide && amount.isNotEmpty)
+                            TextSpan(
+                              text: ' $amount',
+                              style: FlowText.caption.copyWith(
+                                color: soft,
+                                fontFeatures: FlowText.tabular,
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final cells = [for (var i = 0; i < lead; i++) null, ...days];
+    final rows = (cells.length / 7).ceil();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(x - 8, FlowSpace.x2, x, 0),
+        ExcludeSemantics(
           child: Row(
+            key: Key('$keyPrefix-weekday-labels'),
             children: [
-              IconButton(
-                tooltip: '上一个日历月',
-                onPressed: _month.isAfter(DateTime.utc(start.year, start.month))
-                    ? () => _move(previous)
-                    : null,
-                icon: const Icon(Icons.chevron_left_rounded),
-              ),
-              Text(
-                '${_month.year}年${_month.month}月',
-                style: FlowText.section.copyWith(color: t.ink),
-              ),
-              IconButton(
-                tooltip: '下一个日历月',
-                onPressed: next.isBefore(end) ? () => _move(next) : null,
-                icon: const Icon(Icons.chevron_right_rounded),
-              ),
+              for (var i = 0; i < 7; i++)
+                Expanded(
+                  child: Text(
+                    _names[(i + (weekStartsMonday ? 1 : 0)) % 7],
+                    textAlign: TextAlign.center,
+                    style: FlowText.captionSmall.copyWith(
+                      color: soft,
+                      height: 1.7,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(x, 0, x, FlowSpace.x2),
-          child: Wrap(
-            spacing: FlowSpace.x2,
-            runSpacing: FlowSpace.x2,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FtSegmented<String>(
-                segments: const [
-                  ('expense', '支出'),
-                  ('income', '收入'),
-                  ('net', '结余'),
-                ],
-                selected: _mode,
-                onChanged: (v) => setState(() => _mode = v),
-              ),
-              FtFilterChip(
-                '周一开始',
-                selected: _monday,
-                onTap: () {
-                  if (widget.onWeekStartChanged == null) {
-                    setState(() => _monday = !_monday);
-                  } else {
-                    widget.onWeekStartChanged!(!_monday);
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: x - 4),
+        FtDrop(
+          selected: selected,
+          onSelected: (day) => onSelected(day as String),
           child: Column(
             children: [
-              Row(
-                key: const Key('calendar-weekday-labels'),
-                children: [
-                  for (final label in labels)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: FlowText.tag.copyWith(color: t.ink2),
+              for (var row = 0; row < rows; row++)
+                SizedBox(
+                  height: height,
+                  child: Row(
+                    children: [
+                      for (var i = row * 7; i < row * 7 + 7; i++)
+                        Expanded(
+                          child: i < cells.length && cells[i] != null
+                              ? cell(cells[i]!)
+                              : const SizedBox.shrink(),
                         ),
-                      ),
-                    ),
-                ],
-              ),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: ((offset + days + 6) ~/ 7) * 7,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisExtent: 56,
+                    ],
+                  ),
                 ),
-                itemBuilder: (context, index) {
-                  final number = index - offset + 1;
-                  if (number < 1 || number > days) {
-                    return const SizedBox.shrink();
-                  }
-                  final date = DateTime.utc(_month.year, _month.month, number);
-                  final iso = isoBusinessDate(date);
-                  return _cell(
-                    iso,
-                    number,
-                    calendar[iso],
-                    enabled: !date.isBefore(start) && date.isBefore(end),
-                  );
-                },
-              ),
             ],
           ),
-        ),
-        if (_selected != null) ..._day(_selected!, calendar[_selected]),
-        const ReportNote(
-          '按账单日期归到当天。退款、报销算回原账单那天；转账和借还款不算收支。',
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 0),
         ),
       ],
     );
   }
+}
 
-  Widget _cell(
-    String iso,
-    int number,
-    ReportTotals? totals, {
-    required bool enabled,
-  }) {
+/// 一年十二个月，或者一段跨月的时间：花得多的月份字更大。
+class HeftMonths extends StatelessWidget {
+  const HeftMonths({
+    required this.months,
+    required this.selected,
+    required this.onSelected,
+    super.key,
+  });
+
+  /// (这个月的第一天, 名字, 金额, 多大)；没有记录的 `yuan` 为 0。
+  final List<({String start, String name, String amount, double yuan})> months;
+  final String? selected;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
     final t = context.ft;
-    final selected = _selected == iso;
-    final today = iso == widget.today;
-    final future = widget.today != null && iso.compareTo(widget.today!) > 0;
-    final Money? value = totals == null
-        ? null
-        : switch (_mode) {
-            'income' => totals.income,
-            'net' => totals.net,
-            _ => totals.expense,
-          };
-    final short = enabled && value != null ? _short(value.minor) : '';
-    final ink = selected
-        ? t.ground
-        : !enabled || future
-        ? t.ink3
-        : t.ink;
-    return InkWell(
-      key: ValueKey('calendar-$iso'),
-      borderRadius: BorderRadius.circular(FlowRadius.glyph),
-      onTap: enabled ? () => setState(() => _selected = iso) : null,
-      child: Container(
-        margin: const EdgeInsets.all(2),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? t.ink : null,
-          borderRadius: BorderRadius.circular(FlowRadius.glyph),
-          border: today && !selected
-              ? Border.all(color: t.accent, width: 1.5)
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '$number',
-              style: FlowText.bodySmall.copyWith(
-                height: 1.2,
-                color: ink,
-                fontWeight: today ? FontWeight.w600 : null,
-                fontFeatures: FlowText.tabular,
-              ),
-            ),
-            SizedBox(
-              height: 14,
-              child: Text(
-                short,
-                maxLines: 1,
-                style: FlowText.micro.copyWith(
-                  color: selected
-                      ? t.surface2
-                      : _mode == 'income'
-                      ? t.income
-                      : t.ink2,
-                  fontFeatures: FlowText.tabular,
+    final wide = FlowLayout.isWide(context);
+    final across = wide ? 12 : 4;
+    final height = 68 * FtBillLine.scaleOf(context);
+    final most = months.fold(0.0, (m, e) => e.yuan > m ? e.yuan : m);
+    Widget cell(({String start, String name, String amount, double yuan}) m) {
+      final on = m.yuan > 0;
+      final share = most <= 0 ? 0.0 : m.yuan / most;
+      return Semantics(
+        button: on,
+        selected: m.start == selected,
+        label: '${m.name}月 ${on ? m.amount : '没有记录'}',
+        excludeSemantics: true,
+        child: InkWell(
+          key: ValueKey('month-${m.start}'),
+          overlayColor: FtDrop.overlay(context),
+          splashFactory: NoSplash.splashFactory,
+          onTap: () => onSelected(m.start),
+          child: Center(
+            child: FtDropSpot(
+              value: m.start,
+              child: SizedBox(
+                width: 64,
+                height: height - 6,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        m.name,
+                        style: FlowText.day.copyWith(
+                          fontSize: on ? 20 + 10 * share : 18,
+                          fontWeight: on
+                              ? share > .5
+                                    ? FontWeight.w700
+                                    : FontWeight.w600
+                              : FontWeight.w400,
+                          color: on ? t.onTop : t.onTop2.withValues(alpha: .6),
+                        ),
+                      ),
+                      if (on)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            m.amount,
+                            style: FlowText.captionSmall.copyWith(
+                              color: t.onTop2,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
+      );
+    }
 
-  List<Widget> _day(String day, ReportTotals? totals) {
-    final d = businessDate(day);
-    final hidden = _preferences.hideAmounts;
-    final income = totals?.income;
-    final expense = totals?.expense;
-    final sums = hidden
-        ? null
-        : [
-            if (expense != null && expense.minor != BigInt.zero)
-              '支出 ${_money(expense)}',
-            if (income != null && income.minor != BigInt.zero)
-              '收入 ${_money(income)}',
-          ].join('　');
-    final view = widget.view;
-    final bills = view == null
-        ? <LedgerEntity>[]
-        : (view.bills
-              .where(
-                (b) =>
-                    (widget.bookId == null || b.scopeId == widget.bookId) &&
-                    b.payload['business_date'] == day,
-              )
-              .toList()
-            ..sort((a, b) => b.id.compareTo(a.id)));
-    return [
-      FtDayHeader(
-        key: const Key('calendar-day-header'),
-        title: '${d.month}月${d.day}日',
-        caption: _weekdays[d.weekday - 1],
-        trailing: sums == null || sums.isEmpty ? null : sums,
-      ),
-      if (view != null && bills.isEmpty) const ReportNote('这天没有记账。'),
-      for (var i = 0; i < bills.length; i++)
-        _billRow(view!, bills[i], last: i == bills.length - 1),
-      Padding(
-        padding: ftPagePadding(context, top: FlowSpace.x3),
-        child: Wrap(
-          spacing: FlowSpace.x2,
-          runSpacing: FlowSpace.x2,
-          children: [
-            FtButton.quiet(
-              '补记一笔',
-              key: const Key('calendar-add-entry'),
-              icon: Icons.add_rounded,
-              onPressed: widget.canAdd ? () => widget.onAddDay(day) : null,
+    return FtDrop(
+      selected: selected,
+      onSelected: (start) => onSelected(start as String),
+      child: Column(
+        children: [
+          for (var row = 0; row < (months.length / across).ceil(); row++)
+            SizedBox(
+              height: height,
+              child: Row(
+                children: [
+                  for (var i = row * across; i < (row + 1) * across; i++)
+                    Expanded(
+                      child: i < months.length
+                          ? cell(months[i])
+                          : const SizedBox.shrink(),
+                    ),
+                ],
+              ),
             ),
-            FtButton.text('在搜索里看这天', onPressed: () => widget.onOpenDay(day)),
-          ],
-        ),
+        ],
       ),
-    ];
-  }
-
-  Widget _billRow(LedgerView view, LedgerEntity bill, {bool last = false}) {
-    final prefs = _preferences;
-    final p = bill.payload;
-    final money = Money.fromJson(p['money']);
-    final type = p['bill_type'];
-    final category = p['category_id'] == null
-        ? null
-        : view.find('category', p['category_id'] as String);
-    final name =
-        category?.name ??
-        switch (type) {
-          'income' => '收入',
-          'expense' => '未分类支出',
-          'transfer' => '转账',
-          'refund' => '退款',
-          'reimbursement' => '报销',
-          _ => '账务记录',
-        };
-    final parentId = category?.payload['parent_id'];
-    final presentation = BillPresentation.create(
-      preferences: prefs,
-      category: name,
-      note: p['note'] as String? ?? '',
-      parentCategory: parentId is String
-          ? view.find('category', parentId)?.name
-          : null,
-    );
-    final accountId = p['account_id'] ?? p['from_account_id'];
-    final account = accountId is String
-        ? view.find('account', accountId)?.name
-        : null;
-    final subtitle = [
-      ?presentation.subtitle,
-      ?account,
-    ].where((part) => part.isNotEmpty).join(' · ');
-    final tone = MoneyFormat.tone(type);
-    return FtLedgerRow(
-      key: ValueKey('calendar-bill-${bill.id}'),
-      leading: !prefs.showCategoryIcons
-          ? null
-          : type == 'transfer'
-          ? const FtGlyph('', icon: Icons.swap_horiz_rounded)
-          : FtGlyph.of(
-              name,
-              glyph: category?.payload['glyph'] as String?,
-              tone: type == 'income' ? FtGlyphTone.income : FtGlyphTone.neutral,
-            ),
-      title: presentation.title,
-      subtitle: subtitle.isEmpty ? null : subtitle,
-      tag: bill.conflicted
-          ? '有冲突'
-          : type == 'refund'
-          ? '退款'
-          : type == 'reimbursement'
-          ? '报销'
-          : null,
-      trailing: FtAmount(
-        MoneyFormat.signed(
-          prefs,
-          money,
-          type,
-          bookCurrency: widget.query.reportCurrency,
-        ),
-        tone: tone,
-        color: MoneyFormat.colorOverride(context, prefs, tone),
-      ),
-      divider: !last,
-      onTap: widget.onOpenBill == null ? null : () => widget.onOpenBill!(bill),
     );
   }
 }

@@ -142,15 +142,19 @@ void main() {
           app.space!,
         )).map((row) => row.operationJson).toList();
         await _mount(tester, app);
-        final row = tester.widget<FtLedgerRow>(
-          find.byKey(const ValueKey('search-bill-$_bill')),
+        final row = tester.widget<FtBillLine>(
+          find.descendant(
+            of: find.byKey(const ValueKey('search-bill-$_bill')),
+            matching: find.byType(FtBillLine),
+          ),
         );
         expect(row.title, '合成隐私晚餐');
-        expect(row.subtitle, '餐饮 / 晚餐');
-        expect(find.textContaining('11月15日'), findsOneWidget);
+        expect(row.detail, startsWith('餐饮 / 晚餐'));
+        final day = tester.widget<FtDayBlock>(find.byType(FtDayBlock));
+        expect((day.day, day.word), ('15', '11月'));
         expect(row.leading, isNull);
         expect(
-          tester.widget<Text>(find.text('−90,071,992,547,409.93')).style!.color,
+          tester.widget<Text>(find.text('90,071,992,547,409.93')).style!.color,
           FlowTokens.light.income,
         );
         await tester.tap(find.byKey(const ValueKey('search-bill-$_bill')));
@@ -319,7 +323,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('−90,071,992,547,409.93'), findsOneWidget);
+        expect(find.text('90,071,992,547,409.93'), findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
         await _close(tester, app);

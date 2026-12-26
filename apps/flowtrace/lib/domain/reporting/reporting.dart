@@ -173,13 +173,16 @@ final class ReportResult {
   }
   final String _encoded;
   Map<String, Object?> toJson() => _object(jsonDecode(_encoded));
-  bool get available => toJson()['available'] == true;
+
+  /// Read once; callers only get copies or views they cannot change.
+  late final Map<String, Object?> _data = toJson();
+  bool get available => _data['available'] == true;
   bool get allocationBreakdownAvailable =>
-      toJson()['allocation_breakdown_available'] == true;
+      _data['allocation_breakdown_available'] == true;
   List<String> get issues =>
-      List.unmodifiable((toJson()['issues'] as List).cast<String>());
+      List.unmodifiable((_data['issues'] as List).cast<String>());
   ReportTotals? get totals {
-    final data = toJson(), values = data['totals'];
+    final data = _data, values = data['totals'];
     return values == null
         ? null
         : ReportTotals._(
@@ -190,7 +193,7 @@ final class ReportResult {
   }
 
   Map<String, String>? _categories(String key) {
-    final value = toJson()[key];
+    final value = _data[key];
     return value == null
         ? null
         : Map.unmodifiable((value as Map).cast<String, String>());
@@ -205,7 +208,7 @@ final class ReportResult {
   Map<String, String>? get categoryExpenseRollupMinor =>
       _categories('category_expense_rollup_minor');
   Map<String, ReportTotals>? get calendar {
-    final data = toJson(), days = data['calendar'];
+    final data = _data, days = data['calendar'];
     if (days == null) return null;
     return Map.unmodifiable(
       _object(days).map(
@@ -222,8 +225,8 @@ final class ReportResult {
   }
 
   Map<String, Object?>? get budget {
-    final value = toJson()['budget'];
-    return value == null ? null : _object(value);
+    final value = _data['budget'];
+    return value == null ? null : Map.unmodifiable(_object(value));
   }
 }
 

@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'flow_tokens.dart';
 import 'ft_glass.dart';
+import 'slide.dart';
 import 'spring.dart';
 
 /// 走势线的数据。所有数值同一单位（元或分都行），只用来画图。
@@ -25,7 +27,7 @@ final class FtTraceData {
     this.firstText = '',
   });
 
-  /// 换了月份或分类就换一个；线会重新走一遍。
+  /// 换了月份就换一个，线会从头走一遍；换分类时不变，线会变形成新的样子。
   final Object id;
 
   /// 横轴一共几格，已经走到第几格。
@@ -81,9 +83,32 @@ class FtTrace extends StatefulWidget {
 
 /// 屏幕上正在画的数值；补间在两组之间进行。
 class _Shape {
-  _Shape(this.values, this.base, this.top, this.reach);
+  const _Shape({
+    required this.values,
+    required this.base,
+    required this.top,
+    required this.reach,
+    required this.from,
+    required this.before,
+    required this.limit,
+    required this.beforeShown,
+    required this.limitShown,
+    required this.paceShown,
+    required this.beforeText,
+    required this.limitText,
+    required this.firstText,
+  });
   final List<double> values;
   final double base, top, reach;
+
+  /// 从哪一格起笔；第一格就很高时是 1，否则是 0。
+  final double from;
+  final List<double>? before;
+  final double? limit;
+
+  /// 细线、预算线、虚线各有多明显；有的分类没有这些，换过去时淡出。
+  final double beforeShown, limitShown, paceShown;
+  final String beforeText, limitText, firstText;
 
   factory _Shape.of(FtTraceData d) {
     final before = d.before;
@@ -99,53 +124,70 @@ class _Shape {
       before != null && before.length > 1 ? before[1] : double.infinity,
     );
     final base = first > peak * .3 ? first * .86 : 0.0;
+    final thin = before != null && before.length > 1;
     return _Shape(
-      d.values,
-      base,
-      base + (peak - base) * 1.06,
-      d.upto.toDouble(),
+      values: d.values,
+      base: base,
+      top: base + (peak - base) * 1.06,
+      reach: d.upto.toDouble(),
+      from: base > 0 ? 1 : 0,
+      before: thin ? before : null,
+      limit: d.limit,
+      beforeShown: thin ? 1 : 0,
+      limitShown: d.limit == null ? 0 : 1,
+      paceShown: d.pace && d.limit != null ? 1 : 0,
+      beforeText: d.beforeText,
+      limitText: d.limitText,
+      firstText: d.firstText,
     );
   }
+
+  /// 同样的线，还没开始走。
+  _Shape get unwalked => _Shape(
+    values: values,
+    base: base,
+    top: top,
+    reach: 0,
+    from: from,
+    before: before,
+    limit: limit,
+    beforeShown: beforeShown,
+    limitShown: limitShown,
+    paceShown: paceShown,
+    beforeText: beforeText,
+    limitText: limitText,
+    firstText: firstText,
+  );
 
   _Shape mix(_Shape to, double t) {
+    if (t >= 1) return to;
     double m(double a, double b) => a + (b - a) * t;
+    List<double> all(List<double> a, List<double> b) => [
+      for (var i = 0; i < b.length; i++) m(i < a.length ? a[i] : b[i], b[i]),
+    ];
+    final thin = before, next = to.before, line = limit, goal = to.limit;
     return _Shape(
-      [
-        for (var i = 0; i < to.values.length; i++)
-          m(i < values.length ? values[i] : to.values[i], to.values[i]),
-      ],
-      m(base, to.base),
-      m(top, to.top),
-      m(reach, to.reach),
+      values: all(values, to.values),
+      base: m(base, to.base),
+      top: m(top, to.top),
+      reach: m(reach, to.reach),
+      from: m(from, to.from),
+      before: thin == null || next == null ? next ?? thin : all(thin, next),
+      limit: line == null || goal == null ? goal ?? line : m(line, goal),
+      beforeShown: m(beforeShown, to.beforeShown),
+      limitShown: m(limitShown, to.limitShown),
+      paceShown: m(paceShown, to.paceShown),
+      beforeText: next == null ? beforeText : to.beforeText,
+      limitText: goal == null ? limitText : to.limitText,
+      firstText: to.from == 0 ? firstText : to.firstText,
     );
   }
-}
-
-/// 单调三次插值：曲线顺滑，但不会凭空冲高或回落。
-double Function(double) _smooth(List<double> ys) {
-  final n = ys.length;
-  if (n < 2) return (_) => ys.isEmpty ? 0 : ys.first;
-  final d = [for (var i = 0; i < n - 1; i++) ys[i + 1] - ys[i]];
-  final m = [
-    d.first,
-    for (var i = 1; i < n - 1; i++)
-      d[i - 1] * d[i] <= 0 ? 0.0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]),
-    d.last,
-  ];
-  return (t) {
-    final i = t.floor().clamp(0, n - 2);
-    final u = t - i, u2 = u * u, u3 = u2 * u;
-    return (2 * u3 - 3 * u2 + 1) * ys[i] +
-        (u3 - 2 * u2 + u) * m[i] +
-        (-2 * u3 + 3 * u2) * ys[i + 1] +
-        (u3 - u2) * m[i + 1];
-  };
 }
 
 class _Plot {
   _Plot(this.data, this.shape, this.size)
-    : line = _smooth(shape.values),
-      foot = shape.base > 0 && size.height >= 80 ? 24 : 8;
+    : line = smoothLine(shape.values),
+      foot = size.height >= 80 ? 8 + 16 * shape.from : 8;
   final FtTraceData data;
   final _Shape shape;
   final Size size;
@@ -155,13 +197,15 @@ class _Plot {
 
   double get slot => size.width / data.slots;
 
-  /// 从哪一格起笔。
-  double get from => shape.base > 0 ? 1 : 0;
+  double get from => shape.from;
   double x(double t) => (t < 1 ? t * .5 : t - .5) * slot;
   double y(double v) =>
       size.height -
       foot -
-      (v - shape.base) / (shape.top - shape.base) * (size.height - foot - head);
+      // Between two shapes the start of the line can be under the base.
+      math.max(v - shape.base, 0) /
+          (shape.top - shape.base) *
+          (size.height - foot - head);
 
   /// 线在横坐标 [px] 处的高度。
   double ride(double px) => y(
@@ -173,9 +217,10 @@ class _FtTraceState extends State<FtTrace> with TickerProviderStateMixin {
   final _picture = FtGlassLink();
   final _focus = FocusNode();
   late final _grow = AnimationController(vsync: this, value: 1);
-  late final Ticker _ticker = createTicker(_tick);
+  late final Ticker _ticker;
   late _Shape _from = _Shape.of(widget.data), _to = _from;
   bool _sweeping = false, _held = false, _placed = false;
+  int _run = 0;
 
   // The drop: where it is along the line and how far it is lifted.
   final _x = Spring(420, 34), _lift = Spring(520, 38);
@@ -189,6 +234,7 @@ class _FtTraceState extends State<FtTrace> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _ticker = createTicker(_tick);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _start(fresh: true);
     });
@@ -216,25 +262,36 @@ class _FtTraceState extends State<FtTrace> with TickerProviderStateMixin {
       a.base == b.base &&
       a.top == b.top &&
       a.reach == b.reach &&
-      a.values.length == b.values.length &&
-      Iterable.generate(
-        a.values.length,
-      ).every((i) => a.values[i] == b.values[i]);
+      a.limit == b.limit &&
+      a.paceShown == b.paceShown &&
+      a.beforeText == b.beforeText &&
+      a.limitText == b.limitText &&
+      a.firstText == b.firstText &&
+      listEquals(a.values, b.values) &&
+      listEquals(a.before, b.before);
 
   void _start({required bool fresh}) {
+    final run = ++_run;
     if (_still) {
+      _sweeping = false;
       _from = _to;
       _grow.value = 1;
       setState(() {});
       _aim();
       return;
     }
-    if (fresh) _from = _Shape(_to.values, _to.base, _to.top, 0);
-    _sweeping = fresh;
+    if (fresh) _from = _to.unwalked;
+    // Corrected figures can arrive while the line is still being drawn; the
+    // drop stays on its tip.
+    _sweeping = fresh || _sweeping;
     _grow
-      ..duration = Duration(milliseconds: fresh ? 720 : 340)
+      ..duration = fresh ? const Duration(milliseconds: 720) : FlowMotion.turn
       ..forward(from: 0).whenCompleteOrCancel(() {
-        if (!mounted) return;
+        if (!mounted || run != _run) return;
+        // The last frames may have been skipped; do not leave it behind.
+        if (_sweeping && _width > 0) {
+          _x.settle(_target(_plot(Size(_width, widget.height))));
+        }
         _sweeping = false;
         _aim();
       });
@@ -331,77 +388,79 @@ class _FtTraceState extends State<FtTrace> with TickerProviderStateMixin {
     final t = context.ft;
     final glass = context.glass != FtGlassMode.off;
     final active = widget.onPick != null;
-    final chart = SizedBox(
-      height: widget.height,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final size = Size(box.maxWidth, widget.height);
-          if (_width != size.width) {
-            _width = size.width;
-            _placed = false;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && !_placed) _aim();
-            });
-          }
-          return AnimatedBuilder(
-            animation: _grow,
-            builder: (context, _) {
-              final plot = _plot(size);
-              final x = _sweeping || !_placed ? _target(plot) : _x.at;
-              if (_sweeping) _x.settle(x);
-              final at = Offset(x, plot.ride(x));
-              final up = _lift.at.clamp(0.0, 1.0);
-              final drop = Size(38 + 28 * up, 34 + 22 * up);
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    left: -20,
-                    right: -20,
-                    top: -20,
-                    bottom: -8,
-                    child: FtGlassSource(
-                      link: _picture,
-                      child: ColoredBox(
-                        color: t.top,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-                          child: CustomPaint(
-                            painter: _TracePainter(
-                              plot: plot,
-                              tokens: t,
-                              at: at,
-                              marked: widget.mark != null,
-                              dot: glass ? 1 - up : null,
-                              labels: widget.labels,
-                              scaler: MediaQuery.textScalerOf(context),
+    final chart = RepaintBoundary(
+      child: SizedBox(
+        height: widget.height,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final size = Size(box.maxWidth, widget.height);
+            if (_width != size.width) {
+              _width = size.width;
+              _placed = false;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && !_placed) _aim();
+              });
+            }
+            return AnimatedBuilder(
+              animation: _grow,
+              builder: (context, _) {
+                final plot = _plot(size);
+                final x = _sweeping || !_placed ? _target(plot) : _x.at;
+                if (_sweeping) _x.settle(x);
+                final at = Offset(x, plot.ride(x));
+                final up = _lift.at.clamp(0.0, 1.0);
+                final drop = Size(38 + 28 * up, 34 + 22 * up);
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: -20,
+                      right: -20,
+                      top: -20,
+                      bottom: -8,
+                      child: FtGlassSource(
+                        link: _picture,
+                        child: ColoredBox(
+                          color: t.top,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                            child: CustomPaint(
+                              painter: _TracePainter(
+                                plot: plot,
+                                tokens: t,
+                                at: at,
+                                marked: widget.mark != null,
+                                dot: glass ? 1 - up : null,
+                                labels: widget.labels,
+                                scaler: MediaQuery.textScalerOf(context),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (glass)
-                    Positioned.fromRect(
-                      rect: Rect.fromCenter(
-                        center: at,
-                        width: drop.width,
-                        height: drop.height,
-                      ),
-                      child: IgnorePointer(
-                        child: FtGlass(
-                          style: FlowGlass.lens,
-                          radius: drop.height / 2,
-                          lift: .4 + .6 * up,
-                          sources: [_picture],
+                    if (glass)
+                      Positioned.fromRect(
+                        rect: Rect.fromCenter(
+                          center: at,
+                          width: drop.width,
+                          height: drop.height,
+                        ),
+                        child: IgnorePointer(
+                          child: FtGlass(
+                            style: FlowGlass.lens,
+                            radius: drop.height / 2,
+                            lift: .4 + .6 * up,
+                            sources: [_picture],
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              );
-            },
-          );
-        },
+                  ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
     final upto = widget.data.upto, here = widget.mark ?? upto;
@@ -487,15 +546,21 @@ class _TracePainter extends CustomPainter {
   final double? dot;
   final TextScaler scaler;
 
-  void _label(Canvas canvas, String text, double top, {bool right = false}) {
-    if (text.isEmpty) return;
+  void _label(
+    Canvas canvas,
+    String text,
+    double top,
+    double shown, {
+    bool right = false,
+  }) {
+    if (text.isEmpty || shown <= 0) return;
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: FlowText.captionSmall.copyWith(
           fontSize: 12,
           height: 1,
-          color: tokens.onTop2,
+          color: _fade(tokens.onTop2, shown),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -508,6 +573,9 @@ class _TracePainter extends CustomPainter {
     );
     painter.dispose();
   }
+
+  static Color _fade(Color color, double shown) =>
+      shown >= 1 ? color : color.withValues(alpha: color.a * shown);
 
   Path _curve(double Function(double) line, double from, double to) {
     final steps = math.max(1, ((to - from) * 20).ceil());
@@ -531,43 +599,50 @@ class _TracePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    final limit = d.limit;
+    final limit = s.limit;
     final limitY = limit == null ? 0.0 : plot.y(limit);
-    if (limit != null) {
+    // On its way to a much smaller scale it leaves through the top; it must not
+    // be drawn across what stands above the line.
+    final room = (1 + limitY / 14).clamp(0.0, 1.0);
+    final limitShown = s.limitShown * room, paceShown = s.paceShown * room;
+    if (limit != null && limitShown > 0) {
       canvas.drawLine(
         Offset(0, limitY),
         Offset(size.width, limitY),
-        stroke(tokens.topLine, 1),
+        stroke(_fade(tokens.topLine, limitShown), 1),
       );
-      if (labels && tall) _label(canvas, d.limitText, limitY + 6);
+      if (labels && tall) {
+        _label(canvas, s.limitText, limitY + 6, limitShown);
+      }
     }
 
-    final before = d.before;
-    if (before != null && before.length > 1) {
+    final before = s.before;
+    if (before != null && s.beforeShown > 0) {
       final last = math.min(before.length - 1, d.slots).toDouble();
       canvas.drawPath(
-        _curve(_smooth(before), math.min(plot.from, last), last),
-        stroke(tokens.topFaint, 1.5),
+        _curve(smoothLine(before), math.min(plot.from, last), last),
+        stroke(_fade(tokens.topFaint, s.beforeShown), 1.5),
       );
       if (labels && tall) {
         final y = plot.y(before[math.max(0, last.toInt() - 1)]) + 7;
         _label(
           canvas,
-          d.beforeText,
+          s.beforeText,
           math.min(y, size.height - 12),
+          s.beforeShown,
           right: true,
         );
       }
     }
-    if (labels && tall && s.base > 0) {
-      _label(canvas, d.firstText, size.height - 13);
+    if (labels && tall) {
+      _label(canvas, s.firstText, size.height - 13, s.from);
     }
 
     final tip = Offset(plot.x(s.reach), plot.ride(plot.x(s.reach)));
-    if (d.pace && limit != null && s.reach >= d.upto - .01) {
+    if (paceShown > 0 && limit != null && s.reach >= d.upto - .01) {
       final to = Offset(size.width, limitY);
       final way = to - tip, length = way.distance;
-      final pen = stroke(tokens.onTop, 1.8);
+      final pen = stroke(_fade(tokens.onTop, paceShown), 1.8);
       for (var at = 10.0; at < length; at += 6) {
         canvas.drawPoints(ui.PointMode.points, [
           tip + way * (at / length),

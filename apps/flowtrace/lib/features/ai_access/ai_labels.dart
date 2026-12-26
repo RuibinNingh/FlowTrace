@@ -4,6 +4,7 @@ import '../../core/network/api_failure.dart';
 import '../../data/ai_access/ai_access.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/search/bill_search.dart' show billTypeNames;
+import '../../ui/ui.dart';
 import '../shared/money_format.dart';
 
 /// 权限的名称、说明和风险。风险为 null 表示不需要单独提醒。
@@ -23,15 +24,44 @@ const aiPermissionText = <String, (String, String, String?)>{
   AiPermission.dataTransfer: ('导入导出', '批量导入，导出账单', '可以一次写入大量账单，或取走整本账。'),
 };
 
+/// 灯下面的两个字。
+const aiPermissionTag = <String, String>{
+  AiPermission.billsRead: '账单',
+  AiPermission.assetsRead: '资产',
+  AiPermission.billsWrite: '记账',
+  AiPermission.catalogWrite: '分类',
+  AiPermission.delete: '删除',
+  AiPermission.assetsWrite: '账户',
+  AiPermission.booksManage: '账本',
+  AiPermission.membersManage: '成员',
+  AiPermission.dataTransfer: '进出',
+};
+
+/// 权限排成一排灯。[fixed] 里的现在不能改。
+List<FtLamp> aiLamps(
+  Iterable<String> shown,
+  Set<String> on, {
+  Set<String> fixed = const {},
+}) => [
+  for (final permission in shown)
+    FtLamp(
+      permission,
+      aiPermissionTag[permission]!,
+      on: on.contains(permission),
+      says: aiPermissionText[permission]!.$1,
+      fixed: fixed.contains(permission),
+    ),
+];
+
 enum AiPreset {
-  readOnly('只读', {AiPermission.billsRead}),
+  readOnly('只能看', {AiPermission.billsRead}),
   daily('日常记账', {
     AiPermission.billsRead,
     AiPermission.assetsRead,
     AiPermission.billsWrite,
     AiPermission.catalogWrite,
   }),
-  full('完全访问', {
+  full('全部放开', {
     AiPermission.billsRead,
     AiPermission.assetsRead,
     AiPermission.billsWrite,
@@ -42,7 +72,7 @@ enum AiPreset {
     AiPermission.membersManage,
     AiPermission.dataTransfer,
   }),
-  custom('自定义', {});
+  custom('自己挑', {});
 
   const AiPreset(this.label, this.permissions);
   final String label;
@@ -86,6 +116,10 @@ String aiBooksLabel(AiKey key, Map<String, String> names) {
       ? known.single
       : '${key.bookIds.length} 个账本';
 }
+
+/// “3月10日”，不是今年时带上年份。
+String aiDay(DateTime value, DateTime now) =>
+    value.year == now.year ? '${value.month}月${value.day}日' : aiDate(value);
 
 String aiDate(DateTime value) => '${value.year}年${value.month}月${value.day}日';
 

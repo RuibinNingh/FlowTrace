@@ -486,8 +486,8 @@ class _ManagementEditorState extends State<ManagementEditor> {
               ),
             ),
             children: [
-              Padding(
-                padding: ftPagePadding(context, top: FlowSpace.x4),
+              FtPad(
+                top: FlowSpace.x4,
                 child: Form(key: _form, child: _fields()),
               ),
             ],

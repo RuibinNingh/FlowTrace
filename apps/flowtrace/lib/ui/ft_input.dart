@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import 'flow_tokens.dart';
 import 'ft_controls.dart';
-import 'ft_feedback.dart';
 
 /// 备注输入框：默认一行，随内容长到五行，再多就在框内滚动。
 /// 回车换行，Ctrl+回车（或 ⌘+回车）触发 [onSubmit]。
@@ -218,58 +217,6 @@ class FtConditionChip extends StatelessWidget {
                 semanticLabel: '去掉条件 $label',
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 只读的一项内容加“复制”：地址、密钥。内容完整显示，可以选中。
-class FtCopyField extends StatelessWidget {
-  const FtCopyField({required this.label, required this.value, super.key});
-  final String label, value;
-
-  Future<void> _copy(BuildContext context) async {
-    try {
-      await Clipboard.setData(ClipboardData(text: value));
-      if (context.mounted) showFtToast(context, '已复制$label');
-    } catch (_) {
-      if (context.mounted) showFtToast(context, '没能复制，请选中文字后手动复制。');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: t.line)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: FlowText.label.copyWith(color: t.ink2)),
-                const SizedBox(height: FlowSpace.x1),
-                SelectableText(
-                  value,
-                  style: FlowText.body.copyWith(
-                    color: t.ink,
-                    fontFeatures: FlowText.tabular,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: FlowSpace.x3),
-          FtButton.quiet(
-            '复制',
-            icon: Icons.copy_rounded,
-            onPressed: () => _copy(context),
           ),
         ],
       ),

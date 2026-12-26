@@ -62,19 +62,18 @@ class _AiKeyCreatePageState extends State<AiKeyCreatePage> {
     _preset = AiPreset.of(_permissions, allBooks: _all);
   });
 
-  void _pickBook(String? id) => setState(() {
-    if (id == null) {
-      _all = true;
-    } else if (_all) {
-      _all = false;
-      _books
-        ..clear()
-        ..add(id);
-    } else if (!_books.remove(id)) {
-      _books.add(id);
-    }
+  void _pickBook(String id, bool on) => setState(() {
+    on ? _books.add(id) : _books.remove(id);
+  });
+
+  void _pickAll(bool on) => setState(() {
+    _all = on;
     _preset = AiPreset.of(_permissions, allBooks: _all);
   });
+
+  bool _waiting(String permission) =>
+      permission == AiPermission.delete &&
+      _permissions.intersection(AiPermission.editing).isEmpty;
 
   Future<_Created> _send([String? password]) => widget.ai.create(
     name: _name.text.trim().isEmpty ? 'AI 助手' : _name.text.trim(),
@@ -140,14 +139,48 @@ class _AiKeyCreatePageState extends State<AiKeyCreatePage> {
   Widget build(BuildContext context) {
     final created = _created;
     if (created != null) return _result(context, created);
-    final t = context.ft;
     final presets = [
       for (final preset in AiPreset.values)
         if (widget.grantable.toSet().containsAll(preset.permissions)) preset,
     ];
-    return FtPage(
-      title: '创建密钥',
+    return FtTopPage(
+      title: '连接 AI',
       listKey: const Key('ai-key-form'),
+      figure: FtTopFigure(
+        lead: _preset.label,
+        value: '${_permissions.length}',
+        unit: '项',
+        text: switch (_preset) {
+          AiPreset.readOnly => '只能看账单，什么都改不了',
+          AiPreset.daily => '能看、能记、能改，不能删',
+          AiPreset.full => '什么都能做，包括删除和导出整本账',
+          AiPreset.custom => '按你点亮的来',
+        },
+      ),
+      picture: FtLamps(
+        key: const Key('ai-lamps'),
+        lamps: aiLamps(
+          widget.grantable,
+          _permissions,
+          fixed: {
+            AiPermission.billsRead,
+            if (_waiting(AiPermission.delete)) AiPermission.delete,
+          },
+        ),
+        onToggle: (permission) => _toggle(permission as String),
+      ),
+      options: FtOptions<AiPreset>(
+        options: [
+          for (final preset in presets)
+            FtOption(
+              preset,
+              preset.label,
+              key: ValueKey('ai-preset-${preset.name}'),
+            ),
+        ],
+        selected: _preset,
+        onSelected: _choose,
+      ),
       bottom: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -164,68 +197,70 @@ class _AiKeyCreatePageState extends State<AiKeyCreatePage> {
         ],
       ),
       children: [
-        const FtSectionHeader('名称'),
-        Padding(
-          padding: ftPagePadding(context),
-          child: TextField(
-            key: const Key('ai-key-name'),
-            controller: _name,
-            maxLength: 60,
-            decoration: const InputDecoration(
-              hintText: '例如：书房电脑',
-              counterText: '',
-            ),
-          ),
-        ),
-        const FtSectionHeader('可以做什么'),
-        FtChipRow(
-          children: [
-            FtSegmented<AiPreset>(
-              segments: [for (final preset in presets) (preset, preset.label)],
-              selected: _preset,
-              onChanged: _choose,
-            ),
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                '它能做什么',
+                children: [
+                  for (final permission in widget.grantable)
+                    _permission(permission),
+                ],
+              ),
+            ],
+            [
+              FtBlock(
+                '这把密钥',
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: FlowSpace.x2),
+                    child: TextField(
+                      key: const Key('ai-key-name'),
+                      controller: _name,
+                      maxLength: 60,
+                      decoration: const InputDecoration(
+                        labelText: '名字',
+                        hintText: '例如：书房电脑',
+                        counterText: '',
+                      ),
+                    ),
+                  ),
+                  FtOptionItem<int>(
+                    title: '能用多久',
+                    value: _days,
+                    options: const [
+                      FtOption(30, '30 天'),
+                      FtOption(90, '90 天'),
+                      FtOption(365, '1 年'),
+                    ],
+                    onChanged: (days) => setState(() => _days = days),
+                  ),
+                ],
+              ),
+              FtBlock(
+                '能用哪些账本',
+                children: [
+                  for (final book in _bookList)
+                    FtSwitchItem(
+                      key: ValueKey('ai-book-${book.id}'),
+                      title: book.name,
+                      subtitle: book.role == 'viewer' ? '你在这个账本里只能查看' : null,
+                      value: _all || _books.contains(book.id),
+                      onChanged: _all ? null : (on) => _pickBook(book.id, on),
+                    ),
+                  FtSwitchItem(
+                    key: const Key('ai-book-all'),
+                    title: '全部账本',
+                    subtitle: '包括以后新建的',
+                    value: _all,
+                    onChanged: _pickAll,
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: FlowSpace.x3),
-        FtGroup(
-          children: [
-            for (final permission in widget.grantable) _permission(permission),
-          ],
-        ),
-        const FtSectionHeader('可以用哪些账本'),
-        for (final book in _bookList)
-          FtPickItem(
-            key: ValueKey('ai-book-${book.id}'),
-            title: book.name,
-            subtitle: book.role == 'viewer' ? '你在这个账本里只能查看' : null,
-            selected: !_all && _books.contains(book.id),
-            onTap: _preset == AiPreset.full ? null : () => _pickBook(book.id),
-          ),
-        FtPickItem(
-          key: const Key('ai-book-all'),
-          title: '全部账本',
-          subtitle: '包括以后新建的',
-          selected: _all,
-          onTap: () => _pickBook(null),
-        ),
-        const FtSectionHeader('有效期'),
-        FtChipRow(
-          children: [
-            FtSegmented<int>(
-              segments: const [(30, '30 天'), (90, '90 天'), (365, '1 年')],
-              selected: _days,
-              onChanged: (days) => setState(() => _days = days),
-            ),
-          ],
-        ),
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x5),
-          child: Text(
-            'AI 查到的账单内容会发给你连接的 AI 服务商。',
-            style: FlowText.captionSmall.copyWith(color: t.ink2),
-          ),
-        ),
+        const FtFoot('AI 查到的账会发给你连接的 AI 服务商。'),
       ],
     );
   }
@@ -233,9 +268,7 @@ class _AiKeyCreatePageState extends State<AiKeyCreatePage> {
   Widget _permission(String permission) {
     final (name, description, risk) = aiPermissionText[permission]!;
     final on = _permissions.contains(permission);
-    final waiting =
-        permission == AiPermission.delete &&
-        _permissions.intersection(AiPermission.editing).isEmpty;
+    final waiting = _waiting(permission);
     return FtSwitchItem(
       key: ValueKey('ai-permission-$permission'),
       title: name,
@@ -248,54 +281,36 @@ class _AiKeyCreatePageState extends State<AiKeyCreatePage> {
     );
   }
 
-  Widget _result(BuildContext context, _Created created) {
-    final t = context.ft;
-    return FtPage(
-      title: '密钥已创建',
-      listKey: const Key('ai-key-made'),
-      children: [
-        FtHeroBlock(
-          children: [
-            Text(
-              '「${created.key.name}」可以用了',
-              style: FlowText.leadSmall.copyWith(color: t.ink),
-            ),
-            const SizedBox(height: FlowSpace.x2),
-            Text(
-              '把下面两项填进你的 AI 客户端。密钥只显示这一次，离开页面后就看不到了。',
-              style: FlowText.caption.copyWith(color: t.ink2),
-            ),
-          ],
-        ),
-        Padding(
-          padding: ftPagePadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FtCopyField(label: '地址', value: '${widget.ai.address}'),
-              FtCopyField(
-                key: const Key('ai-key-secret'),
-                label: '密钥',
-                value: created.secret,
-              ),
-              const SizedBox(height: FlowSpace.x3),
-              Text(
-                '客户端要求填写请求头时，名称写 Authorization，内容写 Bearer、一个空格，再加上密钥。',
-                style: FlowText.captionSmall.copyWith(color: t.ink2),
-              ),
-              const SizedBox(height: FlowSpace.x6),
-              FtButton(
-                '我已保存',
-                key: const Key('ai-key-saved'),
-                expand: true,
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
+  Widget _result(BuildContext context, _Created created) => FtTopPage(
+    title: '连接 AI',
+    listKey: const Key('ai-key-made'),
+    maxWidth: FlowLayout.readable,
+    figure: const FtTopFigure(lead: '密钥好了', text: '只显示这一次，离开后就看不到了'),
+    picture: FtLamps(lamps: aiLamps(AiPermission.all, created.key.permissions)),
+    bottom: FtActionBar(
+      button: FtButton(
+        '我存好了',
+        key: const Key('ai-key-saved'),
+        expand: true,
+        onPressed: () => Navigator.pop(context),
+      ),
+    ),
+    children: [
+      FtBlock(
+        '填进你的 AI 客户端',
+        note: created.key.name,
+        children: [
+          FtSecret(label: '地址', value: '${widget.ai.address}'),
+          FtSecret(
+            key: const Key('ai-key-secret'),
+            label: '密钥',
+            value: created.secret,
           ),
-        ),
-      ],
-    );
-  }
+        ],
+      ),
+      const FtFoot('客户端要填请求头时，名称写 Authorization，内容写 Bearer、一个空格，再加密钥。'),
+    ],
+  );
 }
 
 /// A lost answer may still have created a key nobody has seen.
@@ -434,7 +449,7 @@ class _FullAccessDialogState extends State<_FullAccessDialog> {
             onPressed: _busy ? null : () => Navigator.pop(context),
           ),
           FtButton.danger(
-            '创建完全访问密钥',
+            '创建这把密钥',
             key: const Key('ai-full-create'),
             busy: _busy,
             onPressed: _submit,

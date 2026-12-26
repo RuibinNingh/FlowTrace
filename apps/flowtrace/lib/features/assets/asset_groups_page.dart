@@ -165,24 +165,25 @@ class _AssetGroupsPageState extends State<AssetGroupsPage> {
             : _controller.loading
             ? const []
             : [
-                Padding(
-                  padding: ftPagePadding(context, top: 4, bottom: 16),
+                FtPad(
+                  top: 4,
+                  bottom: 16,
                   child: Text(
                     '分组只属于你。联网保存后就能把账户放进去；空分组会保留，还有账户的分组不能删。',
                     style: FlowText.caption.copyWith(color: t.ink2),
                   ),
                 ),
                 if (_controller.message != null)
-                  Padding(
-                    padding: ftPagePadding(context, bottom: 12),
+                  FtPad(
+                    bottom: 12,
                     child: Text(
                       _controller.message!,
                       style: FlowText.caption.copyWith(color: t.ink),
                     ),
                   ),
                 if (_controller.busy)
-                  Padding(
-                    padding: ftPagePadding(context, bottom: 8),
+                  FtPad(
+                    bottom: 8,
                     child: const LinearProgressIndicator(minHeight: 3),
                   ),
                 PendingAssetOperations(_controller),
@@ -212,8 +213,8 @@ class _AssetGroupsPageState extends State<AssetGroupsPage> {
                         ),
                     ],
                   ),
-                Padding(
-                  padding: ftPagePadding(context, top: 20),
+                FtPad(
+                  top: 20,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: FtButton.quiet(

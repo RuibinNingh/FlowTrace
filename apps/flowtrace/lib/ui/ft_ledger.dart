@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'flow_tokens.dart';
 import 'ft_controls.dart';
+import 'ft_rows.dart' show ftMarked;
 import 'ft_text.dart';
 
 /// 流水里的一笔：标题、分类小字、金额，一行写完。
@@ -23,11 +24,26 @@ class FtBillLine extends StatefulWidget {
     this.fresh = false,
     this.draft = false,
     this.dense = false,
+    this.tags = const [],
+    this.titleMarks = const [],
+    this.detailMarks = const [],
+    this.selected = false,
     this.onTap,
+    this.onLongPress,
     this.onSecondaryTapDown,
     super.key,
   });
   final String title, amount;
+
+  /// 用户贴的标签，搜索结果里显示，放不下时截断。
+  final List<String> tags;
+
+  /// 标题和小字里要标出来的 [起, 止) 位置：搜到的字。
+  final List<(int, int)> titleMarks, detailMarks;
+
+  /// 正在选几笔时，这一笔选上了。
+  final bool selected;
+  final VoidCallback? onLongPress;
 
   /// 标题后面的小字，通常是分类。
   final String? detail;
@@ -101,6 +117,7 @@ class _FtBillLineState extends State<FtBillLine>
       onSecondaryTapDown: widget.onSecondaryTapDown,
       child: InkWell(
         onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
         borderRadius: BorderRadius.circular(FlowRadius.segment),
         child: SizedBox(
           height: FtBillLine.heightOf(context, dense: widget.dense),
@@ -125,8 +142,12 @@ class _FtBillLineState extends State<FtBillLine>
                       child: Row(
                         children: [
                           Flexible(
-                            child: Text(
-                              widget.title,
+                            child: Text.rich(
+                              ftMarked(
+                                context,
+                                widget.title,
+                                widget.titleMarks,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style:
@@ -143,8 +164,8 @@ class _FtBillLineState extends State<FtBillLine>
                               constraints: BoxConstraints(
                                 maxWidth: box.maxWidth * .3,
                               ),
-                              child: Text(
-                                detail,
+                              child: Text.rich(
+                                ftMarked(context, detail, widget.detailMarks),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: FlowText.caption.copyWith(
@@ -152,6 +173,10 @@ class _FtBillLineState extends State<FtBillLine>
                                 ),
                               ),
                             ),
+                          ],
+                          for (final tag in widget.tags) ...[
+                            const SizedBox(width: 6),
+                            Flexible(child: FtTag('#$tag')),
                           ],
                           if (widget.tag case final tag?) ...[
                             const SizedBox(width: 6),

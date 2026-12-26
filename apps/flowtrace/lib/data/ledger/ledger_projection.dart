@@ -758,7 +758,82 @@ final class LedgerProjection {
     };
   }
 
+  /// What moved each of the user's own accounts, for reading only. One missing
+  /// or unreadable bill leaves an account incomplete, never a guess.
+  Map<String, LedgerMovements> movements(Map<String, LedgerBalance> balances) {
+    final result = <String, List<LedgerMovement>>{
+      for (final row in local.values)
+        if (row.entityType == 'account' &&
+            !row.deleted &&
+            row.scopeId == space.userId)
+          row.entityId: [],
+    };
+    void add(String bill, Object? day, List<FinancialPosting> postings) {
+      for (final posting in postings) {
+        result[posting.accountId]?.add((
+          billId: bill,
+          day: day as String,
+          minor: posting.money.minor,
+        ));
+      }
+    }
+
+    for (final row in local.values) {
+      if (row.entityType != 'bill' || row.deleted) continue;
+      try {
+        final payload = payloads[row.entityId]!;
+        final postings = payload['preserve_hidden_financial_links'] == true
+            ? confirmedPostings(row.entityId)
+            : currentPostings(row.entityId) ?? confirmedPostings(row.entityId);
+        if (postings != null) {
+          add(row.entityId, payload['business_date'], postings);
+        }
+      } on Object {
+        // Left out here, so the sum below does not match either.
+      }
+    }
+    // Own movements in books that can no longer be read.
+    for (final source in shadowIndex.values) {
+      if (source.scopeId != space.userId ||
+          source.entityType != 'bill' ||
+          source.deleted ||
+          local.containsKey(source.entityId)) {
+        continue;
+      }
+      try {
+        final data = ledgerObject(jsonDecode(source.dataJson));
+        if (data['projection_kind'] != 'bill_private_finance') continue;
+        add(
+          source.entityId,
+          data['business_date'],
+          (data['entries'] as List).map(postingFromJson).toList(),
+        );
+      } on Object {
+        // As above.
+      }
+    }
+    bool complete(String id, List<LedgerMovement> list) {
+      try {
+        final opening = Money.fromJson(payloads[id]!['opening']);
+        final balance = balances[id]?.value;
+        return balance != null &&
+            opening.currency == balance.currency &&
+            opening.currencyScale == balance.currencyScale &&
+            list.fold(opening.minor, (sum, entry) => sum + entry.minor) ==
+                balance.minor;
+      } on Object {
+        return false;
+      }
+    }
+
+    return {
+      for (final MapEntry(:key, :value) in result.entries)
+        key: (complete: complete(key, value), list: List.unmodifiable(value)),
+    };
+  }
+
   LedgerView view(LedgerQuery query) {
+    final current = balances();
     final entities = <LedgerEntity>[];
     for (final row in local.values) {
       final payload = payloads[row.entityId]!, ops = operations(row.entityId);
@@ -903,7 +978,8 @@ final class LedgerProjection {
       tags: filtered('tag'),
       accounts: filtered('account'),
       bills: filtered('bill'),
-      balances: balances(),
+      balances: current,
+      movements: query.includeMovements ? movements(current) : const {},
       scopeRoles: roles,
       issue: issues.isNotEmpty ? 'data.unavailable' : null,
     );

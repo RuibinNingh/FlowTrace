@@ -167,7 +167,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: SingleChildScrollView(
+              body: SizedBox(
                 child: BudgetView(
                   app: app,
                   space: app.space!,
@@ -175,20 +175,23 @@ void main() {
                   view: view,
                   query: query,
                   report: report,
+                  today: '2026-11-15',
                 ),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('限额 90,071,992,547,409.93'), findsOneWidget);
-        expect(find.text('限额 123.00'), findsOneWidget);
+        expect(find.text('90,071,992,547,409.93'), findsOneWidget);
+        expect(find.text('还剩 123.00'), findsOneWidget);
         await app.preferences.update(
           app.preferences.value.copyWith(hideAmounts: true),
         );
         await tester.pumpAndSettle();
         expect(find.text('预算金额已隐藏'), findsOneWidget);
-        expect(find.byType(FtMeter), findsNothing);
+        expect(find.byType(FtPlanBand), findsNothing);
+        expect(find.byType(FtMiniBand), findsNothing);
+        expect(find.textContaining('123.00'), findsNothing);
         expect(find.textContaining('90,071,992,547,409.93'), findsNothing);
         expect(
           (await app.repository.pending(

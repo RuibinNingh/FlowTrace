@@ -36,8 +36,12 @@ final class MutationRig {
     'mapping_hash': mappingHash,
     'row_count': 0,
     'error_count': errors,
-    'requirements_version': released || source.status == 'cancelled' ? null : source.version,
-    'requirements_hash': released || source.status == 'cancelled' ? null : emptyHash,
+    'requirements_version': released || source.status == 'cancelled'
+        ? null
+        : source.version,
+    'requirements_hash': released || source.status == 'cancelled'
+        ? null
+        : emptyHash,
     'requirements_count': 0,
     if (source.status == 'cancelled') 'parse_job_id': null,
     'preview_hash':
@@ -104,12 +108,23 @@ final class MutationRig {
             : dataToolsObject(jsonDecode(bodyJson));
         if (bodyJson != null) (bodies[name] ??= []).add(bodyJson);
         if (name == 'discard' && method == 'POST') {
-          if ({'applying', 'applied', 'undoing', 'undone'}.contains(source.status) ||
-              incoming['batch_id'] != source.batchId || incoming['source_sha256'] != source.hash ||
+          if ({
+                'applying',
+                'applied',
+                'undoing',
+                'undone',
+              }.contains(source.status) ||
+              incoming['batch_id'] != source.batchId ||
+              incoming['source_sha256'] != source.hash ||
               incoming['sync_epoch'] != source.epoch ||
               !(incoming['stage_version'] == source.version ||
-                source.status == 'cancelled' && incoming['stage_version'] == source.version - 1)) {
-            throw const ApiFailure('import_stage_version_changed', 'discard conflict', status: 409);
+                  source.status == 'cancelled' &&
+                      incoming['stage_version'] == source.version - 1)) {
+            throw const ApiFailure(
+              'import_stage_version_changed',
+              'discard conflict',
+              status: 409,
+            );
           }
           if (source.status != 'cancelled') {
             source.version++;
@@ -119,7 +134,11 @@ final class MutationRig {
           }
           if (lostDiscard) {
             lostDiscard = false;
-            throw const ApiFailure('network_unavailable', 'lost discard', offline: true);
+            throw const ApiFailure(
+              'network_unavailable',
+              'lost discard',
+              offline: true,
+            );
           }
           return status;
         }

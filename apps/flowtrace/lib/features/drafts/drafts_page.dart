@@ -51,66 +51,65 @@ class DraftsPage extends StatelessWidget {
         : identity.account != null
         ? '离线，联网后需要重新登录'
         : '备注保存在本机，登录后可记账和同步';
-    return Scaffold(
-      appBar: FtTopBar(
-        title: '随手备注',
-        actions: [
-          IconButton(
-            tooltip: '设置',
-            key: const Key('open-settings'),
-            onPressed: () => Navigator.pushNamed(context, '/settings'),
-            icon: const Icon(Icons.tune_rounded),
+    final drafts = controller.drafts;
+    return FtTopPage(
+      title: '随手备注',
+      maxWidth: FlowLayout.readable,
+      actions: [
+        IconButton(
+          tooltip: '设置',
+          key: const Key('open-settings'),
+          onPressed: () => Navigator.pushNamed(context, '/settings'),
+          icon: const Icon(Icons.tune_rounded),
+        ),
+      ],
+      figure: FtTopFigure(
+        lead: drafts.isEmpty ? '想到就记' : '记着',
+        value: drafts.isEmpty ? '' : '${drafts.length}',
+        unit: drafts.isEmpty ? null : '条',
+        text: '金额和分类以后再补',
+      ),
+      bottom: FtActionBar(
+        button: Tooltip(
+          message: '新建草稿',
+          child: FtButton(
+            '写一条',
+            key: const Key('new-draft'),
+            expand: true,
+            onPressed: () => _edit(context),
           ),
-        ],
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 120),
-        children: [
-          FtReadable(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (identity != null)
-                  FtBanner(
-                    message: identity.account == null
-                        ? status!
-                        : '${identity.account!.username} · $status',
-                    action: identity.online ? '管理账号' : '登录',
-                    onAction: () => Navigator.pushNamed(context, '/account'),
-                  ),
-                if (controller.drafts.isEmpty)
-                  const FtEmpty(title: '还没有草稿', message: '想到就记，金额和分类以后再补。')
-                else ...[
-                  FtSectionHeader(
-                    '本机备注',
-                    caption: '${controller.drafts.length} 条',
-                  ),
-                  for (final draft in controller.drafts)
-                    FtLedgerRow(
-                      key: ValueKey('draft-${draft.id}'),
-                      title: draft.body.split('\n').first,
-                      subtitle: '保存在这台设备上 · 还没记入账本',
-                      onTap: () => _edit(context, draft),
-                      trailing: IconButton(
-                        tooltip: '删除草稿',
-                        icon: Icon(Icons.delete_outline_rounded, color: t.ink2),
-                        onPressed: () => _delete(context, draft),
-                      ),
-                    ),
-                ],
-              ],
-            ),
+      children: [
+        if (identity != null)
+          FtBanner(
+            message: identity.account == null
+                ? status!
+                : '${identity.account!.username} · $status',
+            action: identity.online ? '管理账号' : '登录',
+            onAction: () => Navigator.pushNamed(context, '/account'),
           ),
-        ],
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('new-draft'),
-        tooltip: '新建草稿',
-        onPressed: () => _edit(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('写一条'),
-      ),
+        if (drafts.isEmpty)
+          const FtEmpty(title: '还没有草稿', message: '先写一句话，登录后再记成账。')
+        else
+          FtBlock(
+            '本机备注',
+            note: '只在这台设备上',
+            children: [
+              for (final draft in drafts)
+                FtLedgerRow(
+                  key: ValueKey('draft-${draft.id}'),
+                  title: draft.body.split('\n').first,
+                  onTap: () => _edit(context, draft),
+                  trailing: IconButton(
+                    tooltip: '删除草稿',
+                    icon: Icon(Icons.delete_outline_rounded, color: t.ink2),
+                    onPressed: () => _delete(context, draft),
+                  ),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }

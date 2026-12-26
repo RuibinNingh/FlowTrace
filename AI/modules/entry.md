@@ -11,7 +11,7 @@
 
 2026-12-26 流水和记一笔按[设计规范第二版](../plans/ux-overhaul/design-spec.md)重做，见[本次记录](../logs/2026-12-26_ui-v2-client.md)。以下各段中与此不同的旧界面描述以本段为准。
 
-- **流水**（`home_ledger_tab.dart`、`pulse_view.dart`、`pulse_builder.dart`、`month_pulse.dart`）：顶部蓝色块显示本期支出、和上期同一天的比较、累计走势线、预算线和分类行。拖动走势线与滚动账单互相跟随。数字全部来自 `LedgerReportingService.readAll/watchAll`，按分类筛选也走同一投影，不另算金额。月起始日不是 1 号时，宽屏三栏的标题写实际日期。同一天内的顺序沿用原规则（按编号），不按时间。
+- **流水**（`home_ledger_tab.dart`、`pulse_view.dart`、`pulse_builder.dart`、`month_pulse.dart`）：顶部蓝色块显示本期支出、和上期同一天的比较、累计走势线、预算线和分类行。拖动走势线与滚动账单互相跟随。数字全部来自 `LedgerReportingService.watchReading`：账本读一次得到 `LedgerReading`，换分类或月份从中计算，账本变化时重读；按分类筛选也走同一投影，不另算金额。月起始日不是 1 号时，宽屏三栏的标题写实际日期。同一天内的顺序沿用原规则（按编号），不按时间。
 - **外壳**：宽屏改为顶部一行导航，去掉左侧栏；“从钱迹导入”在「我的」。
 - **记一笔**（`entry_page.dart`、`entry_boards.dart`、`entry_habits.dart`、`entry_preview.dart`、`entry_route.dart`）：手机和电脑都是一张写明名字的表。电脑上是浮在流水上的卡片，打开时切到「流水」并跟到草稿所在的月份。没选分类时按以前同样备注的账猜一个，手动选过就不再猜。“常记”把以前那笔的分类和账户带过来。改币种保留已输入的金额。
 - **标签**：去掉备注里的 `#文字` 语法，改在「标签」板里选或新建，名字开头的 `#` 会去掉。新标签仍与账单在同一次 `saveBatch` 保存。

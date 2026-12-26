@@ -107,6 +107,11 @@ Future<void> _homeMount(
   await tester.pumpAndSettle();
 }
 
+final _row = find.descendant(
+  of: find.byKey(const ValueKey('bill-$_bill')),
+  matching: find.byType(FtBillLine),
+);
+
 String _spent(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('home-expense'))).data!;
 
@@ -261,9 +266,7 @@ void main() {
         await _homeMount(tester, app);
         expect(find.byKey(const Key('home-desktop-shell')), findsOneWidget);
         expect(find.byKey(const Key('home-desktop-panes')), findsOneWidget);
-        final row = tester.widget<FtBillLine>(
-          find.byKey(const ValueKey('bill-$_bill')),
-        );
+        final row = tester.widget<FtBillLine>(_row);
         expect(row.title, '朋友聚餐备注');
         expect(row.detail, '餐饮 / 晚餐');
         expect(row.leading, isNull);
@@ -310,12 +313,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(_spent(tester), contains('••••'));
         // The weight of the letters must not tell the size either.
-        expect(
-          tester
-              .widget<FtBillLine>(find.byKey(const ValueKey('bill-$_bill')))
-              .yuan,
-          0,
-        );
+        expect(tester.widget<FtBillLine>(_row).yuan, 0);
         expect(find.byType(FtTrace), findsNothing);
         expect(find.text('••••'), findsWidgets);
         final semanticsText = tester
@@ -414,4 +412,57 @@ void main() {
       }
     },
   );
+
+  testWidgets('我的 switches the book and moves the month start, with undo', (
+    tester,
+  ) async {
+    final app = (await tester.runAsync(_homeFixture))!;
+    const other = 'bc000000-0000-4000-8000-000000000001';
+    await tester.runAsync(
+      () => app.ledger.save(
+        app.space!,
+        entityType: 'book',
+        entityId: other,
+        scopeId: app.space!.userId,
+        payload: {
+          'name': '旅行',
+          'currency': 'CNY',
+          'timezone': 'Asia/Shanghai',
+          'month_start_day': 1,
+          'show_assets': true,
+        },
+      ),
+    );
+    Future<Object?> start(String id) async => (await tester.runAsync(
+      () => app.ledger.read(app.space!),
+    ))!.find('book', id)!.payload['month_start_day'];
+    try {
+      await _homeMount(tester, app, width: 390);
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('me-book-$other')));
+      await tester.pumpAndSettle();
+      final from = find.byKey(const Key('me-month-start'));
+      await tester.ensureVisible(from);
+      await tester.pumpAndSettle();
+      await tester.tap(from);
+      await tester.pumpAndSettle();
+      final day = find.descendant(
+        of: find.byType(FtDayPick),
+        matching: find.text('15'),
+      );
+      await tester.ensureVisible(day);
+      await tester.pumpAndSettle();
+      await tester.tap(day);
+      await tester.pumpAndSettle();
+      expect(find.text('旅行每月从 15 日算起'), findsOneWidget);
+      expect((await start(other), await start(bookId)), (15, 1));
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(await start(other), 1);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await _closeHome(tester, app);
+    }
+  });
 }

@@ -33,6 +33,23 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
   final _page = GlobalKey<DataToolsPageState>();
   AppController get app => widget.app;
 
+  /// 顶上那排柱线和“会带走几笔”用的账。
+  Stream<LedgerView>? _ledger;
+  String? _ledgerSpace;
+  Stream<LedgerView>? _watch() {
+    final space = app.space;
+    if (space?.id != _ledgerSpace) {
+      _ledgerSpace = space?.id;
+      _ledger = space == null
+          ? null
+          : app.ledger.watch(
+              space,
+              query: const LedgerQuery(includeArchived: true),
+            );
+    }
+    return _ledger;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -420,55 +437,62 @@ class _AppDataToolsPageState extends State<AppDataToolsPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: app,
     builder: (context, _) => _authorityKey() == null
-        ? const FtPage(
+        ? const FtTopPage(
             title: '导入与导出',
+            figure: FtTopFigure(lead: '现在离线', text: '连上服务器才能导入或导出'),
             children: [
               FtEmpty(title: '联网并登录后才能导入或导出', message: '没做完的导入会保留，登录后可以接着做。'),
             ],
           )
-        : DataToolsPage(
-            key: _page,
-            repository: app.dataTools,
-            captureLease: _capture,
-            loadCatalog: _catalog,
-            onMutation: _changed,
-            authority: app,
-            authorityKey: _authorityKey,
-            hideAmounts: app.preferences.value.hideAmounts,
-            onViewBills: (ids) {
-              final space = app.space;
-              if (!mounted || space == null || _authorityKey() == null) return;
-              Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) =>
-                      SearchPage(app: app, space: space, withinIds: ids),
-                ),
-              );
-            },
-            stageStore: app.stageImports,
-            captureStageLease: _captureStage,
-            refreshStageProjection: _stageChanged,
-            createResources: _createResources,
-            initialTab: ModalRoute.of(context)?.settings.arguments == 'export'
-                ? 1
-                : 0,
-            uploadImage: (lease, bytes, mediaType) async {
-              final captured = _attachmentLease(lease);
-              final transfer = await app.attachments();
-              lease.check();
-              final staged = await transfer.repository.stage(
-                lease.space,
-                lease.epoch,
-                lease.space.userId,
-                bytes,
-                mediaType: mediaType,
-              );
-              lease.check();
-              final uploaded = await transfer.upload(captured, staged.id);
-              lease.check();
-              return uploaded.id;
-            },
+        : StreamBuilder<LedgerView>(
+            stream: _watch(),
+            builder: (context, snapshot) => DataToolsPage(
+              key: _page,
+              repository: app.dataTools,
+              captureLease: _capture,
+              loadCatalog: _catalog,
+              onMutation: _changed,
+              authority: app,
+              authorityKey: _authorityKey,
+              hideAmounts: app.preferences.value.hideAmounts,
+              preferences: app.preferences.value,
+              ledger: snapshot.data,
+              onViewBills: (ids) {
+                final space = app.space;
+                if (!mounted || space == null || _authorityKey() == null)
+                  return;
+                Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        SearchPage(app: app, space: space, withinIds: ids),
+                  ),
+                );
+              },
+              stageStore: app.stageImports,
+              captureStageLease: _captureStage,
+              refreshStageProjection: _stageChanged,
+              createResources: _createResources,
+              initialTab: ModalRoute.of(context)?.settings.arguments == 'export'
+                  ? 1
+                  : 0,
+              uploadImage: (lease, bytes, mediaType) async {
+                final captured = _attachmentLease(lease);
+                final transfer = await app.attachments();
+                lease.check();
+                final staged = await transfer.repository.stage(
+                  lease.space,
+                  lease.epoch,
+                  lease.space.userId,
+                  bytes,
+                  mediaType: mediaType,
+                );
+                lease.check();
+                final uploaded = await transfer.upload(captured, staged.id);
+                lease.check();
+                return uploaded.id;
+              },
+            ),
           ),
   );
 }

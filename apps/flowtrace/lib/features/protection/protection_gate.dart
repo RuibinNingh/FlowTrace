@@ -117,93 +117,78 @@ class _UnlockViewState extends State<_UnlockView> {
     final cooldown =
         controller.retryAfter.inSeconds +
         (controller.retryAfter.inMilliseconds % 1000 == 0 ? 0 : 1);
-    return Material(
-      color: context.ft.ground,
-      child: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(
-                    Icons.lock_outline_rounded,
-                    size: 52,
-                    color: context.ft.accent,
+    return FtTopPage(
+      title: '流迹',
+      back: false,
+      maxWidth: 540,
+      figure: const FtTopFigure(
+        lead: '锁上了',
+        text: '输入这台设备的密码，接着记账',
+        inline: false,
+      ),
+      picture: const FtSweep(),
+      children: [
+        FtPad(
+          top: FlowSpace.x5,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (controller.ready &&
+                  controller.enabled &&
+                  controller.available) ...[
+                TextField(
+                  key: const Key('protection-unlock-password'),
+                  controller: _password,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  maxLength: 128,
+                  enabled: !controller.busy && cooldown == 0,
+                  decoration: const InputDecoration(
+                    labelText: '本机保护密码',
+                    counterText: '',
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    '流迹已锁定',
-                    textAlign: TextAlign.center,
-                    style: FlowText.lead,
-                  ),
-                  const SizedBox(height: 10),
-                  const Text('请输入这台设备的保护密码。', textAlign: TextAlign.center),
-                  const SizedBox(height: 24),
-                  if (controller.ready &&
-                      controller.enabled &&
-                      controller.available) ...[
-                    TextField(
-                      key: const Key('protection-unlock-password'),
-                      controller: _password,
-                      obscureText: true,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      maxLength: 128,
-                      enabled: !controller.busy && cooldown == 0,
-                      decoration: const InputDecoration(
-                        labelText: '本机保护密码',
-                        counterText: '',
-                      ),
-                      onSubmitted: (_) => _unlock(),
-                    ),
-                    const SizedBox(height: 16),
-                    FtButton(
-                      cooldown > 0 ? '$cooldown秒后重试' : '解锁',
-                      busy: controller.busy,
-                      key: const Key('protection-unlock'),
-                      onPressed: controller.busy || cooldown > 0
-                          ? null
-                          : _unlock,
-                    ),
-                  ],
-                  if (controller.error != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      controller.error!,
-                      key: const Key('protection-error'),
-                      style: TextStyle(color: context.ft.danger),
-                    ),
-                  ],
-                  if (controller.draftWarning != null) ...[
-                    const SizedBox(height: 12),
-                    Text(controller.draftWarning!),
-                  ],
-                  if (!controller.ready ||
-                      !controller.enabled ||
-                      !controller.available) ...[
-                    const SizedBox(height: 16),
-                    FtButton.quiet(
-                      '重新读取保护设置',
-                      key: const Key('protection-retry-load'),
-                      onPressed: controller.busy ? null : controller.initialize,
-                    ),
-                  ],
-                  const SizedBox(height: 24),
-                  Text(
-                    '本机锁只遮挡屏幕，不加密账单。忘记密码请联系维护者。清除应用或网站数据会丢失未同步的账单。',
-                    textAlign: TextAlign.center,
-                    style: FlowText.caption.copyWith(color: context.ft.ink2),
-                  ),
-                ],
+                  onSubmitted: (_) => _unlock(),
+                ),
+                const SizedBox(height: 16),
+                FtButton(
+                  cooldown > 0 ? '$cooldown秒后重试' : '解锁',
+                  busy: controller.busy,
+                  key: const Key('protection-unlock'),
+                  onPressed: controller.busy || cooldown > 0 ? null : _unlock,
+                ),
+              ],
+              if (controller.error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  controller.error!,
+                  key: const Key('protection-error'),
+                  style: TextStyle(color: context.ft.danger),
+                ),
+              ],
+              if (controller.draftWarning != null) ...[
+                const SizedBox(height: 12),
+                Text(controller.draftWarning!),
+              ],
+              if (!controller.ready ||
+                  !controller.enabled ||
+                  !controller.available) ...[
+                const SizedBox(height: 16),
+                FtButton.quiet(
+                  '重新读取保护设置',
+                  key: const Key('protection-retry-load'),
+                  onPressed: controller.busy ? null : controller.initialize,
+                ),
+              ],
+              const SizedBox(height: FlowSpace.x6),
+              Text(
+                '只挡住屏幕，不会加密账单。忘了密码请找维护者；清除应用或网站数据，会丢掉还没同步的账。',
+                style: FlowText.caption.copyWith(color: context.ft.ink2),
               ),
-            ),
+            ],
           ),
         ),
-      ),
+      ],
     );
   }
 }

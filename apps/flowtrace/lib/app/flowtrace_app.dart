@@ -8,6 +8,7 @@ import '../features/ai_access/ai_access_page.dart';
 import '../features/drafts/drafts_page.dart';
 import '../features/home/home_page.dart';
 import '../features/settings/settings_page.dart';
+import '../features/shared/account_guard.dart';
 import '../features/data_tools/app_data_tools_page.dart';
 import '../features/identity/account_page.dart';
 import '../features/diagnostics/client_diagnostics_page.dart';
@@ -220,7 +221,7 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
           if (controller.identity != null)
             '/ai-access': (context) {
               final book = ModalRoute.of(context)?.settings.arguments;
-              return AiAccountGuard(
+              return AccountGuard(
                 app: controller,
                 title: '连接 AI',
                 builder: (_) => AiAccessPage(

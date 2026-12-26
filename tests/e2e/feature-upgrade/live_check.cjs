@@ -132,14 +132,14 @@ async function ai() {
   await click('我的');
   await click(/^连接 AI/);
   await see(/还没有密钥/);
-  await click('创建密钥');
-  await see(/可以做什么/);
+  await click('连接一个 AI');
+  await see(/它能做什么/);
   await type(/例如|名称/, '书房电脑').catch(async () => {
     await page.getByRole('textbox').first().click();
     await page.keyboard.insertText('书房电脑');
   });
   await pic('6-key-form');
-  const full = page.getByRole('radio', { name: '完全访问' }).or(page.getByRole('button', { name: '完全访问' })).or(page.getByRole('tab', { name: '完全访问' })).first();
+  const full = page.getByRole('radio', { name: '全部放开' }).or(page.getByRole('button', { name: '全部放开' })).or(page.getByRole('tab', { name: '全部放开' })).first();
   await full.click();
   await nap(400);
   await click('创建密钥');
@@ -153,7 +153,7 @@ async function ai() {
   await see(/这把密钥有这些风险/);
   await pic('8-risk');
   await click('我知道了，创建');
-  await see(/密钥已创建/);
+  await see(/密钥好了/);
   for (const i of [0, 1]) { await page.getByRole('button', { name: '复制', exact: true }).nth(i).click(); await nap(400); }
   const copied = await page.evaluate(() => window.ftCopied);
   key = copied[1] || '';
@@ -177,9 +177,9 @@ async function ai() {
   assert.equal(after.total_count, 1);
   ok('用这把密钥查账和记账');
 
-  await click('我已保存');
+  await click('我存好了');
   await see(/书房电脑/);
-  await click(/^操作记录/);
+  await see(/AI 改过什么/);
   await see(/AI 咖啡/);
   await pic('9-log');
   await home();
@@ -188,12 +188,11 @@ async function ai() {
   await pic('10-ai-bill');
   await click('我的');
   await click(/^连接 AI/);
-  await click(/^操作记录/);
+  await see(/AI 咖啡/);
   await click('撤销');
   await see(/已撤销/);
   await pic('11-undone');
   assert.equal((await tool('search_bills', { text: 'AI 咖啡' })).total_count, 0);
-  await click('返回');
   await click(/^书房电脑/);
   await click('停用这把密钥');
   await click('停用');
@@ -207,7 +206,7 @@ async function ai() {
 
 async function glass() {
   await click('我的');
-  await click(/^设置/);
+  await click(/^更多设置/);
   const toggle = page.getByRole('switch', { name: /液态玻璃/ }).first();
   const reveal = async () => {
     await toggle.scrollIntoViewIfNeeded().catch(() => {});

@@ -23,8 +23,8 @@ export 'stage_import_flow.dart'
         StageImportStep;
 export 'stage_import_views.dart' show ImportRecordEntry;
 
-/// 从钱迹导入（完整导入）。Three steps 选择文件 → 核对分类 → 确认导入, then
-/// 完成. All decisions live in [StageImportFlow]; this widget only renders the
+/// 从钱迹导入（完整导入）的整页。Three steps 选文件 → 分类 → 确认, then done.
+/// All decisions live in [StageImportFlow]; this widget only renders the
 /// current step and forwards taps.
 class StageImportPanel extends StatefulWidget {
   const StageImportPanel({
@@ -47,6 +47,9 @@ class StageImportPanel extends StatefulWidget {
     this.onUnsupported,
     this.onDone,
     this.visible = true,
+    this.actions = const [],
+    this.banner,
+    this.history,
   });
   final StageImportStore store;
   final FutureOr<StageImportLease> Function() captureLease;
@@ -73,6 +76,13 @@ class StageImportPanel extends StatefulWidget {
   /// “查看这些账单” / “返回”. Defaults to closing the page.
   final VoidCallback? onDone;
   final bool visible;
+
+  /// 标题行里“更多”前面的操作，和正文最前面的提示。
+  final List<Widget> actions;
+  final Widget? banner;
+
+  /// 还没选文件时顶上画的账。
+  final Widget? history;
   @override
   State<StageImportPanel> createState() => StageImportPanelState();
 }
@@ -266,8 +276,8 @@ class StageImportPanelState extends State<StageImportPanel>
       books: books,
       footer: flow.sourceBooksComplete
           ? null
-          : Padding(
-              padding: ftPagePadding(context, top: FlowSpace.x2),
+          : FtPad(
+              top: FlowSpace.x2,
               child: Builder(
                 builder: (sheet) => FtTextAction(
                   flow.sourceBooksPage == null ? '读取文件里的账本' : '继续读取文件里的账本',
@@ -374,49 +384,50 @@ class StageImportPanelState extends State<StageImportPanel>
     return entries;
   }
 
-  Widget _header(BuildContext context) {
+  Widget _more() {
     final step = flow.step;
-    final showSteps = !{
-      StageImportStep.loading,
-      StageImportStep.unsupported,
-    }.contains(step);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        FlowSpace.page(context),
-        FlowSpace.x2,
-        FlowSpace.page(context) - FlowSpace.x3,
-        0,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: showSteps
-                ? FtStepBar(
-                    steps: const ['选择文件', '核对分类', '确认导入'],
-                    current: flow.stepIndex,
-                  )
-                : const SizedBox.shrink(),
-          ),
-          if (showSteps)
-            FtMenuButton<String>(
-              key: const Key('import-menu'),
-              tooltip: '更多',
-              icon: const Icon(Icons.more_horiz_rounded),
-              enabled: !flow.busy,
-              onSelected: _menu,
-              itemBuilder: (context) => [
-                if (flow.selected != null)
-                  const PopupMenuItem(value: 'change', child: Text('换一个文件')),
-                if (step == StageImportStep.choose)
-                  const PopupMenuItem(value: 'format', child: Text('指定文件格式')),
-                const PopupMenuItem(value: 'copy', child: Text('复制诊断信息')),
-                if (flow.canDiscard)
-                  const PopupMenuItem(value: 'discard', child: Text('放弃这次导入')),
-              ],
-            ),
-        ],
-      ),
+    return FtMenuButton<String>(
+      key: const Key('import-menu'),
+      tooltip: '更多',
+      icon: const Icon(Icons.more_horiz_rounded),
+      enabled: !flow.busy,
+      onSelected: _menu,
+      itemBuilder: (context) => [
+        if (flow.selected != null)
+          const PopupMenuItem(value: 'change', child: Text('换一个文件')),
+        if (step == StageImportStep.choose)
+          const PopupMenuItem(value: 'format', child: Text('指定文件格式')),
+        const PopupMenuItem(value: 'copy', child: Text('复制诊断信息')),
+        if (flow.canDiscard)
+          const PopupMenuItem(value: 'discard', child: Text('放弃这次导入')),
+      ],
     );
+  }
+
+  static const _steps = [
+    FtOption(0, '选文件'),
+    FtOption(1, '分类'),
+    FtOption(2, '确认'),
+  ];
+
+  /// 三步里现在是第几步；点“选文件”可以换一个，其他步要按顺序来。
+  void _toStep(int step) {
+    final now = flow.stepIndex;
+    if (step == now || flow.busy) return;
+    if (step == 0) {
+      flow.startOver();
+    } else if (step == 2 && flow.mappingComplete) {
+      flow.confirmMapping();
+    } else {
+      showFtToast(
+        context,
+        step < now
+            ? '分类已经定了，要重新对就换个文件再来'
+            : now == 0
+            ? '先选一个文件'
+            : '还有没选好的分类',
+      );
+    }
   }
 
   @override
@@ -446,15 +457,36 @@ class StageImportPanelState extends State<StageImportPanel>
       onDone: _done,
       hideAmounts: widget.hideAmounts,
       onMoreRecords: widget.onMoreRecords,
+      history: widget.history,
     ).build();
-    return Column(
-      children: [
-        FtReadable(child: _header(context)),
-        if (flow.message != null)
-          FtReadable(
-            child: Padding(
-              padding: const EdgeInsets.only(top: FlowSpace.x3),
-              child: FtBanner(
+    final step = flow.step;
+    final waiting = {
+      StageImportStep.loading,
+      StageImportStep.unsupported,
+    }.contains(step);
+    return FtTopPage(
+      title: '导入',
+      listKey: const Key('import-scroll'),
+      controller: _scroll,
+      id: step == StageImportStep.applying ? StageImportStep.preview : step,
+      actions: [...widget.actions, if (!waiting) _more()],
+      figure: view.figure,
+      picture: view.picture,
+      options: waiting || flow.stepIndex > 2
+          ? null
+          : FtOptions<int>(
+              key: const Key('import-steps'),
+              options: _steps,
+              selected: flow.stepIndex,
+              onSelected: _toStep,
+            ),
+      bottom: view.bottom,
+      slivers: [
+        SliverList.list(
+          children: [
+            ?widget.banner,
+            if (flow.message != null)
+              FtBanner(
                 key: const Key('import-message'),
                 message: flow.message!,
                 danger: true,
@@ -463,31 +495,17 @@ class StageImportPanelState extends State<StageImportPanel>
                     ? flow.retryStatus
                     : null,
                 onClose: flow.canRetryStatus ? null : flow.dismissMessage,
-              ),
-            ),
-          )
-        else if (flow.notice != null)
-          FtReadable(
-            child: Padding(
-              padding: const EdgeInsets.only(top: FlowSpace.x3),
-              child: FtBanner(
+              )
+            else if (flow.notice != null)
+              FtBanner(
                 key: const Key('import-notice'),
                 message: flow.notice!,
                 onClose: flow.dismissMessage,
               ),
-            ),
-          ),
-        Expanded(
-          child: ListView(
-            key: const Key('import-scroll'),
-            controller: _scroll,
-            padding: const EdgeInsets.only(bottom: FlowSpace.x8),
-            children: [
-              for (final child in view.children) FtReadable(child: child),
-            ],
-          ),
+            ...view.children,
+          ],
         ),
-        if (view.bottom != null) FtReadable(child: view.bottom!),
+        ...view.slivers,
       ],
     );
   }

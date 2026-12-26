@@ -139,7 +139,9 @@ void main() {
     (tester) => run(tester, () async {
       await tester.enterText(_field, '发票');
       await tester.pumpAndSettle();
-      final row = tester.widget<FtLedgerRow>(_row(1));
+      final row = tester.widget<FtBillLine>(
+        find.descendant(of: _row(1), matching: find.byType(FtBillLine)),
+      );
       expect(row.title, '发票已开 …');
       expect(row.titleMarks, [(0, 2)]);
       expect(_row(2), findsNothing);
@@ -164,8 +166,12 @@ void main() {
     (tester) => run(tester, () async {
       await tester.enterText(_field, '餐饮 海鲜');
       await tester.pumpAndSettle();
-      expect(find.text('「UI合成账本」里没有找到'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('search-elsewhere-$_travel')));
+      expect(find.text('没有找到'), findsWidgets);
+      expect(find.textContaining('「UI合成账本」里没有'), findsOneWidget);
+      final other = find.byKey(const ValueKey('search-elsewhere-$_travel'));
+      await tester.ensureVisible(other);
+      await tester.pumpAndSettle();
+      await tester.tap(other);
       await tester.pumpAndSettle();
       expect(_row(4), findsOneWidget);
       // The category was looked up again among that book's categories.

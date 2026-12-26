@@ -1817,6 +1817,8 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       button: true,
       child: InkWell(
         key: key,
+        overlayColor: FtDrop.overlay(context),
+        splashFactory: NoSplash.splashFactory,
         borderRadius: BorderRadius.circular(FlowRadius.pill),
         onTap: _busy ? null : tap,
         child: ConstrainedBox(
@@ -1849,7 +1851,11 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         final width = box.maxWidth / columns;
         return FtDrop(
           selected: root,
+          onSelected: _busy
+              ? null
+              : (id) => _pickCategory(chosen == id ? null : id as String),
           height: icons ? null : 38,
+          ground: _wide ? t.surface : null,
           child: Wrap(
             children: [
               for (final c in shown)
@@ -2585,6 +2591,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     onSelected: _busy || _isEditing ? null : _changeType,
     height: _wide ? 40 : 44,
     inset: 13,
+    ground: _wide ? context.ft.surface : null,
     style: FlowText.body,
   );
 

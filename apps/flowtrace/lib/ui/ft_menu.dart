@@ -27,6 +27,10 @@ class FtMenuButton<T> extends StatelessWidget {
       return PopupMenuButton<T>(
         tooltip: tooltip,
         icon: icon,
+        // Without this the dots stay dark on the blue top.
+        iconColor: IconButtonTheme.of(
+          context,
+        ).style?.foregroundColor?.resolve(const {}),
         enabled: enabled,
         onSelected: onSelected,
         itemBuilder: itemBuilder,

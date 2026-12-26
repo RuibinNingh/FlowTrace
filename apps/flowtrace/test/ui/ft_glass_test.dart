@@ -149,6 +149,81 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('glass is drawn again only when what is behind it changes', (
+    tester,
+  ) async {
+    final link = FtGlassLink();
+    final below = ValueNotifier(0), away = ValueNotifier(0);
+    final list = ScrollController();
+    addTearDown(below.dispose);
+    addTearDown(away.dispose);
+    addTearDown(list.dispose);
+    Widget count(ValueNotifier<int> value) => RepaintBoundary(
+      child: ValueListenableBuilder(
+        valueListenable: value,
+        builder: (_, n, _) => SizedBox(height: 60, child: Text('$n')),
+      ),
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          builder: (_, child) => FtGlassHost(enabled: true, child: child!),
+          home: Stack(
+            children: [
+              FtGlassSource(
+                link: link,
+                child: Material(
+                  child: ListView(
+                    controller: list,
+                    children: [
+                      count(away),
+                      const SizedBox(height: 540),
+                      count(below),
+                      const SizedBox(height: 900),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 20,
+                top: 590,
+                width: 200,
+                height: 60,
+                child: FtGlass(
+                  style: FlowGlass.nav,
+                  radius: 30,
+                  sources: [link],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pumpAndSettle();
+    Future<int> drawnBy(VoidCallback change) async {
+      final before = FtGlass.drawn;
+      change();
+      await tester.pump();
+      return FtGlass.drawn - before;
+    }
+
+    expect(await drawnBy(() => away.value++), 0, reason: 'far above it');
+    expect(await drawnBy(() => below.value++), 1, reason: 'right behind it');
+    expect(await drawnBy(() => list.jumpTo(30)), 1, reason: 'scrolled');
+    expect(
+      await drawnBy(tester.binding.scheduleFrame),
+      0,
+      reason: 'nothing changed',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a cancelled touch leaves the page as it was', (tester) async {
     final shell = await _pump(tester);
     final hold = await tester.startGesture(tester.getCenter(find.text('资产')));

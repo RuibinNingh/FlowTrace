@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
@@ -16,7 +18,7 @@ const incomeFilter = 'income';
 final class PulseState {
   const PulseState({this.id, this.query, this.report, this.pulse});
 
-  /// 换了时间或分类才会变；走势线据此决定要不要重新走一遍。
+  /// 换了时间才会变，换分类不变；走势线据此决定是重新走一遍还是变形过去。
   final Object? id;
   final ReportQuery? query;
 
@@ -64,20 +66,61 @@ class PulseBuilder extends StatefulWidget {
 }
 
 class _PulseBuilderState extends State<PulseBuilder> {
-  Stream<List<ReportResult>>? _stream;
-  Object? _signature;
-  ReportQuery? _query, _before;
-  // A result is parsed once, not on every frame of an animation.
-  List<ReportResult>? _seen;
-  (String, String?, bool)? _seenFor;
+  StreamSubscription<LedgerReading>? _subscription;
+  LedgerReading? _reading;
+  bool _failed = false;
+
+  // Worked out once, not on every frame of an animation.
+  Object? _key;
+  ReportQuery? _query;
   PulseState _state = const PulseState();
 
+  @override
+  void initState() {
+    super.initState();
+    _subscribe();
+  }
+
+  @override
+  void didUpdateWidget(PulseBuilder old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.app.repository, widget.app.repository) ||
+        old.space.id != widget.space.id) {
+      _subscribe();
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
   void _subscribe() {
-    final currency = widget.book.payload['currency'] as String;
+    _subscription?.cancel();
+    _reading = null;
+    _failed = false;
+    _key = _query = null;
+    _state = const PulseState();
+    _subscription = LedgerReportingService(widget.app.repository)
+        .watchReading(widget.space)
+        .listen(
+          (reading) => setState(() {
+            _reading = reading;
+            _failed = false;
+          }),
+          onError: (Object _) => setState(() => _failed = true),
+        );
+  }
+
+  /// What is asked for now. Another category or month is worked out from the
+  /// reading at hand, so everything on the page changes in the same frame.
+  void _work() {
+    final payload = widget.book.payload;
+    final currency = payload['currency'] as String;
     final scale = currencyScales[currency]!;
     final end = widget.end;
-    final signature = (
-      widget.app.repository,
+    final period = (
       widget.space.id,
       widget.book.id,
       currency,
@@ -85,15 +128,14 @@ class _PulseBuilderState extends State<PulseBuilder> {
       end,
       widget.monthly,
       widget.compare,
-      widget.filter,
-      widget.book.payload['month_start_day'],
+      payload['month_start_day'],
     );
-    if (signature == _signature) return;
-    _signature = signature;
-    _seen = null;
+    final key = (_reading, period, widget.filter, widget.today);
+    if (key == _key) return;
+    _key = key;
     if (end == null) {
-      _query = _before = null;
-      _stream = null;
+      _query = null;
+      _state = const PulseState();
       return;
     }
     ReportQuery make(String start, String end) => ReportQuery(
@@ -104,6 +146,8 @@ class _PulseBuilderState extends State<PulseBuilder> {
       endDateExclusive: end,
     );
     final query = _query = make(widget.start, end);
+    final reading = _reading;
+    if (reading == null) return;
     ReportQuery? before;
     if (widget.compare && widget.start.compareTo('0002') > 0) {
       if (widget.monthly) {
@@ -117,43 +161,33 @@ class _PulseBuilderState extends State<PulseBuilder> {
           isoBusinessDate(
             businessDate(widget.start).subtract(const Duration(days: 1)),
           ),
-          widget.book.payload['month_start_day'] as int? ?? 1,
+          payload['month_start_day'] as int? ?? 1,
         );
         before = make(start, stop);
       }
     }
-    _before = before;
-    final filter = widget.filter == incomeFilter ? null : widget.filter;
-    _stream = LedgerReportingService(widget.app.repository)
-        .watchAll(widget.space, [
-          (query: query, category: null),
-          if (filter != null) (query: query, category: filter),
-          if (before != null) (query: before, category: filter),
-        ]);
-  }
-
-  PulseState _read(List<ReportResult>? reports) {
-    if (reports == null || _query == null) return PulseState(query: _query);
-    final key = (widget.today, widget.filter, widget.monthly);
-    if (identical(reports, _seen) && key == _seenFor) return _state;
-    _seen = reports;
-    _seenFor = key;
-    final own = widget.filter != null && widget.filter != incomeFilter;
-    final report = reports.first, main = own ? reports[1] : report;
-    return _state = PulseState(
-      id: _signature,
-      query: _query,
+    final income = widget.filter == incomeFilter;
+    final category = income ? null : widget.filter;
+    final reports = reading.reports([
+      (query: query, category: null),
+      if (category != null) (query: query, category: category),
+      if (before != null) (query: before, category: category),
+    ]);
+    final report = reports.first;
+    _state = PulseState(
+      id: period,
+      query: query,
       report: report,
       pulse: MonthPulse.of(
-        main,
-        query: _query!,
+        category == null ? report : reports[1],
+        query: query,
         today: widget.today,
-        previous: _before == null ? null : reports.last,
-        previousQuery: _before,
+        previous: before == null ? null : reports.last,
+        previousQuery: before,
         budget: widget.filter == null && report.available
             ? report.budget
             : null,
-        income: widget.filter == incomeFilter,
+        income: income,
         monthly: widget.monthly,
       ),
     );
@@ -161,25 +195,14 @@ class _PulseBuilderState extends State<PulseBuilder> {
 
   @override
   Widget build(BuildContext context) {
-    _subscribe();
-    return StreamBuilder<List<ReportResult>>(
-      key: ValueKey(_signature.hashCode),
-      stream: _stream,
-      builder: (context, snapshot) {
-        final valid =
-            !snapshot.hasError &&
-            widget.app.space?.id == widget.space.id &&
-            !widget.app.switchingSpace;
-        // Another month or category takes a moment to read; until then the
-        // previous line stays instead of an empty flash.
-        final waiting = valid && snapshot.data == null && _query != null;
-        return widget.builder(
-          context,
-          waiting && _state.query != null
-              ? _state
-              : _read(valid ? snapshot.data : null),
-        );
-      },
+    _work();
+    final valid =
+        !_failed &&
+        widget.app.space?.id == widget.space.id &&
+        !widget.app.switchingSpace;
+    return widget.builder(
+      context,
+      valid && _reading != null ? _state : PulseState(query: _query),
     );
   }
 }

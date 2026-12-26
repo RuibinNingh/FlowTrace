@@ -5,8 +5,9 @@
 precision highp float;
 
 uniform vec2 uSize;     // the glass, in logical pixels
-uniform float uPad;     // margin captured around it
+uniform vec2 uFrom;     // where it lies in the captured picture
 uniform float uScale;   // captured pixels per logical pixel
+uniform vec2 uTotal;    // size of the captured picture in pixels
 uniform vec2 uShape;    // the shape the bend is worked out for, stretched to uSize
 uniform float uRadius;  // corner radius of uShape
 uniform float uBand;    // how far from the edge the bend reaches
@@ -33,8 +34,8 @@ vec3 pixel(vec2 at, vec2 total) {
 
 // Samplers may not interpolate, so it is done here.
 vec3 picture(vec2 point) {
-  vec2 total = ceil((uSize + 2.0 * uPad) * uScale);
-  vec2 at = clamp((point + uPad) * uScale - 0.5, vec2(0.0), total - 1.001);
+  vec2 total = uTotal;
+  vec2 at = clamp((point + uFrom) * uScale - 0.5, vec2(0.0), total - 1.001);
   vec2 i = floor(at), f = at - i;
   return mix(mix(pixel(i, total), pixel(i + vec2(1.0, 0.0), total), f.x),
              mix(pixel(i + vec2(0.0, 1.0), total), pixel(i + vec2(1.0, 1.0), total), f.x), f.y);

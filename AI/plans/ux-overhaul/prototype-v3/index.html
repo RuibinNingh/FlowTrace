@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-top="blue" data-glass="on" data-line="even">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>流迹 · 界面示例 v3</title>
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body>
+<div class="tweaks" role="toolbar" aria-label="示例设置">
+  <span>界面示例 v3</span>
+  <div><button data-go="流水">流水</button><button data-go="统计">统计</button><button data-go="资产">资产</button><button data-go="我的">我的</button><button data-go="搜索">搜索</button><select aria-label="更多页面"><option value="">更多页面</option><option>导入</option><option>导出</option><option>同步</option><option value="连接AI">连接 AI</option><option value="成员">一起记的人</option><option>账号</option><option>登录</option></select></div>
+  <div><button data-set="show:phone">手机</button><button data-set="show:desk">电脑</button><button data-set="show:both">并排</button></div>
+  <div><button data-set="glass:on">玻璃</button><button data-set="glass:off">实色</button></div>
+  <div><button data-set="theme:light">浅色</button><button data-set="theme:dark">深色</button></div>
+  <a href="../prototype-v2/index.html">上一版示例</a>
+</div>
+<div class="stage">
+  <div class="frame phone-frame"><div id="phone"></div></div>
+  <div class="frame desk-frame"><div id="desk"></div></div>
+</div>
+<script src="data.js"></script>
+<script src="trace.js"></script>
+<script src="glass.js"></script>
+<script src="entry.js"></script>
+<script src="flows.js"></script>
+<script src="pages.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

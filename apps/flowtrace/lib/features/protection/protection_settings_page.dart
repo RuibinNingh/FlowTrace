@@ -65,8 +65,17 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
       final controller = widget.controller;
       final enabled = controller.enabled;
       return FtPage(
-        title: '本机应用保护',
+        title: '打开时要密码',
         maxWidth: 540,
+        figure: FtTopFigure(
+          lead: !controller.supported
+              ? '这台设备用不了'
+              : enabled
+              ? '开着'
+              : '没开',
+          text: controller.supported ? '打开和切回来时先遮住账单，没记完的都还在' : '当前设备暂不支持应用保护。',
+          inline: false,
+        ),
         actions: [
           if (controller.supported && enabled)
             IconButton(
@@ -77,26 +86,9 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
             ),
         ],
         children: [
-          FtGroup(
-            children: [
-              FtListItem(
-                leading: FtGlyph(
-                  '',
-                  icon: enabled
-                      ? Icons.lock_outline_rounded
-                      : Icons.lock_open_rounded,
-                ),
-                title: enabled ? '本机保护已开启' : '本机保护未开启',
-                subtitle: '开启后，启动或切到后台时会遮住账单。解锁后可继续编辑草稿。',
-              ),
-            ],
-          ),
-          if (!controller.supported)
-            const FtBanner(message: '当前设备暂不支持应用保护。')
-          else ...[
+          if (controller.supported) ...[
             FtSectionHeader(enabled ? '更改密码' : '设置保护密码'),
-            Padding(
-              padding: ftPagePadding(context),
+            FtPad(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -130,10 +122,10 @@ class _ProtectionSettingsPageState extends State<ProtectionSettingsPage> {
               ),
             ),
           ],
-          Padding(
-            padding: ftPagePadding(context, top: FlowSpace.x6),
+          FtPad(
+            top: FlowSpace.x6,
             child: Text(
-              '保护密码只对这台设备或浏览器生效，不会加密账单或替代账号权限。有权访问浏览器数据的人仍可能读取账单。请使用可信的网站和系统账号。当前仅支持密码解锁。',
+              '只对这台设备生效，只挡住屏幕，不会加密账单。能读到这台设备上文件或浏览器资料的人，仍然可能看到账单。',
               style: FlowText.caption.copyWith(color: context.ft.ink2),
             ),
           ),

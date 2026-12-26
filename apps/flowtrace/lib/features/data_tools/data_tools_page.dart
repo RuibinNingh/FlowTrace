@@ -12,7 +12,11 @@ import '../../data/data_tools/data_tools_repository.dart';
 import '../../data/data_tools/export_saver.dart';
 import '../../data/data_tools/stage_import_lease.dart';
 import '../../data/data_tools/stage_import_store.dart';
+import '../../data/ledger/ledger_models.dart';
+import '../../data/preferences/app_preferences.dart';
 import '../../ui/ui.dart';
+import '../shared/bill_line.dart';
+import '../shared/day_slots.dart';
 import 'import_error_labels.dart';
 import 'stage_import_panel.dart';
 import 'stage_import_views.dart';
@@ -84,6 +88,8 @@ final class DataToolsPage extends StatefulWidget {
     this.hideAmounts = false,
     this.onViewBills,
     this.initialTab = 0,
+    this.ledger,
+    this.preferences = const AppPreferences(),
   });
   final DataToolsRepository repository;
   final FutureOr<DataToolsLease> Function() captureLease;
@@ -104,6 +110,10 @@ final class DataToolsPage extends StatefulWidget {
 
   /// 0 = 导入, 1 = 导出.
   final int initialTab;
+
+  /// 这台设备上的账，用来画“都在哪些日子”和数一数会带走几笔；没有时照样能用。
+  final LedgerView? ledger;
+  final AppPreferences preferences;
   @override
   State<DataToolsPage> createState() => DataToolsPageState();
 }
@@ -130,7 +140,11 @@ class DataToolsPageState extends State<DataToolsPage> {
   final _imageMapping = <String, String>{};
   final _scopeMapping = <String, String>{};
   final _exportScopes = <String>{};
-  final _start = TextEditingController(), _end = TextEditingController();
+
+  /// 导出从哪天到哪天，两头都含；null 是不限。
+  String? _from, _to;
+  (LedgerView, String)? _countedFor;
+  List<LedgerEntity> _counted = const [];
   List<DataImportHistoryItem> _history = [];
   String? _historyCursor;
   bool _hasMore = false,
@@ -161,8 +175,6 @@ class DataToolsPageState extends State<DataToolsPage> {
   @override
   void dispose() {
     widget.authority.removeListener(_authorityChanged);
-    _start.dispose();
-    _end.dispose();
     super.dispose();
   }
 
@@ -185,8 +197,7 @@ class DataToolsPageState extends State<DataToolsPage> {
       _resourceMapping.clear();
       _scopeMapping.clear();
       _exportScopes.clear();
-      _start.clear();
-      _end.clear();
+      _from = _to = null;
       _message = '账号有变化，请重新载入。';
     });
   }
@@ -589,26 +600,11 @@ class DataToolsPageState extends State<DataToolsPage> {
     });
   });
 
-  String? _date(TextEditingController controller) {
-    final value = controller.text.trim();
-    if (value.isEmpty) return null;
-    final parsed = DateTime.tryParse(value);
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value) ||
-        parsed == null ||
-        parsed.toIso8601String().substring(0, 10) != value) {
-      throw const FormatException('日期无效。');
-    }
-    return value;
-  }
-
   Future<void> _export() => _run((lease) async {
     if (_exportScopes.isEmpty) {
       throw const ApiFailure('export_scope_required', '请至少选择一个账本或个人账户范围。');
     }
-    final from = _date(_start), to = _date(_end);
-    if (from != null && to != null && from.compareTo(to) > 0) {
-      throw const FormatException('日期范围无效。');
-    }
+    final from = _from, to = _to;
     final target =
         await (widget.chooseExportDestination?.call(_format) ??
             chooseDataToolsExport(_format));
@@ -648,10 +644,7 @@ class DataToolsPageState extends State<DataToolsPage> {
           .toList() ??
       [];
 
-  Widget _field(Widget child) => Padding(
-    padding: ftPagePadding(context, top: FlowSpace.x3),
-    child: child,
-  );
+  Widget _field(Widget child) => FtPad(top: FlowSpace.x3, child: child);
 
   Widget _mappingField(DataMappingRequirement item) {
     if (item.kind == 'image') {
@@ -761,10 +754,6 @@ class DataToolsPageState extends State<DataToolsPage> {
     final t = context.ft;
     final document = _draft?.document ?? _parsed?.document;
     return [
-      const StageLead(
-        '从文件导入',
-        text: '把钱迹导出的 Excel 或 CSV 选进来，核对后即可导入。这台服务器版本较旧，一次最多导入 50 笔。',
-      ),
       FtGroup(
         children: [
           FtChoiceItem<ImportFileKind>(
@@ -806,15 +795,15 @@ class DataToolsPageState extends State<DataToolsPage> {
         ],
       ),
       if (_book != null && _kind.isQianji)
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x2),
+        FtPad(
+          top: FlowSpace.x2,
           child: Text(
             '时间按 ${_book!.timezone} 计算，金额使用 ${_book!.currency}。',
             style: FlowText.caption.copyWith(color: t.ink2),
           ),
         ),
-      Padding(
-        padding: ftPagePadding(context, top: FlowSpace.x4),
+      FtPad(
+        top: FlowSpace.x4,
         child: Align(
           alignment: Alignment.centerLeft,
           child: FtButton.quiet(
@@ -833,23 +822,23 @@ class DataToolsPageState extends State<DataToolsPage> {
         ],
       ],
       for (final error in [...?_parsed?.errors, ...?_preview?.errors])
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x2),
+        FtPad(
+          top: FlowSpace.x2,
           child: Text(
             importErrorDescription(error),
             style: FlowText.caption.copyWith(color: t.danger),
           ),
         ),
       if (_parsed?.requestId != null)
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x1),
+        FtPad(
+          top: FlowSpace.x1,
           child: SelectableText(
             '请求ID：${_parsed!.requestId}',
             style: FlowText.captionSmall.copyWith(color: t.ink2),
           ),
         ),
-      Padding(
-        padding: ftPagePadding(context, top: FlowSpace.x4),
+      FtPad(
+        top: FlowSpace.x4,
         child: FtButton(
           '生成导入预览',
           expand: true,
@@ -867,8 +856,8 @@ class DataToolsPageState extends State<DataToolsPage> {
               : '有冲突，请核对',
         ),
         for (final row in document.rows) _legacyRow(row),
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x4),
+        FtPad(
+          top: FlowSpace.x4,
           child: FtButton(
             '确认正式导入',
             expand: true,
@@ -999,6 +988,9 @@ class DataToolsPageState extends State<DataToolsPage> {
           },
     createResources: widget.createResources,
     visible: _tab == 0,
+    actions: [_other()],
+    banner: _said(),
+    history: _known,
     extraRecords: _historyEntries,
     onMoreRecords: _hasMore ? _moreHistory : null,
     onUnsupported: () => setState(() => _stagesUnsupported = true),
@@ -1030,11 +1022,6 @@ class DataToolsPageState extends State<DataToolsPage> {
     ],
   );
 
-  Widget _list(List<Widget> children) => ListView(
-    padding: const EdgeInsets.only(bottom: FlowSpace.x8),
-    children: [for (final child in children) FtReadable(child: child)],
-  );
-
   void _toggleScope(String id, bool selected) => setState(() {
     if (selected) {
       _exportScopes.add(id);
@@ -1043,163 +1030,374 @@ class DataToolsPageState extends State<DataToolsPage> {
     }
   });
 
-  Widget _exports() => _list([
-    const StageLead('导出账单', text: '导出的是已经同步到服务器的账单。这台设备上还有没同步的，请先同步。'),
-    const FtSectionHeader('导出哪些'),
-    FtGroup(
-      children: [
-        for (final book in _catalog?.books ?? <DataToolsBookOption>[])
-          FtSwitchItem(
-            title: book.name,
-            value: _exportScopes.contains(book.id),
-            onChanged: _busy ? null : (value) => _toggleScope(book.id, value),
-          ),
-        if (_viewLease != null)
-          FtSwitchItem(
-            title: '个人资产与账户',
-            value: _exportScopes.contains(_viewLease!.space.userId),
-            onChanged: _busy
-                ? null
-                : (value) => _toggleScope(_viewLease!.space.userId, value),
-          ),
-      ],
-    ),
-    const FtSectionHeader('日期范围'),
-    Padding(
-      padding: ftPagePadding(context),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _start,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '起始日期',
-                hintText: 'YYYY-MM-DD',
-              ),
-            ),
-          ),
-          const SizedBox(width: FlowSpace.x3),
-          Expanded(
-            child: TextField(
-              controller: _end,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '结束日期',
-                hintText: 'YYYY-MM-DD',
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-    const FtSectionHeader('文件'),
-    FtGroup(
-      children: [
-        FtChoiceItem<String>(
-          title: '文件格式',
-          value: _format,
-          options: const [('json', 'JSON'), ('xlsx', 'Excel')],
-          onChanged: _busy
-              ? null
-              : (value) => setState(() {
-                  _format = value;
-                  if (_format == 'json') _embedded = false;
-                }),
-        ),
-        FtChoiceItem<String>(
-          title: '账单顺序',
-          value: _order,
-          options: const [('date_asc', '日期从早到晚'), ('date_desc', '日期从晚到早')],
-          onChanged: _busy ? null : (value) => setState(() => _order = value),
-        ),
-        FtSwitchItem(
-          title: '包含账本、账户、分类等设置',
-          value: _includeConfiguration,
-          onChanged: _busy
-              ? null
-              : (value) => setState(() => _includeConfiguration = value),
-        ),
-        FtSwitchItem(
-          title: '在 Excel 中嵌入图片',
-          subtitle: '不嵌入时保留图片链接，打开需要登录',
-          value: _embedded,
-          onChanged: _busy || _format != 'xlsx'
-              ? null
-              : (value) => setState(() => _embedded = value),
-        ),
-      ],
-    ),
-    Padding(
-      padding: ftPagePadding(context, top: FlowSpace.x6),
-      child: FtButton(
-        '导出并保存',
-        icon: Icons.download_rounded,
-        expand: true,
-        busy: _busy,
-        onPressed: _export,
-      ),
-    ),
-  ]);
+  // ---------- 导出 ----------
 
-  Widget _content() {
-    if (_catalog == null) {
-      return _busy
-          ? const Center(child: CircularProgressIndicator())
-          : _list([
-              FtEmpty(
-                title: '需要联网载入',
-                message: '导入和导出都需要连上服务器。',
-                action: '联网载入数据工具',
-                onAction: _load,
-              ),
-            ]);
+  static String _day(DateTime date) => date.toIso8601String().substring(0, 10);
+  static String get _today => _day(DateTime.now());
+
+  /// 选中的账本里已经同步的账，从新到旧。
+  List<LedgerEntity> get _exportable {
+    final view = widget.ledger;
+    if (view == null) return const [];
+    final key = (view, (_exportScopes.toList()..sort()).join());
+    if (_countedFor != key) {
+      _countedFor = key;
+      _counted = [
+        for (final bill in view.bills)
+          if (!bill.pending &&
+              bill.brief.day != null &&
+              _exportScopes.contains(bill.scopeId))
+            bill,
+      ]..sort((a, b) => b.brief.day!.compareTo(a.brief.day!));
     }
-    return IndexedStack(
-      index: _tab,
+    return _counted;
+  }
+
+  DaySlots? _daysOf(List<LedgerEntity> bills) {
+    if (bills.isEmpty) return null;
+    final last = bills.first.brief.day!;
+    return DaySlots(
+      bills.last.brief.day!,
+      last.compareTo(_today) > 0 ? last : _today,
+    );
+  }
+
+  List<FtStem> _stemsOf(
+    List<LedgerEntity> bills,
+    DaySlots days, {
+    required bool strong,
+  }) => [
+    for (final bill in bills)
+      (
+        slot: days.of(bill.brief.day!),
+        size: DaySlots.sizeOf(
+          yuanOf(Money.fromJson(bill.payload['money'])),
+          flat: widget.hideAmounts,
+        ),
+        strong: strong,
+      ),
+  ];
+
+  /// 导入页还没选文件时顶上画的：账本里已有的账。
+  Widget? get _known {
+    final bills = [
+      for (final bill in widget.ledger?.bills ?? const <LedgerEntity>[])
+        if (bill.brief.day != null) bill,
+    ]..sort((a, b) => b.brief.day!.compareTo(a.brief.day!));
+    final days = _daysOf(bills);
+    return days == null
+        ? null
+        : FtStems(
+            slots: days.slots,
+            ticks: days.ticks,
+            label: '账本里已有的账',
+            stems: _stemsOf(bills, days, strong: false),
+          );
+  }
+
+  /// “全部”和最近两个月，月份写明是几月。
+  static List<(String, String?, String?)> get _quick {
+    final now = DateTime.now();
+    (String, String?, String?) month(int back) {
+      final first = DateTime.utc(now.year, now.month - back);
+      return (
+        '${first.month}月',
+        _day(first),
+        _day(DateTime.utc(first.year, first.month + 1, 0)),
+      );
+    }
+
+    return [('全部', null, null), month(0), month(1), month(2)];
+  }
+
+  Future<void> _pickDay({required bool first}) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse((first ? _from : _to) ?? '') ?? now,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (picked == null || !mounted) return;
+    final day = _day(DateTime.utc(picked.year, picked.month, picked.day));
+    setState(() {
+      if (first) {
+        _from = day;
+        if (_to != null && _to!.compareTo(day) < 0) _to = day;
+      } else {
+        _to = day;
+        if (_from != null && _from!.compareTo(day) > 0) _from = day;
+      }
+    });
+  }
+
+  Widget _exports() {
+    final bills = _exportable;
+    final days = _daysOf(bills);
+    bool inside(LedgerEntity bill) =>
+        (_from == null || bill.brief.day!.compareTo(_from!) >= 0) &&
+        (_to == null || bill.brief.day!.compareTo(_to!) <= 0);
+    final chosen = bills.where(inside).toList();
+    final waiting = widget.ledger == null
+        ? 0
+        : widget.ledger!.bills
+              .where(
+                (bill) => bill.pending && _exportScopes.contains(bill.scopeId),
+              )
+              .length;
+    final quick = _quick;
+    final first = _from ?? bills.lastOrNull?.brief.day;
+    final last = _to ?? _today;
+    return FtTopPage(
+      title: '导出',
+      listKey: const Key('export-page'),
+      actions: [_other()],
+      figure: days == null
+          ? const FtTopFigure(lead: '把账带走', text: '存成文件，备份或搬去别处')
+          : FtTopFigure(
+              lead: '带走',
+              value: '${chosen.length}',
+              unit: '笔',
+              text:
+                  '${first == null || first.compareTo(last) > 0 ? '' : '${stageDateRange(first, last)}，'}拖两头可以改',
+            ),
+      picture: days == null
+          ? null
+          : FtStems(
+              slots: days.slots,
+              ticks: days.ticks,
+              label: '导出哪一段日子',
+              describe: (from, to) =>
+                  stageDateRange(days.from(from), days.to(to)),
+              stems: _stemsOf(bills, days, strong: true),
+              range: (
+                _from == null ? 0 : days.of(_from!),
+                _to == null ? days.slots - 1 : days.of(_to!),
+              ),
+              onRange: (from, to) {
+                if (_busy) return;
+                setState(() {
+                  _from = from == 0 ? null : days.from(from);
+                  _to = to == days.slots - 1 ? null : days.to(to);
+                });
+              },
+            ),
+      options: FtOptions<String>(
+        options: [for (final (name, _, _) in quick) FtOption(name, name)],
+        selected: quick
+            .where((item) => item.$2 == _from && item.$3 == _to)
+            .firstOrNull
+            ?.$1,
+        onSelected: _busy
+            ? null
+            : (name) => setState(() {
+                final item = quick.firstWhere((item) => item.$1 == name);
+                _from = item.$2;
+                _to = item.$3;
+              }),
+      ),
+      bottom: FtActionBar(
+        button: FtButton(
+          chosen.isEmpty ? '导出并保存' : '导出 ${chosen.length} 笔',
+          key: const Key('export-save'),
+          expand: true,
+          busy: _busy,
+          onPressed: _export,
+        ),
+      ),
       children: [
-        _hasStages ? _stageImport() : _list(_legacyImport()),
-        _exports(),
+        ?_said(),
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                '存成什么样',
+                children: [
+                  FtOptionItem<String>(
+                    title: '文件',
+                    value: _format,
+                    options: const [
+                      FtOption('json', 'JSON'),
+                      FtOption('xlsx', 'Excel'),
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() {
+                            _format = value;
+                            if (_format == 'json') _embedded = false;
+                          }),
+                  ),
+                  FtOptionItem<String>(
+                    title: '顺序',
+                    value: _order,
+                    options: const [
+                      FtOption('date_asc', '从早到晚'),
+                      FtOption('date_desc', '从晚到早'),
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _order = value),
+                  ),
+                  if (_viewLease != null)
+                    FtSwitchItem(
+                      title: '带上账户',
+                      subtitle: '你自己的资金账户',
+                      value: _exportScopes.contains(_viewLease!.space.userId),
+                      onChanged: _busy
+                          ? null
+                          : (value) =>
+                                _toggleScope(_viewLease!.space.userId, value),
+                    ),
+                  FtSwitchItem(
+                    title: '带上账本、分类和标签设置',
+                    value: _includeConfiguration,
+                    onChanged: _busy
+                        ? null
+                        : (value) =>
+                              setState(() => _includeConfiguration = value),
+                  ),
+                  if (_format == 'xlsx')
+                    FtSwitchItem(
+                      title: '图片放进表格里',
+                      subtitle: '不放时留着图片链接，打开需要登录',
+                      value: _embedded,
+                      onChanged: _busy
+                          ? null
+                          : (value) => setState(() => _embedded = value),
+                    ),
+                  const StageSay('两种文件都是完整的原始数据，用来备份或再导入流迹。'),
+                ],
+              ),
+            ],
+            [
+              FtBlock(
+                '哪些账本',
+                children: [
+                  for (final book in _catalog?.books ?? <DataToolsBookOption>[])
+                    FtSwitchItem(
+                      title: book.name,
+                      value: _exportScopes.contains(book.id),
+                      onChanged: _busy
+                          ? null
+                          : (value) => _toggleScope(book.id, value),
+                    ),
+                ],
+              ),
+              FtBlock(
+                '哪几天',
+                children: [
+                  FtListItem(
+                    key: const Key('export-from'),
+                    title: '从',
+                    value: _from == null
+                        ? '最早一笔'
+                        : stageDateRange(_from, _from),
+                    onTap: _busy ? null : () => _pickDay(first: true),
+                  ),
+                  FtListItem(
+                    key: const Key('export-to'),
+                    title: '到',
+                    value: _to == null ? '最近一笔' : stageDateRange(_to, _to),
+                    onTap: _busy ? null : () => _pickDay(first: false),
+                  ),
+                ],
+              ),
+              if (widget.ledger case final view? when chosen.isNotEmpty)
+                FtBlock(
+                  '会带走这些账',
+                  note: chosen.length > _peek ? '最近的 $_peek 笔' : null,
+                  children: [
+                    for (final bill in chosen.take(_peek))
+                      BillLine(
+                        view: view,
+                        bill: bill,
+                        preferences: widget.preferences,
+                        currency:
+                            view.find('book', bill.scopeId)?.payload['currency']
+                                as String? ??
+                            'CNY',
+                        dense: FlowLayout.isWide(context),
+                      ),
+                  ],
+                ),
+            ],
+          ],
+        ),
+        if (waiting > 0) FtFoot('还有 $waiting 笔没同步，这次带不走。先去同步，再来导出。'),
       ],
     );
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: const FtTopBar(title: '导入与导出'),
-    body: Column(
-      children: [
-        FtReadable(
-          child: Padding(
-            padding: ftPagePadding(context, bottom: FlowSpace.x1),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FtSegmented<int>(
-                key: const Key('data-tools-tabs'),
-                segments: const [(0, '导入'), (1, '导出')],
-                selected: _tab,
-                onChanged: (value) => setState(() => _tab = value),
-              ),
-            ),
-          ),
-        ),
-        if (_busy && _catalog != null)
-          const LinearProgressIndicator(minHeight: 2),
-        if (_message != null)
-          FtReadable(
-            child: Padding(
-              padding: const EdgeInsets.only(top: FlowSpace.x2),
-              child: FtBanner(
-                key: const Key('data-tools-message'),
-                message: _message!,
-                onClose: () => setState(() => _message = null),
-              ),
-            ),
-          ),
-        Expanded(child: _content()),
-      ],
+  static const _peek = 6;
+
+  // ---------- 页面 ----------
+
+  /// 蓝底上的“导出”或“导入”，去另一页；两页各自记着做到哪儿了。
+  Widget _other() => TextButton(
+    key: const Key('data-tools-other'),
+    onPressed: () => setState(() => _tab = 1 - _tab),
+    style: TextButton.styleFrom(
+      foregroundColor: context.ft.onTop,
+      minimumSize: const Size(44, 40),
+      padding: const EdgeInsets.symmetric(horizontal: FlowSpace.x2),
     ),
+    child: Text(_tab == 0 ? '导出' : '导入'),
   );
+
+  Widget? _said() => _message == null
+      ? null
+      : FtBanner(
+          key: const Key('data-tools-message'),
+          message: _message!,
+          onClose: () => setState(() => _message = null),
+        );
+
+  @override
+  Widget build(BuildContext context) {
+    if (_catalog == null) {
+      return FtTopPage(
+        title: _tab == 0 ? '导入' : '导出',
+        figure: _tab == 0
+            ? const FtTopFigure(lead: '从钱迹搬过来', text: '先给你看一遍，点了导入才会改账本')
+            : const FtTopFigure(lead: '把账带走', text: '存成文件，备份或搬去别处'),
+        children: [
+          ?_said(),
+          if (_busy)
+            const LinearProgressIndicator(minHeight: 2)
+          else
+            FtEmpty(
+              title: '还没连上服务器',
+              message: '导入和导出都要联网。连上后再试一次。',
+              action: '再试一次',
+              onAction: _load,
+            ),
+        ],
+      );
+    }
+    return IndexedStack(
+      index: _tab,
+      children: [
+        _hasStages
+            ? _stageImport()
+            : FtTopPage(
+                title: '导入',
+                maxWidth: FlowLayout.readable,
+                actions: [_other()],
+                figure: const FtTopFigure(
+                  lead: '从文件导入',
+                  text: '这台服务器版本较旧，一次最多 50 笔',
+                ),
+                picture: _known,
+                children: [
+                  if (_busy) const LinearProgressIndicator(minHeight: 2),
+                  ?_said(),
+                  ..._legacyImport(),
+                ],
+              ),
+        _exports(),
+      ],
+    );
+  }
 }
 
 String _entityLabel(String type) => switch (type) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'flow_tokens.dart';
+import 'ft_drop.dart';
 
 /// 按钮种类。每屏最多一个 [FtButtonKind.primary]。
 enum FtButtonKind { primary, quiet, text, danger }
@@ -105,65 +106,32 @@ class FtTextAction extends StatelessWidget {
   );
 }
 
-/// 分段控件：`surface2` 底、选中块 `surface`。用于“月 / 年”“支出 / 收入 / 转账”。
-class FtSegmented<T> extends StatelessWidget {
+/// 二到四选一，当前项下面垫着水滴，手感和 [FtOptions] 一样。用于“月 / 年”“支出 / 收入”。
+class FtSegmented<T extends Object> extends StatelessWidget {
   const FtSegmented({
     required this.segments,
     required this.selected,
     required this.onChanged,
+    this.ground,
     super.key,
   });
   final List<(T, String)> segments;
   final T selected;
   final ValueChanged<T>? onChanged;
 
+  /// 背后的底色，不在页面底色上时给出，见 [FtDrop]。
+  final Color? ground;
+
   @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: t.surface2,
-        borderRadius: BorderRadius.circular(FlowRadius.segment + 2),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (value, label) in segments)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 1),
-              child: Semantics(
-                selected: value == selected,
-                button: true,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(FlowRadius.segment),
-                  onTap: onChanged == null ? null : () => onChanged!(value),
-                  child: AnimatedContainer(
-                    duration: FlowMotion.of(context, FlowMotion.fast),
-                    height: 30,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: value == selected ? t.surface : null,
-                      borderRadius: BorderRadius.circular(FlowRadius.segment),
-                    ),
-                    child: Text(
-                      label,
-                      style: FlowText.caption.copyWith(
-                        color: value == selected ? t.ink : t.ink2,
-                        fontWeight: value == selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FtOptions<T>(
+    options: [for (final (value, label) in segments) FtOption(value, label)],
+    selected: selected,
+    onSelected: onChanged,
+    height: 36,
+    inset: 14,
+    drop: 32,
+    ground: ground,
+  );
 }
 
 /// 筛选胶囊，带计数；选中时反色。多个放进 [FtChipRow]。

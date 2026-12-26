@@ -115,8 +115,7 @@ class _ServerPickerState extends State<ServerPicker> {
   Widget build(BuildContext context) {
     final pending = _custom && _address.text.trim() != active;
     final t = context.ft;
-    return Padding(
-      padding: ftPagePadding(context),
+    return FtPad(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

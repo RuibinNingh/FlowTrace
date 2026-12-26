@@ -3,41 +3,12 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../../data/ai_access/ai_access.dart';
 import '../../ui/ui.dart';
+import '../shared/account_guard.dart';
 import 'ai_key_create_page.dart';
 import 'ai_labels.dart';
 import 'ai_log_page.dart';
 
-/// Hides a page as soon as the account it was opened for is no longer current.
-class AiAccountGuard extends StatefulWidget {
-  const AiAccountGuard({
-    required this.app,
-    required this.title,
-    required this.builder,
-    super.key,
-  });
-  final AppController app;
-  final String title;
-  final WidgetBuilder builder;
-  @override
-  State<AiAccountGuard> createState() => _AiAccountGuardState();
-}
-
-class _AiAccountGuardState extends State<AiAccountGuard> {
-  late final _space = widget.app.identity?.accountSpace?.id;
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.app, widget.app.identity]),
-    builder: (context, _) =>
-        _space == null || widget.app.identity?.accountSpace?.id != _space
-        ? FtPage(
-            title: widget.title,
-            children: const [FtEmpty(title: '账号已切换', message: '请返回后重新打开。')],
-          )
-        : widget.builder(context),
-  );
-}
-
-/// 「连接 AI」：密钥列表、操作记录入口、创建密钥。
+/// 「连接 AI」：每把密钥能做什么、AI 改过什么、再连一个。
 class AiAccessPage extends StatefulWidget {
   const AiAccessPage({required this.app, this.bookId, super.key});
   final AppController app;
@@ -53,6 +24,9 @@ class _AiAccessPageState extends State<AiAccessPage> {
   List<AiKey>? _keys;
   List<String> _grantable = const [];
   String? _error;
+
+  /// 点开的那一把，灯显示的也是它。
+  String? _open;
 
   Map<String, String> get _books => {
     for (final book in widget.app.identity?.books ?? const [])
@@ -87,7 +61,7 @@ class _AiAccessPageState extends State<AiAccessPage> {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => AiAccountGuard(
+        builder: (_) => AccountGuard(
           app: widget.app,
           title: '创建密钥',
           builder: (_) => AiKeyCreatePage(
@@ -101,55 +75,7 @@ class _AiAccessPageState extends State<AiAccessPage> {
     if (mounted) await _load();
   }
 
-  Future<void> _open(AiKey key) async {
-    final now = DateTime.now();
-    final stop = await showFtSheet<bool>(
-      context,
-      title: key.name,
-      builder: (sheet) => Padding(
-        padding: ftPagePadding(sheet),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FtGroup(
-              padding: EdgeInsets.zero,
-              children: [
-                FtListItem(
-                  title: '权限',
-                  subtitle: _permissions(key),
-                  value: AiPreset.of(
-                    key.permissions,
-                    allBooks: key.allBooks,
-                  ).label,
-                ),
-                FtListItem(title: '账本', value: aiBooksLabel(key, _books)),
-                FtListItem(title: '有效期', value: '到 ${aiDate(key.expiresAt)}'),
-                FtListItem(
-                  title: '上次使用',
-                  value: key.lastUsedAt == null
-                      ? '还没用过'
-                      : aiTime(key.lastUsedAt!, now),
-                ),
-                FtListItem(title: '密钥结尾', value: key.hint),
-              ],
-            ),
-            const SizedBox(height: FlowSpace.x5),
-            if (key.active)
-              FtButton.danger(
-                '停用这把密钥',
-                key: const Key('ai-key-stop'),
-                onPressed: () => Navigator.pop(sheet, true),
-              )
-            else
-              Text(
-                key.status == 'expired' ? '已过期，不能再使用。' : '已停用，不能再使用。',
-                style: FlowText.caption.copyWith(color: sheet.ft.ink2),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (stop != true || !mounted) return;
+  Future<void> _stop(AiKey key) async {
     if (!await showFtConfirm(
           context,
           title: '停用「${key.name}」？',
@@ -174,38 +100,44 @@ class _AiAccessPageState extends State<AiAccessPage> {
         aiPermissionText[permission]!.$1,
   ].join('、');
 
-  String _subtitle(AiKey key) => [
-    AiPreset.of(key.permissions, allBooks: key.allBooks).label,
-    aiBooksLabel(key, _books),
-    switch (key.status) {
-      'active' => '到 ${aiDate(key.expiresAt)}',
-      'expired' => '已过期',
-      _ => '已停用',
-    },
-  ].join(' · ');
-
   @override
   Widget build(BuildContext context) {
-    final t = context.ft;
     final keys = _keys;
     final now = DateTime.now();
-    return FtPage(
+    final active = [...?keys?.where((key) => key.active)];
+    final shown =
+        active.where((key) => key.id == _open).firstOrNull ??
+        active.firstOrNull;
+    return FtTopPage(
       title: '连接 AI',
       listKey: const Key('ai-access'),
-      children: [
-        FtHeroBlock(
-          children: [
-            Text(
-              '让 AI 帮你查账和记账',
-              style: FlowText.leadSmall.copyWith(color: t.ink),
+      figure: keys == null
+          ? FtTopFigure(
+              lead: _error == null ? '正在读取' : '暂时读不到',
+              text: '让 AI 帮你查账和记账',
+            )
+          : shown == null
+          ? const FtTopFigure(lead: '还没连接', text: '让 AI 帮你查账和记账，它只能做你点亮的事')
+          : FtTopFigure(
+              lead: shown.name,
+              value: '${shown.permissions.length}',
+              unit: '项',
+              turn: shown.id,
+              text:
+                  '亮着的它才能做，${shown.lastUsedAt == null ? '还没用过' : '${aiTime(shown.lastUsedAt!, now)} 用过'}',
             ),
-            const SizedBox(height: FlowSpace.x2),
-            Text(
-              '创建一把密钥，填进支持 MCP 的 AI 客户端。它只能做你允许的事，随时可以停用。',
-              style: FlowText.caption.copyWith(color: t.ink2),
-            ),
-          ],
+      picture: FtLamps(
+        lamps: aiLamps(AiPermission.all, shown?.permissions ?? const {}),
+      ),
+      bottom: FtActionBar(
+        button: FtButton(
+          active.isEmpty ? '连接一个 AI' : '再连一个',
+          key: const Key('ai-key-new'),
+          expand: true,
+          onPressed: keys == null ? null : _create,
         ),
+      ),
+      children: [
         if (_error != null)
           FtBanner(
             danger: true,
@@ -213,73 +145,93 @@ class _AiAccessPageState extends State<AiAccessPage> {
             action: '重试',
             onAction: _load,
           ),
-        const FtSectionHeader('密钥'),
-        if (keys == null)
-          Padding(
-            padding: ftPagePadding(context),
-            child: Text(
-              _error == null ? '正在读取…' : '暂时读不到密钥',
-              style: FlowText.caption.copyWith(color: t.ink2),
-            ),
-          )
-        else if (keys.isEmpty)
-          Padding(
-            padding: ftPagePadding(context),
-            child: Text(
-              '还没有密钥',
-              style: FlowText.caption.copyWith(color: t.ink2),
-            ),
-          )
-        else
-          FtGroup(
-            children: [
-              for (final key in [
-                ...keys.where((key) => key.active),
-                ...keys.where((key) => !key.active),
-              ])
-                FtListItem(
-                  key: ValueKey('ai-key-${key.id}'),
-                  title: key.name,
-                  subtitle: _subtitle(key),
-                  value: !key.active
-                      ? null
-                      : key.lastUsedAt == null
-                      ? '还没用过'
-                      : aiTime(key.lastUsedAt!, now),
-                  onTap: () => _open(key),
-                ),
-            ],
-          ),
-        const FtSectionHeader('记录'),
-        FtGroup(
-          children: [
-            FtListItem(
-              key: const Key('ai-log'),
-              title: '操作记录',
-              subtitle: 'AI 改过什么，7 天内可以撤销',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => AiAccountGuard(
-                    app: widget.app,
-                    title: '操作记录',
-                    builder: (_) => AiLogPage(app: widget.app, ai: _ai),
-                  ),
-                ),
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                '密钥',
+                note: '随时可以停用',
+                children: [
+                  if (keys == null || keys.isEmpty)
+                    _say(
+                      keys != null
+                          ? '还没有密钥'
+                          : _error == null
+                          ? '正在读取…'
+                          : '暂时读不到密钥',
+                    )
+                  else
+                    for (final key in [
+                      ...active,
+                      ...keys.where((key) => !key.active),
+                    ])
+                      ..._key(key, now),
+                ],
               ),
-            ),
+            ],
+            [AiLog(app: widget.app, ai: _ai)],
           ],
         ),
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x6),
-          child: FtButton(
-            '创建密钥',
-            key: const Key('ai-key-new'),
-            expand: true,
-            onPressed: keys == null ? null : _create,
-          ),
-        ),
+        const FtFoot('密钥填进支持 MCP 的 AI 客户端里用。AI 查到的账会发给你连接的 AI 服务商。'),
       ],
     );
+  }
+
+  Widget _say(String text) => FtPad(
+    top: FlowSpace.x1,
+    child: Text(
+      text,
+      style: FlowText.bodySmall.copyWith(color: context.ft.ink2),
+    ),
+  );
+
+  List<Widget> _key(AiKey key, DateTime now) {
+    final open = _open == key.id;
+    return [
+      FtLine(
+        key: ValueKey('ai-key-${key.id}'),
+        title: key.name,
+        note: AiPreset.of(key.permissions, allBooks: key.allBooks).label,
+        amount: switch (key.status) {
+          'active' => '到${aiDay(key.expiresAt, now)}',
+          'expired' => '已过期',
+          _ => '已停用',
+        },
+        tone: key.active ? FtTone.neutral : FtTone.muted,
+        expanded: open,
+        onTap: () => setState(() => _open = open ? null : key.id),
+      ),
+      FtMore(
+        open: open,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FtListItem(title: '能做的', subtitle: _permissions(key)),
+            FtListItem(title: '账本', value: aiBooksLabel(key, _books)),
+            FtListItem(title: '有效期', value: '到${aiDate(key.expiresAt)}'),
+            FtListItem(
+              title: '上次用',
+              value: key.lastUsedAt == null
+                  ? '还没用过'
+                  : aiTime(key.lastUsedAt!, now),
+            ),
+            FtListItem(title: '密钥结尾', value: key.hint),
+            if (key.active)
+              FtDoing(
+                children: [
+                  FtButton.danger(
+                    '停用这把密钥',
+                    key: const Key('ai-key-stop'),
+                    onPressed: () => _stop(key),
+                  ),
+                ],
+              )
+            else
+              _say(key.status == 'expired' ? '已过期，不能再使用。' : '已停用，不能再使用。'),
+            const SizedBox(height: FlowSpace.x2),
+          ],
+        ),
+      ),
+    ];
   }
 }

@@ -333,6 +333,44 @@ void main() {
     await app.database.close();
   });
 
+  for (final size in const [Size(1400, 1000), Size(390, 844)]) {
+    testWidgets(
+      'another category changes everything together, nothing starts over '
+      '(${size.width.round()})',
+      (tester) => _run(tester, (app) async {
+        final food = find.byKey(const ValueKey('home-category-$categoryId'));
+        final gone = find.textContaining('转到储蓄卡');
+        final drop = tester.state(find.byType(FtDrop).first);
+        final line = tester.state(find.byType(FtTrace));
+        final id = tester.widget<FtTrace>(find.byType(FtTrace)).data.id;
+        final width = tester.getSize(food).width;
+        expect(gone, findsOneWidget);
+
+        await tester.tap(food);
+        await tester.pump();
+        // The words and the number never speak of different things.
+        expect(find.textContaining('花了'), findsNWidgets(2));
+        expect(_figure(tester), '3,184.00');
+        await tester.pump(const Duration(milliseconds: 60));
+        final onTheWay = double.parse(_figure(tester).replaceAll(',', ''));
+        expect(onTheWay, inExclusiveRange(177, 3184));
+        expect(gone, findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.pump();
+        expect(gone, findsNothing);
+        await tester.pumpAndSettle();
+        expect(_figure(tester), '177.00');
+
+        expect(tester.state(find.byType(FtDrop).first), same(drop));
+        expect(tester.state(find.byType(FtTrace)), same(line));
+        expect(tester.widget<FtTrace>(find.byType(FtTrace)).data.id, id);
+        // Chosen or not, a name takes the same room.
+        expect(tester.getSize(food).width, width);
+        expect(tester.takeException(), isNull);
+      }, size: size),
+    );
+  }
+
   testWidgets(
     'the line, the sentence and the bills follow a category and a day',
     (tester) => _run(tester, (app) async {

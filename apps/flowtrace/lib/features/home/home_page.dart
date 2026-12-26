@@ -214,7 +214,20 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
-  Future<void> _manage() async {
+  Future<void> _newBook() async {
+    final id = await openNewBook(
+      context,
+      repository: widget.app.ledger,
+      space: widget.space,
+      isCurrent: () => _current,
+      sessionChanges: widget.app,
+    );
+    if (id != null && mounted) await _select(id);
+  }
+
+  Future<void> _manage([
+    ManagementSection section = ManagementSection.books,
+  ]) async {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -227,6 +240,7 @@ class _HomePageState extends State<HomePage> {
           repository: widget.app.ledger,
           space: widget.space,
           initialBookId: _bookId,
+          initialSection: section,
           isCurrent: () => _current,
           sessionChanges: widget.app,
           onBookSelected: _select,
@@ -490,34 +504,23 @@ class _HomePageState extends State<HomePage> {
                       : view == null
                       ? const Center(child: CircularProgressIndicator())
                       : wide
-                      ? Column(
+                      ? _Shell(
                           key: const Key('home-desktop-shell'),
-                          children: [
-                            _Shell(
-                              tab: _tab,
-                              book: selectedBook,
-                              onTab: (tab) => setState(() => _tab = tab),
-                              onEntry: canEntry ? () => _entry() : null,
-                              onPickBook: () => _pickBook(view),
-                              badge: _badge(),
-                              writing: _writing,
-                            ),
-                            Expanded(child: _content(view, selectedBook)),
-                          ],
+                          tab: _tab,
+                          book: selectedBook,
+                          behind: _behindNav,
+                          onTab: (tab) => setState(() => _tab = tab),
+                          onEntry: canEntry ? () => _entry() : null,
+                          onPickBook: () => _pickBook(view),
+                          badge: _badge(),
+                          writing: _writing,
+                          child: _content(view, selectedBook),
                         )
                       : FtGlassSource(
                           link: _behindNav,
                           child: FtNavShift(
                             index: _tab.index,
-                            // The blue of the ledger reaches behind the status
-                            // bar; it leaves that room itself.
-                            child:
-                                _tab == HomeTab.ledger && selectedBook != null
-                                ? _content(view, selectedBook)
-                                : SafeArea(
-                                    bottom: false,
-                                    child: _content(view, selectedBook),
-                                  ),
+                            child: _content(view, selectedBook),
                           ),
                         ),
                   bottomNavigationBar: wide || view == null
@@ -556,7 +559,10 @@ class _HomePageState extends State<HomePage> {
         space: widget.space,
         view: view,
         book: book,
-        onPickBook: () => _pickBook(view),
+        onSelectBook: _select,
+        onNewBook: view.canCreate('book', widget.space.userId)
+            ? _newBook
+            : null,
         onManage: _manage,
         onDrafts: _drafts,
         onNotes: _notes,
@@ -564,21 +570,15 @@ class _HomePageState extends State<HomePage> {
       );
     }
     if (book == null) {
-      return Column(
+      return FtTopPage(
+        title: '流迹',
         children: [
-          const FtTopBar(title: '流迹', back: false),
-          Expanded(
-            child: ListView(
-              children: [
-                FtEmpty(
-                  actionKey: const Key('home-create-book'),
-                  title: view.books.isEmpty ? '从一本账本开始' : '请选择可访问的账本',
-                  message: '先创建账本和分类，再记下第一笔收支。',
-                  action: '创建或选择账本',
-                  onAction: _manage,
-                ),
-              ],
-            ),
+          FtEmpty(
+            actionKey: const Key('home-create-book'),
+            title: view.books.isEmpty ? '从一本账本开始' : '请选择可访问的账本',
+            message: '先创建账本和分类，再记下第一笔收支。',
+            action: '创建或选择账本',
+            onAction: _manage,
           ),
         ],
       );
@@ -619,25 +619,14 @@ class _HomePageState extends State<HomePage> {
       HomeTab.assets =>
         _preferences.assetsEnabled
             ? AssetsPage(app: widget.app, space: widget.space)
-            : Column(
+            : FtTopPage(
+                title: '资产',
                 children: [
-                  const FtTopBar(
-                    title: '资产',
-                    back: false,
-                    maxWidth: FlowLayout.readable,
-                  ),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        FtEmpty(
-                          title: '资产功能还没打开',
-                          message: '在“设置 → 功能”里打开资金账户后，这里会显示净资产和各账户余额。',
-                          action: '去设置',
-                          onAction: () =>
-                              Navigator.pushNamed(context, '/settings'),
-                        ),
-                      ],
-                    ),
+                  FtEmpty(
+                    title: '资产功能还没打开',
+                    message: '在“设置 → 功能”里打开资金账户后，这里会显示净资产和各账户余额。',
+                    action: '去设置',
+                    onAction: () => Navigator.pushNamed(context, '/settings'),
                   ),
                 ],
               ),
@@ -646,23 +635,27 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// 宽屏顶部：Logo、主导航、同步状态、当前账本和记一笔。
+/// 宽屏外壳：导航是浮着的一条玻璃，页面顶部的蓝里留出账本和同步状态那一行。
 class _Shell extends StatelessWidget {
   const _Shell({
     required this.tab,
     required this.book,
+    required this.behind,
     required this.onTab,
     required this.onEntry,
     required this.onPickBook,
     required this.badge,
     required this.writing,
+    required this.child,
+    super.key,
   });
   final HomeTab tab;
   final LedgerEntity? book;
+  final FtGlassLink behind;
   final ValueChanged<HomeTab> onTab;
   final VoidCallback? onEntry;
   final VoidCallback onPickBook;
-  final Widget badge;
+  final Widget badge, child;
 
   /// 正在记的那笔；卡片盖在上面时，下面的按钮先收起来。
   final ValueListenable<EntryPreview?> writing;
@@ -670,107 +663,94 @@ class _Shell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
-    final x = FlowSpace.page(context);
-    return FtTopArea(
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: FlowLayout.shell,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: x),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(FlowRadius.segment),
-                  child: Image.asset(
-                    'assets/branding/flowtrace-icon.png',
-                    width: 26,
-                    height: 26,
-                    excludeFromSemantics: true,
-                  ),
+    final side = FtTopPage.sideFor(context, FlowLayout.page);
+    final top = MediaQuery.paddingOf(context).top;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: FtGlassSource(
+            link: behind,
+            child: FtTopLine(line: _line(context), child: child),
+          ),
+        ),
+        Positioned(
+          left: side - FlowSpace.x3,
+          top: top + FtDock.top,
+          child: FtDock(
+            behind: behind,
+            logo: ClipRRect(
+              borderRadius: BorderRadius.circular(FlowRadius.segment),
+              child: Image.asset(
+                'assets/branding/flowtrace-icon.png',
+                width: 26,
+                height: 26,
+                semanticLabel: '流迹',
+              ),
+            ),
+            items: const [
+              FtNavItem('流水'),
+              FtNavItem('统计', key: Key('open-statistics')),
+              FtNavItem('资产'),
+              FtNavItem('我的'),
+            ],
+            selected: tab.index,
+            onSelected: (index) => onTab(HomeTab.values[index]),
+            action: ValueListenableBuilder<EntryPreview?>(
+              valueListenable: writing,
+              builder: (context, draft, child) =>
+                  Visibility.maintain(visible: draft == null, child: child!),
+              child: FilledButton(
+                key: const Key('new-entry'),
+                onPressed: onEntry,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  backgroundColor: t.fill,
+                  foregroundColor: t.onAccent,
                 ),
-                const SizedBox(width: 10),
-                Text('流迹', style: FlowText.title.copyWith(color: t.onTop)),
-                const SizedBox(width: FlowSpace.x6),
-                FtOptions<HomeTab>(
-                  options: const [
-                    FtOption(HomeTab.ledger, '流水'),
-                    FtOption(HomeTab.stats, '统计', key: Key('open-statistics')),
-                    FtOption(HomeTab.assets, '资产'),
-                    FtOption(HomeTab.me, '我的'),
-                  ],
-                  selected: tab,
-                  onSelected: onTab,
-                  height: 40,
-                  inset: 14,
-                ),
-                const Spacer(),
-                badge,
-                const SizedBox(width: FlowSpace.x2),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 200),
-                  child: InkWell(
-                    key: const Key('shell-book'),
-                    borderRadius: BorderRadius.circular(FlowRadius.segment),
-                    onTap: onPickBook,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              book?.name ?? '选择账本',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: FlowText.bodySmall.copyWith(
-                                color: t.onTop,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.unfold_more_rounded,
-                            size: 16,
-                            color: t.onTop2,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: FlowSpace.x3),
-                ValueListenableBuilder<EntryPreview?>(
-                  valueListenable: writing,
-                  builder: (context, draft, child) => Visibility.maintain(
-                    visible: draft == null,
-                    child: child!,
-                  ),
-                  child: FilledButton(
-                    key: const Key('new-entry'),
-                    onPressed: onEntry,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 40),
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      backgroundColor: t.onTop,
-                      foregroundColor: t.top,
-                      textStyle: FlowText.body.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      disabledBackgroundColor: t.onTop.withValues(alpha: .3),
-                      disabledForegroundColor: t.onTop2,
-                    ),
-                    child: const Text('记一笔'),
-                  ),
-                ),
-              ],
+                child: const Text('记一笔'),
+              ),
             ),
           ),
         ),
-      ),
+      ],
+    );
+  }
+
+  Widget _line(BuildContext context) {
+    final t = context.ft;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        badge,
+        const SizedBox(width: FlowSpace.x2),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220),
+          child: InkWell(
+            key: const Key('shell-book'),
+            borderRadius: BorderRadius.circular(FlowRadius.segment),
+            onTap: onPickBook,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 10, 0, 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      book?.name ?? '选择账本',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: FlowText.bodySmall.copyWith(color: t.onTop),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.unfold_more_rounded, size: 16, color: t.onTop2),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

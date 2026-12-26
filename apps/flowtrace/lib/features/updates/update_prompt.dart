@@ -245,8 +245,7 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     final ratio = _bytes / release.bytes;
     return PopScope(
       canPop: !_busy || !_downloaded,
-      child: Padding(
-        padding: ftPagePadding(context),
+      child: FtPad(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

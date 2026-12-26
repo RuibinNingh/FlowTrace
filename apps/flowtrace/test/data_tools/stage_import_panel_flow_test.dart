@@ -82,6 +82,9 @@ Map<String, Object?> categoryItem(int position, String key) => {
   'attachment_source': null,
 };
 
+String? _count(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('import-count'))).data;
+
 void main() {
   late ChangeNotifier authority;
   setUp(() {
@@ -108,30 +111,28 @@ void main() {
     final key = GlobalKey<StageImportPanelState>();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: StageImportPanel(
-            key: key,
-            hideAmounts: hideAmounts,
-            onViewBills: onViewBills,
-            store: source.store,
-            captureLease: () => lease,
-            authority: authority,
-            authorityKey: () => 'same-person',
-            refreshProjection: refresh,
-            uploadImage: upload,
-            chooseImage: chooseImage,
-            resources: resources,
-            createResources: createResources,
-            destinations: [
-              StageImportDestination(
-                id: qid(2),
-                name: '合成目标账本',
-                timezone: 'UTC',
-                currency: 'CNY',
-                currencyScale: 2,
-              ),
-            ],
-          ),
+        home: StageImportPanel(
+          key: key,
+          hideAmounts: hideAmounts,
+          onViewBills: onViewBills,
+          store: source.store,
+          captureLease: () => lease,
+          authority: authority,
+          authorityKey: () => 'same-person',
+          refreshProjection: refresh,
+          uploadImage: upload,
+          chooseImage: chooseImage,
+          resources: resources,
+          createResources: createResources,
+          destinations: [
+            StageImportDestination(
+              id: qid(2),
+              name: '合成目标账本',
+              timezone: 'UTC',
+              currency: 'CNY',
+              currencyScale: 2,
+            ),
+          ],
         ),
       ),
     );
@@ -263,7 +264,8 @@ void main() {
       expect(find.text('导入 1 笔'), findsOneWidget);
       private();
       await tapKey(tester, const Key('import-apply'));
-      expect(find.text('已导入 1 笔'), findsOneWidget);
+      expect(find.text('搬过来了'), findsOneWidget);
+      expect(_count(tester), '1');
       private();
       await tapKey(tester, const Key('import-view-bills'));
       semantics.dispose();
@@ -377,7 +379,7 @@ void main() {
       await mount(tester, rig.source, lease);
       await frames(tester, 30);
       expect(find.text('这批账单暂时无法导入'), findsOneWidget);
-      expect(find.text('正在核对账单…'), findsNothing);
+      expect(find.text('正在核对'), findsNothing);
       expect(find.byKey(const Key('import-apply')), findsNothing);
       expect(rig.bodies['apply'], isNull);
       if (queuedAtOpen) {
@@ -496,7 +498,7 @@ void main() {
     );
     expect(rig.bodies['preview'], hasLength(1));
     expect(find.textContaining('上次导入已撤销'), findsNothing);
-    expect(find.text('将导入'), findsOneWidget);
+    expect(find.text('要导入'), findsOneWidget);
     expect(find.byKey(const Key('import-apply')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -586,8 +588,8 @@ void main() {
     // D3: nothing to map, so the preview is requested without any tap.
     expect(rig.bodies['preview'], hasLength(1));
     expect(rig.bodies['apply'], isNull);
-    expect(find.text('将导入'), findsOneWidget);
-    expect(find.text('导入后可以在导入记录里撤销'), findsOneWidget);
+    expect(find.text('要导入'), findsOneWidget);
+    expect(find.text('导入后随时可以撤销'), findsOneWidget);
     expect(button(tester, 'import-apply').onPressed, isNotNull);
     expectPlainLanguage(tester);
 
@@ -598,7 +600,8 @@ void main() {
     await frames(tester, 30);
     expect(rig.bodies['apply'], hasLength(1));
     expect(projections, 1);
-    expect(find.text('已导入 1 笔'), findsOneWidget);
+    expect(find.text('搬过来了'), findsOneWidget);
+    expect(_count(tester), '1');
     expectPlainLanguage(tester);
 
     // Undo deletes data, so it still asks first.
@@ -694,7 +697,7 @@ void main() {
     expect(button(tester, 'import-apply').onPressed, isNull);
     expect(rig.bodies['apply'], isNull);
     expect(projections, 0);
-    expect(find.textContaining('已导入'), findsNothing);
+    expect(find.text('搬过来了'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -877,9 +880,12 @@ void main() {
     ))!.mappingDraft!;
     expect(draft.choice(StageImportRequirement.parse(items[0])), qid(501));
     expect(draft.choice(StageImportRequirement.parse(items[1])), isNull);
-    expect(find.text('还有 1 个需要你选'), findsOneWidget);
-    expect(find.text('同名'), findsOneWidget);
-    expect(button(tester, 'import-confirm-mapping').onPressed, isNull);
+    expect(find.text('要你选'), findsOneWidget);
+    expect(find.text('其他 1 个都对好了'), findsOneWidget);
+    expect(find.textContaining('同名'), findsOneWidget);
+    // The button asks for the open one instead of going on.
+    expect(find.byKey(const Key('import-confirm-mapping')), findsNothing);
+    expect(find.byKey(const Key('import-ask')), findsOneWidget);
     expect(source.calls.any((call) => call.contains('/apply')), isFalse);
 
     // ⋯ holds only the three plain actions on this step.
@@ -1031,8 +1037,8 @@ void main() {
       ))!.mappingDraft!;
       final newId = draft.choice(night)!;
       expect(newId, isNot(qid(501)));
-      expect(find.text('2 个分类已经对好了'), findsOneWidget);
-      expect(find.text('将新建'), findsOneWidget);
+      expect(find.text('分类对好了'), findsOneWidget);
+      expect(find.textContaining('会新建，'), findsWidgets);
       expect(find.text('到这一步都不会改动你的账本'), findsOneWidget);
       expectPlainLanguage(tester);
 
@@ -1113,7 +1119,7 @@ void main() {
       source.stageId,
     ))!.mappingDraft!;
     expect(after.choices, before.choices);
-    expect(find.text('将新建'), findsOneWidget);
+    expect(find.textContaining('会新建'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1147,10 +1153,10 @@ void main() {
     expect(cursors, [null, 'page-2']);
     final first = StageImportRequirement.parse(items.first);
     final second = StageImportRequirement.parse(items.last);
-    expect(find.text('还有 2 个需要你选'), findsOneWidget);
+    expect(find.text('要你选'), findsOneWidget);
     await tapKey(tester, ValueKey('map-${stageRequirementKey(first)}'), 10);
     await tapKey(tester, ValueKey('pick-${qid(2)}'));
-    expect(button(tester, 'import-confirm-mapping').onPressed, isNull);
+    expect(find.byKey(const Key('import-confirm-mapping')), findsNothing);
     expect(
       (await source.store.read(
         source.fixture.space,
@@ -1171,8 +1177,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await mount(tester, source, lease);
     expect(cursors, [null, 'page-2', null, 'page-2']);
-    expect(find.text('2 项已经对好了'), findsOneWidget);
-    expect(find.text('你选的'), findsNWidgets(2));
+    expect(find.text('都对好了'), findsOneWidget);
+    expect(find.textContaining('你选的'), findsNWidgets(2));
     expect(button(tester, 'import-confirm-mapping').onPressed, isNotNull);
     await tester.pumpWidget(const SizedBox());
   });

@@ -134,6 +134,10 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
     ],
   );
 
+  /// 顶部带子上超出预算的那一段，两种颜色相间。
+  static const overBand = Color(0xFFFFB3A6);
+  static const overBandDeep = Color(0xFFFF8069);
+
   /// 表单格子的底：比页面深一点点，放在玻璃上也成立。
   Color get cell => ink.withValues(alpha: .06);
 
@@ -220,9 +224,20 @@ abstract final class FlowSpace {
   static const double x8 = 32;
   static const double x12 = 48;
 
-  /// 页面左右边距：手机 20，桌面 32。
+  /// 页面左右边距：手机 20，桌面 40；放在 [FlowSide] 里时由它决定。
   static double page(BuildContext context) =>
-      FlowLayout.isWide(context) ? x8 : x5;
+      context.dependOnInheritedWidgetOfExactType<FlowSide>()?.side ??
+      (FlowLayout.isWide(context) ? wide : x5);
+  static const double wide = 40;
+}
+
+/// 给里面的内容换一个左右边距。页框用它让顶部和正文对齐，分栏用它把边距
+/// 归零，里面的组件照常写 [FlowSpace.page]。
+class FlowSide extends InheritedWidget {
+  const FlowSide(this.side, {required super.child, super.key});
+  final double side;
+  @override
+  bool updateShouldNotify(FlowSide old) => side != old.side;
 }
 
 /// 圆角：列表和页面区块不加圆角，只有控件和浮层有。
@@ -231,6 +246,12 @@ abstract final class FlowRadius {
   static const double glyph = 10;
   static const double control = 12;
   static const double fab = 16;
+
+  /// 首选项那样的小块、展开的板。
+  static const double tile = 16;
+
+  /// 顶部那条带子的两端。
+  static const double band = 14;
   static const double dialog = 18;
   static const double sheet = 20;
 
@@ -243,6 +264,12 @@ abstract final class FlowRadius {
 abstract final class FlowMotion {
   static const fast = Duration(milliseconds: 140);
   static const base = Duration(milliseconds: 220);
+
+  /// 旧内容退场，比进场快。
+  static const leave = Duration(milliseconds: 90);
+
+  /// 顶部的数字和走势线一起变到新的数。
+  static const turn = Duration(milliseconds: 380);
   static const sheet = Duration(milliseconds: 320);
   static const flash = Duration(milliseconds: 900);
   static const grow = Duration(milliseconds: 700);
@@ -308,11 +335,19 @@ final class FlowGlass {
     saturation: 1.3,
   );
 
-  /// 导航选中项下面那块底：先垫一层纸色，选中的彩色文字才压得住背后的内容。
-  static Color patch(FlowTokens t, double lift) => Color.alphaBlend(
-    t.ink.withValues(alpha: .08 - .07 * lift),
-    t.surface.withValues(alpha: .62 * (1 - lift)),
+  /// 选项行上的水滴：折射只到字的外侧，按住时下面那一项仍然好读。
+  static const slide = FlowGlass(
+    tint: 0,
+    tintDark: 0,
+    soften: 0,
+    band: 34,
+    spread: .045,
+    saturation: 1.3,
   );
+
+  /// 导航选中项下面那块底：先垫一层纸色，选中的彩色文字才压得住背后的内容。
+  static Color patch(FlowTokens t, double lift) =>
+      t.surface.withValues(alpha: .62 * (1 - lift));
 
   /// 导航选中项的文字：比强调色深一些。
   static Color selected(FlowTokens t) => t.picked;
@@ -346,6 +381,12 @@ abstract final class FlowLayout {
   static const double form = 676;
   static const double aside = 340;
   static const double readable = 720;
+
+  /// 很宽的屏幕上，一页最多铺这么宽。
+  static const double page = 1360;
+
+  /// 分栏之间的空。
+  static const double gap = 64;
 
   static bool isWide(BuildContext context) =>
       MediaQuery.sizeOf(context).width >= wide;

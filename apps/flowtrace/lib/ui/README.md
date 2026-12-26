@@ -3,7 +3,7 @@
 这是客户端界面的**唯一样式来源**。做任何页面或控件之前先读完这一页（约 5 分钟），照着“配方”拼，不需要自己设计。
 
 - 设计依据：[UI 设计规范](../../../../AI/plans/ux-overhaul/design-spec.md)，先看其中的“第二版”。
-- 可点击参考：[示例 v2](../../../../AI/plans/ux-overhaul/prototype-v2/index.html)，浏览器直接打开。
+- 可点击参考：[示例 v3](../../../../AI/plans/ux-overhaul/prototype-v3/index.html)，浏览器直接打开。
 - 组件实物：路由 `/ui-gallery`，亮暗色都能看。它是给做界面的人用的，应用里不放入口。
 - 守门测试：`test/ui/ui_guardrails_test.dart` 会拦住在 `lib/features/` 里新增的硬编码颜色和字号。
 
@@ -16,8 +16,8 @@
 
 其余五条：
 
-1. **一屏一个大数字**：流水和记一笔的顶部用 `FtTopFigure`，其他页面用 `FtHeroNumber`，其余信息退到第二层级。
-2. **细线代替卡片**：列表直接铺在底色上，流水用 `FtDayBlock` + `FtBillLine`，其他列表用 `FtDayHeader`、`FtLedgerRow`、`FtGroup`。不要用 `Card` 包列表，不要加阴影。
+1. **一屏一个大数字**：放在顶部的蓝里，用 `FtTopFigure`；下面最多一张图，其余信息退到第二层级。
+2. **细线代替卡片**：列表直接铺在底色上，账单用 `FtDayBlock` + `FtBillLine`，分类、账户、月份这些合计用 `FtLine`，设置用 `FtGroup`。不要用 `Card` 包列表，不要加阴影。
 3. **一屏一个主按钮**：只有“下一步要做的事”用 `FtButton`（主按钮）；其他用 `FtButton.quiet` / `FtButton.text`。
 4. **说人话**：界面文字不能出现实现层的词（暂存、解析、资源、授权、释放、会话、资料空间、错误码、任务 ID、请求 ID……）。错误先说哪里有问题，再说怎么做；诊断信息只放进“复制诊断信息”。
 5. **动效只表达因果**：用组件自带的动效即可；自己加动画时时长从 `FlowMotion` 取，并用 `FlowMotion.of(context, …)`，系统关闭动画时会自动变 0。
@@ -61,18 +61,43 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 
 | 组件 | 什么时候用 |
 |---|---|
-| `FtPage` | 所有二级页面：顶栏 + 可滚动内容（宽屏自动居中限宽）+ 可选底部操作栏 |
+| `FtTopPage` | **新页面都用它**：顶部的蓝里依次是标题、`FtTopFigure`、一张图、一排选项，下面是正文，底部可放 `FtActionBar`。往下滚时数字和图先退走。长列表用 `slivers` |
+| `FtBlock` / `FtRuled` | 正文里的一段：名字、右边一句说明或操作、细线、内容；`FtRuled` 只有标题那一行 |
+| `FtSplit` | 宽屏并排几栏，手机依次往下 |
+| `FtPad` | 正文里按页面边距留白；放进 `FtSplit` 里是 0。不要用页面自己的 context 去取 `ftPagePadding` |
+| `FtLine` | 名字、小字、金额一行；`expanded` 给出后带展开箭头，配 `FtMore` 就地展开 |
+| `FtMore` + `FtBoard` + `FtDoing` | 就地展开的一块、浅底的板、一排操作 |
+| `FtTiles` + `FtTile` | 两格一行的入口，写着现在的样子；`lead` 占一整行 |
+| `FtBand` + `FtBandPart` | 顶部的占比带，点一段看一类 |
+| `FtPlanBand` | 顶部的预算带，按住尽头拖着改 |
+| `FtMiniBand` | 正文里的细占比带 |
+| `FtStems` | 顶部的细柱：账都在哪些日子；给出 `range` 后拖两头选一段时间 |
+| `FtWave` | 顶部有涨有落的线（余额），拖到哪天停在哪天；累计用 `FtTrace` |
+| `FtLamps` + `FtLamp` | 顶部的一排灯：哪些能做；给出 `onToggle` 后可以开关 |
+| `FtShelf` + `FtSpine` | 顶部的书架：账本或一起记的人，越厚记得越多 |
+| `FtSweep` | 登录和锁屏上那条线，不代表数字 |
+| `FtSearchField` / `FtSelectionBar` | 搜索框（放 `FtTopPage.bar`）/ 选中几笔后底部的操作条 |
+| `FtOptionItem<T>` | 设置行右边直接放两三个短选项；选项多或字长用 `FtChoiceItem` |
+| `FtDayPick` | 一到三十一日里选一天 |
+| `FtSecret` | 只给看一次的内容加“复制”：邀请码、密钥 |
+| `FtVersus` + `FtVersusSide` | 同一笔账的两个样子并排，点一边留一边 |
+| `FtSample` | 显示设置旁边的样子 |
+| `FtFoot` | 一页最后的说明小字 |
+| `FtDock` / `FtTopLine` / `FtTopRow` | 电脑的浮动导航、它旁边那行字、顶栏那一行；只由应用外壳和 `FtTopPage` 使用 |
+| `FtPage` | 还没换成 `FtTopPage` 的二级页面：顶栏 + 可滚动内容 + 可选底部操作栏 |
 | `FtTopBar` | 自己搭 `Scaffold` 时的顶栏；`actions` 放 `IconButton` |
 | `FtReadable` | 宽屏时把一块内容限宽居中；主导航里的页面给 `FtTopBar` 同样的 `maxWidth`，标题才和正文对齐 |
-| `FtTopArea` + `FtTopFigure` | 顶部的蓝色块和里面那句“花了 5,483.80”；放在里面的图标、选项自动变白字 |
-| `FtTrace` + `FtTraceData` | 累计走势线：本期粗线、上期细线、预算线；可拖动、悬停、左右键和读屏操作，`describe` 说出某一格的内容 |
-| `FtOptions<T>` + `FtOption<T>` | 一排文字选项，当前项下面垫着水滴：分类、支出/收入/转账、电脑主导航 |
-| `FtDrop` + `FtDropSpot` | 自己排版时用的水滴；一般直接用 `FtOptions` |
+| `FtTopArea` + `FtTopFigure` | 顶部的蓝色块和里面那句“花了 5,483.80”；放在里面的图标、选项自动变白字。换分类或月份时给出新的 `turn`，数字会数过去；手指沿线走时不要换 |
+| `FtTrace` + `FtTraceData` | 累计走势线：本期粗线、上期细线、预算线；可拖动、悬停、左右键和读屏操作，`describe` 说出某一格的内容。`id` 换了从头走一遍（换月份），不换就变形过去（换分类） |
+| `FtSwap` | 换一批内容（如换分类后的账单）：旧的先淡下去、换成新的再亮起来，中间不留白；`onSwap` 里滚回顶部 |
+| `FtOptions<T>` + `FtOption<T>` | 一排文字选项，当前项下面垫着水滴：分类、支出/收入/转账、电脑主导航。按住时玻璃滑到手指下面并跟着走，松开才切换 |
+| `FtDrop` + `FtDropSpot` | 自己排版时用的水滴；一般直接用 `FtOptions`。给出 `onSelected` 才能按住滑动，选项自己的 `onTap` 要保留；不在页面底色上时给出 `ground` |
+| `FtDropFace` | 水滴停着时的画法，只给组件库自己用 |
 | `FtNavBar` + `FtNavItem` + `FtNavShift` | 手机底部导航和切换时的页面轻移；只在应用外壳用一次 |
 | `FtMenuButton` / `showFtMenu` | “更多”菜单和右键菜单；菜单项仍用 `PopupMenuItem` |
 | `FtGlass` + `FtGlassSource` + `FtGlassLink` | 玻璃底板和它背后的画面，见 4.8 |
 | `FtGlassHost` / `FtGlassTransitions` | 应用根部和主题里各放一个，页面不用管 |
-| `FtHeroBlock` + `FtHeroNumber` + `FtKeyValues` + `FtMeter` | 页面顶部的大数字区 |
+| `FtHeroBlock` + `FtHeroNumber` + `FtKeyValues` + `FtMeter` | 旧页面顶部的大数字区，新页面不用 |
 | `FtLabel` | 大数字上方的小标签 |
 | `FtDayBlock` + `FtBillLine` | 流水：左边几号，右边那天的几笔，每笔一行；`dense` 是电脑三栏的紧凑排法。高度用各自的 `heightOf` 算，跟着系统字号变 |
 | `FtDayHeader` | 其他列表的分组头（日、月） |
@@ -84,7 +109,7 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtChoiceItem<T>` | 代替下拉框的单选行：右侧显示当前值，点按弹出选择层 |
 | `FtButton` / `.quiet` / `.text` / `.danger` | 按钮；`busy: true` 显示转圈，`expand: true` 占满宽 |
 | `FtTextAction` | 强调色小文字操作 |
-| `FtSegmented<T>` | 二到四选一（月/年、支出/收入/转账） |
+| `FtSegmented<T>` | 二到四选一（月/年、支出/收入），样子和手感同 `FtOptions` |
 | `FtFilterChip` + `FtChipRow` | 列表上方的筛选（带计数） |
 | `FtCell` | 表单的一格：上面写名字，下面写现在的值，点开去改 |
 | `FtInputCell` | 直接打字的一格（备注、桌面上的金额）；`lines` 大于 1 时回车换行，Ctrl+回车触发 `onSubmit` |
@@ -94,7 +119,6 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtPillButton` | 一行轻量选项按钮 |
 | `FtNoteField` | 可以换行的备注：回车换行，一到五行，Ctrl+回车触发 `onSubmit` |
 | `FtTagChip` | 用户标签：颜色圆点 + 名称；`selected` 带“×”，`create` 是“＋标签 / 新建” |
-| `FtCopyField` | 只读内容加“复制”：地址、密钥 |
 | `FtConditionChip` | 搜索条件：点文字改回普通词，点“×”去掉 |
 | `FtTag` | 小标签：同名 / 将新建（`FtTagTone.accent`）/ 退款 / 有冲突（`danger`） |
 | `FtRankItem` | 分类排行行 |
@@ -115,15 +139,14 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 
 ```dart
 @override
-Widget build(BuildContext context) => FtPage(
-  title: '同步与备份',
-  actions: [IconButton(tooltip: '刷新', onPressed: _refresh, icon: const Icon(Icons.refresh_rounded))],
+Widget build(BuildContext context) => FtTopPage(
+  title: '同步',
+  figure: const FtTopFigure(lead: '等着同步', value: '3', unit: '笔', text: '联网后自动传上去'),
+  picture: FtStems(slots: days.slots, ticks: days.ticks, label: '哪些日子有账', stems: stems),
   children: [
-    FtHeroBlock(children: [FtHeroNumber(label: '待同步', value: '3', suffix: ' 笔')]),
-    const FtSectionHeader('最近'),
-    FtGroup(children: [
-      FtListItem(title: '立即同步', subtitle: '通常会自动进行', onTap: _sync),
-      FtListItem(title: '从服务器恢复', danger: true, onTap: _restore),
+    FtSplit(columns: [
+      [FtBlock('还没传上去的', note: '共 3 笔', children: lines)],
+      [const FtBlock('什么时候同步', children: [FtFoot('记的账会在几秒内自动传上去。')])],
     ]),
   ],
 );
@@ -149,7 +172,7 @@ FtDayBlock(
 ),
 ```
 
-搜索结果、日历、导入预览等仍用下面这种两行的：
+搜索和导入按月分段，用 `features/shared/month_list.dart` 的 `monthSlivers`。账户、批量操作等旧列表仍用下面这种两行的：
 
 ```dart
 FtDayHeader(title: '今天', caption: '周日', trailing: '支出 48.00　收入 200.00'),
@@ -184,8 +207,9 @@ final id = await showFtSheet<String>(context, title: '选择账户', builder: (c
 ### 4.4 多步流程底部主按钮
 
 ```dart
-FtPage(
-  title: '从钱迹导入',
+FtTopPage(
+  title: '导入',
+  options: steps,
   bottom: FtActionBar(
     button: FtButton('导入 105 笔', expand: true, busy: _busy, onPressed: _apply),
     caption: '导入后随时可以一键撤销',

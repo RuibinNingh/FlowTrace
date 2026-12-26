@@ -157,8 +157,10 @@ void main() {
     bool syncFails = false,
     StageRig? stages,
   }) async {
-    await tester.binding.setSurfaceSize(size);
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    // The page asks MediaQuery how wide it is, so the window itself changes.
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         home: DataToolsPage(
@@ -298,7 +300,7 @@ void main() {
         await fixture.db.select(fixture.db.pendingOperations).get(),
         isEmpty,
       );
-      expect(find.text('正在读取…'), findsOneWidget);
+      expect(find.text('正在读'), findsOneWidget);
       expect(find.text('生成导入预览'), findsNothing);
       expect(tester.takeException(), isNull);
       await unmount(tester);
@@ -343,7 +345,7 @@ void main() {
           await fixture.db.select(fixture.db.pendingOperations).get(),
           isEmpty,
         );
-        expect(find.text('正在读取…'), findsOneWidget);
+        expect(find.text('正在读'), findsOneWidget);
         expect(find.text('生成导入预览'), findsNothing);
         expect(stages.calls, isNotEmpty);
         expect(tester.takeException(), isNull);
@@ -519,7 +521,7 @@ void main() {
       authority.notifyListeners();
       await tester.pumpAndSettle();
       expect(find.text('synthetic.json'), findsNothing);
-      expect(find.text('联网载入数据工具'), findsOneWidget);
+      expect(find.text('再试一次'), findsOneWidget);
       expect(await state.prepareForUpdate(), isTrue);
     },
   );

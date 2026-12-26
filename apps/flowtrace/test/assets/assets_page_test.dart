@@ -75,12 +75,19 @@ void main() {
       ),
     );
     await settle(tester);
-    expect(find.text('合成现金'), findsOneWidget);
+    final cash = find.byKey(ValueKey('asset-account-$qCash'));
+    expect(cash, findsOneWidget);
     expect(find.text('共享账户秘密'), findsNothing);
-    expect(find.text('CNY 1,000.00'), findsNWidgets(2));
+    expect(
+      find.descendant(of: cash, matching: find.text('1,000.00')),
+      findsOneWidget,
+    );
+    // Another currency says which one it is.
+    expect(find.text('USD 100.00'), findsOneWidget);
     await tester.tap(find.byKey(const Key('asset-toggle-amounts')));
     await settle(tester);
-    expect(find.text('CNY 1,000.00'), findsNothing);
+    expect(find.textContaining('1,000.00'), findsNothing);
+    expect(find.textContaining('100.00'), findsNothing);
     expect(find.text('••••'), findsWidgets);
     expect(app.preferences.value.hideAmounts, isTrue);
     final reopened = PreferencesController(app.repository);
@@ -485,9 +492,9 @@ void main() {
         ),
       );
       await settle(tester);
-      await tester.tap(find.byTooltip('合成现金操作'));
+      await tester.tap(find.byKey(ValueKey('asset-account-$qCash')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('余额调账'));
+      await tester.tap(find.text('改余额'));
       await tester.pumpAndSettle();
       expect(find.text('合成日常'), findsOneWidget);
       expect(find.text('合成旅行'), findsOneWidget);
@@ -501,4 +508,91 @@ void main() {
       await close(tester);
     },
   );
+
+  testWidgets('dragging the line back shows the balances of that day', (
+    tester,
+  ) async {
+    await setup(tester);
+    final now = DateTime.now();
+    String day(int ago) => DateTime(
+      now.year,
+      now.month,
+      now.day - ago,
+    ).toIso8601String().substring(0, 10);
+    final wallet = qid(300);
+    await tester.runAsync(() async {
+      for (final id in [qCash, qBank, qUsd]) {
+        final entity = (await app.ledger.read(f.space)).find('account', id)!;
+        await app.ledger.save(
+          f.space,
+          entityType: 'account',
+          scopeId: qUser,
+          entityId: id,
+          baseRevision: entity.revision,
+          payload: {...entity.editablePayload!, 'include_in_net_assets': false},
+        );
+      }
+      await app.ledger.save(
+        f.space,
+        entityType: 'account',
+        scopeId: qUser,
+        entityId: wallet,
+        payload: {
+          'name': '钱包',
+          'kind': 'cash',
+          'opening': qmoney('50000'),
+          'include_in_net_assets': true,
+          'hidden': false,
+          'opening_date': day(10),
+        },
+      );
+      await app.ledger.save(
+        f.space,
+        entityType: 'bill',
+        scopeId: qBook,
+        entityId: qid(310),
+        payload: {
+          'book_id': qBook,
+          'bill_type': 'expense',
+          'money': qmoney('12345'),
+          'account_id': wallet,
+          'business_date': day(3),
+          'business_timezone': 'Asia/Shanghai',
+          'note': '合成大件',
+        },
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AssetsPage(app: app, space: f.space),
+      ),
+    );
+    await settle(tester);
+    String figure() =>
+        tester.widget<Text>(find.byKey(const Key('asset-net'))).data!;
+    final row = find.byKey(ValueKey('asset-account-$wallet'));
+    expect(figure(), '376.55');
+    final wave = tester.getRect(find.byKey(const Key('asset-wave')));
+    await tester.tapAt(Offset(wave.left + wave.width * .3, wave.center.dy));
+    await tester.pumpAndSettle();
+    expect(figure(), '500.00');
+    expect(
+      find.descendant(of: row, matching: find.text('500.00')),
+      findsOneWidget,
+    );
+    expect(find.text('那天没有动'), findsOneWidget);
+    await tester.tapAt(Offset(wave.left + wave.width * .7, wave.center.dy));
+    await tester.pumpAndSettle();
+    expect(figure(), '376.55');
+    expect(find.text('那天少了 123.45，合成大件'), findsOneWidget);
+    // Hidden amounts have no line to read them from.
+    await app.preferences.update(
+      app.preferences.value.copyWith(hideAmounts: true),
+    );
+    await settle(tester);
+    expect(find.byKey(const Key('asset-wave')), findsNothing);
+    expect(find.textContaining('123.45'), findsNothing);
+    expect(figure(), '••••');
+    await close(tester);
+  });
 }

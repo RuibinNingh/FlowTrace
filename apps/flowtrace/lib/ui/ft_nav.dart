@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'early_press.dart';
 import 'flow_tokens.dart';
+import 'ft_drop.dart';
 import 'ft_glass.dart';
 import 'ft_overlays.dart' show ftOpenSheets;
 import 'spring.dart';
@@ -43,6 +45,86 @@ class FtNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       context.glass == FtGlassMode.off ? _PaperNav(this) : _FloatingNav(this);
+}
+
+/// 电脑上的主导航：一整条浮着的玻璃，页面从它下面滚过去。
+///
+/// 放在 [Stack] 的最上层，[behind] 是它下面那一整页。
+class FtDock extends StatelessWidget {
+  const FtDock({
+    required this.items,
+    required this.selected,
+    required this.onSelected,
+    required this.action,
+    this.logo,
+    this.behind,
+    super.key,
+  });
+  final List<FtNavItem> items;
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  /// 最右边的实心按钮：记一笔。
+  final Widget action;
+  final Widget? logo;
+  final FtGlassLink? behind;
+
+  static const double height = 48;
+
+  /// 离窗口顶部多远；和页面里那一行账本名对齐。
+  static const double top = (FlowLayout.shell - height) / 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    final glass = context.glass != FtGlassMode.off;
+    final row = Material(
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(FlowSpace.x3, 0, 6, 0),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (logo != null) ...[logo!, const SizedBox(width: 6)],
+            FtOptions<int>(
+              options: [
+                for (final (i, item) in items.indexed)
+                  FtOption(i, item.label, key: item.key),
+              ],
+              selected: selected,
+              onSelected: onSelected,
+              height: 40,
+              inset: 16,
+              drop: 36,
+              ground: t.surface,
+              quiet: t.ink,
+              style: FlowText.body,
+            ),
+            const SizedBox(width: FlowSpace.x2),
+            action,
+          ],
+        ),
+      ),
+    );
+    return SizedBox(
+      height: height,
+      child: glass
+          ? FtGlass(
+              style: FlowGlass.nav,
+              radius: height / 2,
+              sources: [?behind],
+              child: row,
+            )
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(height / 2),
+                boxShadow: t.shadow,
+              ),
+              child: row,
+            ),
+    );
+  }
 }
 
 class _AddButton extends StatelessWidget {
@@ -171,7 +253,7 @@ class _FloatingNav extends StatefulWidget {
 }
 
 class _FloatingNavState extends State<_FloatingNav>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, EarlyPressListener {
   static const _inset = 5.0;
   final _bar = FtGlassLink();
   final _frame = ValueNotifier(0);
@@ -185,6 +267,7 @@ class _FloatingNavState extends State<_FloatingNav>
   final _pull = Spring(620, 22);
   double _slot = 0;
   int? _pointer;
+  bool _early = false;
 
   @override
   void initState() {
@@ -201,7 +284,7 @@ class _FloatingNavState extends State<_FloatingNav>
   @override
   void didUpdateWidget(_FloatingNav old) {
     super.didUpdateWidget(old);
-    if (_pointer == null) _aim();
+    if (_pointer == null && !_early) _aim();
   }
 
   @override
@@ -242,18 +325,22 @@ class _FloatingNavState extends State<_FloatingNav>
         ? 1 / 120
         : math.min((now - _last!).inMicroseconds / 1e6, .05);
     _last = now;
+    left *= Spring.pace;
     while (left > 0) {
       final dt = math.min(left, 1 / 240);
       left -= dt;
       _x.step(dt);
       _lift
-        ..to = _pointer != null || (_x.to - _x.at).abs() > _slot * .12 ? 1 : 0
+        ..to = _pointer != null || _early || (_x.to - _x.at).abs() > _slot * .12
+            ? 1
+            : 0
         ..step(dt);
       _pull
         ..to = (_x.speed.abs() / 2400).clamp(0, .34)
         ..step(dt);
     }
     if (_pointer == null &&
+        !_early &&
         (_x.to - _x.at).abs() < .1 &&
         _x.speed.abs() < 2 &&
         _lift.at.abs() < .004 &&
@@ -268,14 +355,42 @@ class _FloatingNavState extends State<_FloatingNav>
 
   double _clamped(double x) => x.clamp(_middle(0) - 6, _middle(3) + 6);
 
+  bool _onAdd(double x) => (x - _inset - _slot * 2.5).abs() < 28;
+
+  @override
+  void onEarlyPress(EarlyPress press) {
+    if (_pointer != null) return;
+    final box = context.findRenderObject()! as RenderBox;
+    final x = box.globalToLocal(press.at).dx - FlowGlass.navSide;
+    switch (press.step) {
+      case EarlyStep.down:
+        if (_slot == 0 || _onAdd(x)) return;
+        _early = true;
+        _x.to = _clamped(x);
+        if (!_still) _run();
+      case EarlyStep.move:
+        if (_early) _x.to = _clamped(x);
+      case EarlyStep.up:
+        if (!_early) return;
+        _early = false;
+        // The tap itself is reported right after this.
+        WidgetsBinding.instance
+          ..addPostFrameCallback((_) {
+            if (mounted && _pointer == null && !_early) _aim();
+          })
+          ..ensureVisualUpdate();
+    }
+  }
+
   void _down(PointerDownEvent event) {
     // The add button keeps its own tap.
     if (_pointer != null ||
         event.buttons > 1 ||
-        (event.localPosition.dx - _inset - _slot * 2.5).abs() < 28) {
+        _onAdd(event.localPosition.dx)) {
       return;
     }
     _pointer = event.pointer;
+    _early = false;
     _x.to = _clamped(event.localPosition.dx);
     if (!_still) _run();
   }
@@ -386,6 +501,15 @@ class _FloatingNavState extends State<_FloatingNav>
             decoration: BoxDecoration(
               color: FlowGlass.patch(t, grow.clamp(0, 1)),
               borderRadius: BorderRadius.circular(dropHeight / 2),
+            ),
+            child: CustomPaint(
+              painter: FtDropFace(
+                tokens: t,
+                top: false,
+                glass: true,
+                lift: grow.clamp(0, 1),
+                brightness: Theme.of(context).brightness,
+              ),
             ),
           ),
         ),

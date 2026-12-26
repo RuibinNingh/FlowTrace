@@ -3,6 +3,7 @@ import '../../domain/assets/asset_config.dart';
 import '../../domain/assets/asset_totals.dart';
 import '../ledger/ledger_repository.dart';
 import 'asset_config_store.dart';
+import 'asset_days.dart';
 
 final class LocalAssetSnapshot {
   const LocalAssetSnapshot({
@@ -12,6 +13,7 @@ final class LocalAssetSnapshot {
     required this.preferences,
     required this.configurationConfirmed,
     required this.totals,
+    required this.days,
   });
   final LedgerView ledger;
   final List<LedgerEntity> accounts;
@@ -19,6 +21,9 @@ final class LocalAssetSnapshot {
   final CurrencyPreferences preferences;
   final bool configurationConfirmed;
   final AssetTotals totals;
+
+  /// The same balances day by day, as far as this device can prove them.
+  final AssetDays days;
 }
 
 /// Current authorized private balances only. Historical reconstruction and
@@ -34,7 +39,7 @@ final class AssetRepository {
   }) => config.database.readSnapshot(() async {
     final view = await ledger.read(
       space,
-      query: const LedgerQuery(includeArchived: true),
+      query: const LedgerQuery(includeArchived: true, includeMovements: true),
     );
     AssetConfigSectionSnapshot? groups, preferences, rates;
     // A local-only space can still display its exact native balances.
@@ -76,23 +81,29 @@ final class AssetRepository {
         preferences != null &&
         rates != null &&
         preferences.revision == rates.revision;
-    final totals = valueAssetPositions(
-      [
-        for (final account in accounts)
-          AssetPosition(
-            id: account.id,
-            balance: view.balances[account.id]?.value,
-            includeInNetAssets:
-                account.payload['include_in_net_assets'] != false,
-            hidden: account.payload['hidden'] == true,
-            kind: account.payload['kind'] as String? ?? 'cash',
-          ),
-      ],
-      currency: settings.baseCurrency,
-      asOfDate: valuationDate,
-      valuationPolicy: settings.valuationPolicy,
-      rates: coherent ? rates.rates.map((rate) => rate.quote) : const [],
-    );
+    final positions = [
+      for (final account in accounts)
+        AssetPosition(
+          id: account.id,
+          balance: view.balances[account.id]?.value,
+          includeInNetAssets: account.payload['include_in_net_assets'] != false,
+          hidden: account.payload['hidden'] == true,
+          kind: account.payload['kind'] as String? ?? 'cash',
+        ),
+    ];
+    final quotes = [
+      if (coherent)
+        for (final rate in rates.rates) rate.quote,
+    ];
+    AssetTotals value(List<AssetPosition> positions, String day) =>
+        valueAssetPositions(
+          positions,
+          currency: settings.baseCurrency,
+          asOfDate: day,
+          valuationPolicy: settings.valuationPolicy,
+          rates: quotes,
+        );
+    final totals = value(positions, valuationDate);
     return LocalAssetSnapshot(
       ledger: view,
       accounts: List.unmodifiable(accounts),
@@ -100,6 +111,20 @@ final class AssetRepository {
       preferences: settings,
       configurationConfirmed: coherent,
       totals: totals,
+      days: AssetDays(
+        today: valuationDate,
+        positions: positions,
+        openings: {
+          for (final account in accounts)
+            account.id: account.payload['opening_date'] as String?,
+        },
+        movements: {
+          for (final MapEntry(:key, :value) in view.movements.entries)
+            if (value.complete) key: value.list,
+        },
+        now: totals,
+        value: value,
+      ),
     );
   });
 

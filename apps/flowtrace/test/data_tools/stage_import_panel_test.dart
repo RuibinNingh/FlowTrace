@@ -71,24 +71,22 @@ void main() {
     final key = GlobalKey<StageImportPanelState>();
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: StageImportPanel(
-            key: key,
-            store: rig.store,
-            captureLease: () => captured ?? rig.lease,
-            authority: authority,
-            authorityKey: () => authorityKey,
-            chooseFile: chooseFile,
-            destinations: [
-              StageImportDestination(
-                id: qid(2),
-                name: '合成目标账本',
-                timezone: 'Asia/Shanghai',
-                currency: 'CNY',
-                currencyScale: 2,
-              ),
-            ],
-          ),
+        home: StageImportPanel(
+          key: key,
+          store: rig.store,
+          captureLease: () => captured ?? rig.lease,
+          authority: authority,
+          authorityKey: () => authorityKey,
+          chooseFile: chooseFile,
+          destinations: [
+            StageImportDestination(
+              id: qid(2),
+              name: '合成目标账本',
+              timezone: 'Asia/Shanghai',
+              currency: 'CNY',
+              currencyScale: 2,
+            ),
+          ],
         ),
       ),
     );
@@ -104,12 +102,12 @@ void main() {
       chooseFile: () async =>
           XFile.fromData(stageBytes(25), path: '合成导出.csv', name: '合成导出.csv'),
     );
-    expect(find.text('把钱迹的账单搬进流迹'), findsOneWidget);
+    expect(find.text('从钱迹搬过来'), findsOneWidget);
     expect(find.text('合成目标账本'), findsOneWidget);
     expectPlainLanguage(tester);
     await tester.tap(find.byKey(const Key('import-choose-file')));
     await frames(tester, 30);
-    expect(find.text('正在读取…'), findsOneWidget);
+    expect(find.text('正在读'), findsOneWidget);
     expectPlainLanguage(tester);
     final records = await rig.store.list(rig.fixture.space);
     expect(records, hasLength(1));
@@ -140,9 +138,8 @@ void main() {
     await rig.stage(stageBytes(25));
     await mount(tester);
     await frames(tester, 30);
-    expect(find.text('正在读取…'), findsOneWidget);
-    expect(find.textContaining('已导入'), findsNothing);
-    expect(find.text('导入完成'), findsNothing);
+    expect(find.text('正在读'), findsOneWidget);
+    expect(find.text('搬过来了'), findsNothing);
     expect(rig.calls.any((call) => call.endsWith('/seal')), isTrue);
     expect(
       await rig.fixture.db.select(rig.fixture.db.localEntities).get(),
@@ -175,18 +172,16 @@ void main() {
     var unsupported = 0;
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: StageImportPanel(
-            store: rig.store,
-            captureLease: () => StageImportLease(
-              data: original.data,
-              sessionId: original.sessionId,
-              upload: original.upload,
-            ),
-            authority: authority,
-            authorityKey: () => authorityKey,
-            onUnsupported: () => unsupported++,
+        home: StageImportPanel(
+          store: rig.store,
+          captureLease: () => StageImportLease(
+            data: original.data,
+            sessionId: original.sessionId,
+            upload: original.upload,
           ),
+          authority: authority,
+          authorityKey: () => authorityKey,
+          onUnsupported: () => unsupported++,
         ),
       ),
     );

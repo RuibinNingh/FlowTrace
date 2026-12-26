@@ -59,6 +59,8 @@ void main() {
     expect(find.byKey(const Key('server-address')), findsNothing);
     expect(find.text('官方服务器'), findsOneWidget);
     expect(controller.space!.server.isOfficial, isTrue);
+    await tester.ensureVisible(find.text('自建服务器'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('自建服务器'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('server-address')), findsOneWidget);

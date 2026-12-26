@@ -131,8 +131,8 @@ class _ClientDiagnosticsPageState extends State<ClientDiagnosticsPage> {
       ),
       children: [
         const FtSectionHeader('最近的活动'),
-        Padding(
-          padding: ftPagePadding(context, bottom: FlowSpace.x3),
+        FtPad(
+          bottom: FlowSpace.x3,
           child: Text(
             '只保留这台设备最近的 100 条记录，最多 32 KiB。复制的内容不含登录凭据、账单正文或图片。',
             style: FlowText.caption.copyWith(color: context.ft.ink2),

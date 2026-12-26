@@ -37,14 +37,21 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('需要处理 · 1'), findsOneWidget);
+      expect(find.text('留哪一个'), findsOneWidget);
+      expect(find.text('1 项'), findsOneWidget);
       expect(find.textContaining('my conflict note'), findsOneWidget);
-      expect(
-        tester
-            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '保留我的修改'))
-            .onPressed,
-        isNull,
-      );
+      for (final side in ['mine', 'server']) {
+        expect(
+          tester
+              .widget<InkWell>(
+                find.byKey(ValueKey('keep-$side-${operationId(1)}')),
+              )
+              .onTap,
+          isNull,
+          reason: side,
+        );
+      }
+      expect(find.text('留这个'), findsNWidgets(2));
       await tester.tap(find.text('查看与复制'));
       await tester.pumpAndSettle();
       expect(

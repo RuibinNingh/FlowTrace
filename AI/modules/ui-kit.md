@@ -8,6 +8,12 @@
 
 ## 当前行为
 
+2026-12-26 所有主要页面改用 `FtTopPage`：顶部的蓝里是标题、一个数字、一张图和一排选项，正文用 `FtBlock` / `FtSplit`。新增占比带、预算带、细柱、余额线、权限灯、书架、搜索框和密钥等组件，用法见 [组件库 README](../../apps/flowtrace/lib/ui/README.md) §三，样例在 `/ui-gallery`。`FtCopyField` 由 `FtSecret` 代替。正文里取边距用 `FtPad`，不要用页面自己的 context。带底部按钮的页面会把轻提示抬到按钮上方。见[记录](../logs/2026-12-26_ui-v3-client.md)。
+
+2026-12-26 换分类的过渡：`FtTopFigure.turn` 换了，数字就从旧的数过去；`FtTrace` 的 `id` 不变时线变形到新的数，换了才从头走一遍；`FtSwap` 让旧内容淡下去再换成新的。三者共用 `FlowMotion.turn` / `leave` / `base`。`FtOptions` 按选中时的粗细留宽度，选中项会自动滚进可见范围；键盘焦点的底色只在真用键盘时出现。
+
+2026-12-26 选项行上的水滴（`FtDrop` / `FtOptions`）可以按住：玻璃滑到手指下面并跟着走，松开才切换；单击、键盘和读屏由选项自己处理。网页版的按下事件会被 Flutter 扣住约 0.2 秒，水滴和底部导航用 `early_press.dart` 直接听浏览器。`FtSegmented` 改用同一颗水滴，不再有灰底。`FtGlass` 每帧核对背后的画面，没变就沿用上一次画好的；`sliding` 用于玻璃在一小块不动的画面上滑，那块只截一次。会动的玻璃要放在自己的 `RepaintBoundary` 里，并且不能触发外层重新排版，否则别的玻璃会跟着重画。见[本次记录](../logs/2026-12-26_ui-v3-client.md)。以下为此前快照。
+
 2026-12-26 换成第二版（[设计规范](../plans/ux-overhaul/design-spec.md)、[本次记录](../logs/2026-12-26_ui-v2-client.md)）。底色改白，新增顶部蓝色块的颜色；数字和拉丁字母改用 Barlow，中文补了 Medium 和 SemiBold 两个真字重（常用字子集），Manrope 已移除。新增 `FtTopArea` / `FtTopFigure`（`ft_top.dart`）、`FtTrace`（`ft_trace.dart`）、`FtDrop` / `FtOptions`（`ft_drop.dart`）、`FtDayBlock` / `FtBillLine`（`ft_ledger.dart`）、`FtCell` / `FtInputCell` / `FtChoice` / `FtKeypad` / `FtPlate`（`ft_form.dart`）。`FtInputCell` 的名字归输入框所有，读屏能念出来。`FtSectionHeader` 的说明过长时省略，不再溢出。移除 `FtBarLayout`（宽屏悬浮工具条）。液态玻璃改为默认打开，开关在「设置 → 质感」。陈列页 `/ui-gallery` 不再在应用里放入口。以下为此前快照。
 
 2026-12-24 新增测试版液态玻璃，默认关闭。`FtGlass`（`ft_glass.dart`）截取背后一小块画面，交给 `shaders/ft_glass.frag` 折射，三端同一做法；`FtNavBar`（`ft_nav.dart`）、`FtMenuButton` / `showFtMenu`（`ft_menu.dart`）、`FtBarLayout`（`ft_page.dart`）和弹层、提示会按 `context.glass` 自己切换，页面不写玻璃代码。画面跟不上时自动退回磨砂。守门测试另外禁止页面直接使用 `BackdropFilter`、着色器、`PopupMenuButton` 和 `showMenu`。用法见组件库 README 4.8，证据见[本次记录](../logs/2026-12-24_feature-upgrade-glass.md)。

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
@@ -16,11 +19,14 @@ import '../../ui/ui.dart';
 import '../budgets/budget_view.dart';
 import '../calendar/calendar_view.dart';
 import '../entry/entry_route.dart';
+import '../home/pulse_view.dart';
 import '../search/search_page.dart';
-import '../shared/money_format.dart';
+import '../shared/bill_line.dart';
+import '../shared/category_sums.dart';
+import '../shared/period_bar.dart';
 import '../transactions/bill_detail_page.dart';
+import 'report_chart_page.dart';
 import 'report_widgets.dart';
-import 'report_daily_chart.dart';
 
 export 'report_daily_chart.dart' show ReportDailyChart;
 
@@ -28,7 +34,11 @@ const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '
 
 String _monthDay(DateTime d) => '${d.month}月${d.day}日';
 
-/// 「统计」页：期间切换（月 / 年 / 自定义），内部再分统计、日历、预算三块。
+/// 一个月和它的报表。
+typedef _Month = ({String start, String end, ReportResult report});
+
+/// 「统计」：去向、日历、预算。三页同一套结构，顶部那张图就是控制器，
+/// 选中哪一段、哪一天，下面就讲哪一段、哪一天。
 class StatisticsPage extends StatefulWidget {
   const StatisticsPage({
     required this.app,
@@ -52,26 +62,53 @@ class _StatisticsPageState extends State<StatisticsPage> {
     widget.space,
     query: const LedgerQuery(includeArchived: true),
   );
-  late final _reports = LedgerReportingService(widget.app.repository);
-  Stream<ReportResult>? _stream, _previousStream;
-  ReportQuery? _query;
-  String? _signature;
+  StreamSubscription<LedgerReading>? _subscription;
+  LedgerReading? _reading;
+  bool _failed = false;
+
   late int _tab = widget.initialTab;
   String _mode = 'month';
   String? _anchor, _customStart, _customEnd;
   String _today = isoBusinessDate(DateTime.now());
   int _monthStart = 1;
-  bool _incomeCategories = false;
+
+  /// 去向里选中的顶层分类，日历里选中的那天。
+  String? _category, _day;
+
+  // Worked out once for a reading and a period, not on every frame.
+  Object? _key;
+  late ReportQuery _query;
+  ReportResult? _report, _previous;
+  List<_Month> _months = const [];
+
   bool get _current =>
       mounted &&
       widget.app.space?.id == widget.space.id &&
       !widget.app.switchingSpace;
   AppPreferences get _prefs => widget.app.preferences.value;
 
+  /// 预算只按月。
+  String get _span => _tab == 2 ? 'month' : _mode;
+
   @override
   void initState() {
     super.initState();
+    _subscription = LedgerReportingService(widget.app.repository)
+        .watchReading(widget.space)
+        .listen(
+          (reading) => setState(() {
+            _reading = reading;
+            _failed = false;
+          }),
+          onError: (Object _) => setState(() => _failed = true),
+        );
     _loadCalendarPreference();
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadCalendarPreference() async {
@@ -103,155 +140,165 @@ class _StatisticsPageState extends State<StatisticsPage> {
     }
   }
 
-  Future<void> _setCalendarPreference(bool monday) async {
-    if (!_current) return;
-    try {
-      await widget.app.preferences.update(
-        widget.app.preferences.value.copyWith(weekStartsMonday: monday),
-      );
-    } catch (_) {
-      if (mounted && _current) {
-        showFtToast(context, '“每周从哪天开始”没有保存，请再试一次。');
-      }
-    }
-  }
+  // ---------------------------------------------------------------- 取数
 
-  void _configure(LedgerEntity book) {
+  void _work(LedgerEntity book) {
     _today = instantBusinessDate(
       DateTime.now().toUtc().toIso8601String(),
       book.payload['timezone'] as String,
     );
-    _anchor ??= widget.initialDate ?? _today;
-    final day = businessDate(_anchor!);
+    final anchor = _anchor ??= widget.initialDate ?? _today;
     final currency = book.payload['currency'] as String;
-    final monthStart = book.payload['month_start_day'] as int? ?? 1;
-    _monthStart = monthStart;
-    final (start, end) = switch (_mode) {
-      'year' => (
-        '${day.year.toString().padLeft(4, '0')}-01-01',
-        '${(day.year + 1).toString().padLeft(4, '0')}-01-01',
-      ),
-      'custom' => (_customStart!, _customEnd!),
-      _ => periodBounds(_anchor!, monthStart),
-    };
-    final signature = '${book.id}:$currency:$start:$end';
-    if (_signature == signature) return;
-    _signature = signature;
-    _query = ReportQuery(
+    _monthStart = book.payload['month_start_day'] as int? ?? 1;
+    final key = (
+      _reading,
+      book.id,
+      currency,
+      _monthStart,
+      anchor,
+      _span,
+      _customStart,
+      _customEnd,
+      _today,
+    );
+    if (key == _key) return;
+    _key = key;
+    ReportQuery make((String, String) bounds) => ReportQuery(
       bookId: book.id,
       reportCurrency: currency,
       reportScale: currencyScales[currency]!,
-      startDate: start,
-      endDateExclusive: end,
+      startDate: bounds.$1,
+      endDateExclusive: bounds.$2,
     );
-    _stream = _reports.watch(widget.space, _query!);
-    final (previousStart, previousEnd) = _mode == 'month'
-        ? periodBounds(
-            isoBusinessDate(
-              businessDate(start).subtract(const Duration(days: 1)),
-            ),
-            monthStart,
-          )
-        : _mode == 'year'
-        ? ('${(day.year - 1).toString().padLeft(4, '0')}-01-01', start)
-        : (
-            isoBusinessDate(
-              businessDate(
-                start,
-              ).subtract(businessDate(end).difference(businessDate(start))),
-            ),
-            start,
-          );
-    _previousStream = _reports.watch(
-      widget.space,
-      ReportQuery(
-        bookId: book.id,
-        reportCurrency: currency,
-        reportScale: currencyScales[currency]!,
-        startDate: previousStart,
-        endDateExclusive: previousEnd,
-      ),
+    final year = businessDate(anchor).year;
+    (String, String) yearOf(int year) => (
+      isoBusinessDate(DateTime.utc(year)),
+      isoBusinessDate(DateTime.utc(year + 1)),
     );
+    (String, String) before(String start) => periodBounds(
+      isoBusinessDate(businessDate(start).subtract(const Duration(days: 1))),
+      _monthStart,
+    );
+    final bounds = switch (_span) {
+      'year' => yearOf(year),
+      'custom' => (_customStart!, _customEnd!),
+      _ => periodBounds(anchor, _monthStart),
+    };
+    _query = make(bounds);
+    final reading = _reading;
+    if (reading == null) {
+      _report = _previous = null;
+      _months = const [];
+      return;
+    }
+    // The months that can be compared: this year's, or the last six.
+    final months = <(String, String)>[];
+    if (_span == 'year') {
+      var at = periodBounds(bounds.$1, _monthStart);
+      for (var i = 0; i < 13 && at.$1.compareTo(bounds.$2) < 0; i++) {
+        if (at.$1.compareTo(_today) <= 0) months.add(at);
+        at = periodBounds(at.$2, _monthStart);
+      }
+    } else if (_span == 'month') {
+      List<(String, String)> upTo((String, String) last) {
+        final result = [last];
+        while (result.length < 6 && result.last.$1.compareTo('1900') > 0) {
+          result.add(before(result.last.$1));
+        }
+        return result;
+      }
+
+      // Up to now, or up to the one on show when it is older than that.
+      final recent = upTo(periodBounds(_today, _monthStart));
+      months.addAll(recent.contains(bounds) ? recent : upTo(bounds));
+    }
+    final compare = _span == 'month' && bounds.$1.compareTo('1900') > 0;
+    final reports = reading.reports([
+      (query: _query, category: null),
+      if (compare) (query: make(before(bounds.$1)), category: null),
+      for (final month in months) (query: make(month), category: null),
+    ]);
+    _report = reports.first;
+    _previous = compare ? reports[1] : null;
+    final rest = reports.skip(compare ? 2 : 1).toList();
+    final all = <_Month>[
+      for (final (i, month) in months.indexed)
+        (start: month.$1, end: month.$2, report: rest[i]),
+    ]..sort((a, b) => b.start.compareTo(a.start));
+    // Months from before the first bill say nothing.
+    while (all.length > 1 &&
+        all.last.start != bounds.$1 &&
+        all.last.report.available &&
+        all.last.report.totals!.expense.minor == BigInt.zero &&
+        all.last.report.totals!.income.minor == BigInt.zero) {
+      all.removeLast();
+    }
+    _months = all;
   }
 
+  // ---------------------------------------------------------------- 换时间
+
+  void _go(VoidCallback change) => setState(() {
+    change();
+    _day = null;
+  });
+
   Future<void> _selectMode(String mode) async {
-    if (mode == 'custom') {
-      final q = _query!;
-      final result = await showDateRangePicker(
-        context: context,
-        firstDate: DateTime(1900),
-        lastDate: DateTime(2100, 12, 31),
-        initialDateRange: DateTimeRange(
-          start: businessDate(q.startDate),
-          end: businessDate(
-            q.endDateExclusive,
-          ).subtract(const Duration(days: 1)),
-        ),
-      );
-      if (result == null || !_current) return;
-      setState(() {
-        _mode = mode;
-        _customStart = isoBusinessDate(result.start);
-        _customEnd = isoBusinessDate(result.end.add(const Duration(days: 1)));
-        _signature = null;
-      });
-    } else {
-      setState(() {
-        _mode = mode;
-        _signature = null;
-      });
-    }
+    if (mode != 'custom') return _go(() => _mode = mode);
+    final result = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2100, 12, 31),
+      initialDateRange: DateTimeRange(start: _start, end: _lastDay),
+    );
+    if (result == null || !_current) return;
+    _go(() {
+      _mode = mode;
+      _customStart = isoBusinessDate(result.start);
+      _customEnd = isoBusinessDate(result.end.add(const Duration(days: 1)));
+    });
   }
 
   Future<void> _pickPeriod() async {
-    if (_mode == 'custom') return _selectMode('custom');
+    if (_span == 'custom') return _selectMode('custom');
+    final year = _span == 'year';
     final picked = await showDatePicker(
       context: context,
       initialDate: businessDate(_anchor!),
       firstDate: DateTime(1900),
       lastDate: DateTime(2100, 12, 31),
-      initialDatePickerMode: _mode == 'year'
-          ? DatePickerMode.year
-          : DatePickerMode.day,
-      helpText: _mode == 'year' ? '选择年份' : '选择月份中的任意一天',
+      initialDatePickerMode: year ? DatePickerMode.year : DatePickerMode.day,
+      helpText: year ? '选择年份' : '选择月份中的任意一天',
     );
     if (picked == null || !_current) return;
-    setState(() {
-      _anchor = isoBusinessDate(
-        DateTime.utc(picked.year, picked.month, picked.day),
-      );
-      _signature = null;
-    });
+    _go(() => _anchor = isoBusinessDate(picked));
   }
 
-  void _shift(bool forward) {
-    final q = _query!;
-    setState(() {
-      if (_mode == 'month') {
-        _anchor = forward
-            ? q.endDateExclusive
-            : isoBusinessDate(
-                businessDate(q.startDate).subtract(const Duration(days: 1)),
-              );
-      } else if (_mode == 'year') {
-        _anchor = '${businessDate(_anchor!).year + (forward ? 1 : -1)}-01-01';
-      } else {
-        final delta =
-            businessDate(
-              q.endDateExclusive,
-            ).difference(businessDate(q.startDate)) *
-            (forward ? 1 : -1);
-        _customStart = isoBusinessDate(businessDate(q.startDate).add(delta));
-        _customEnd = isoBusinessDate(
-          businessDate(q.endDateExclusive).add(delta),
-        );
-      }
-      _signature = null;
-    });
-  }
+  void _shift(bool forward) => _go(() {
+    final q = _query;
+    if (_span == 'month') {
+      _anchor = forward
+          ? q.endDateExclusive
+          : isoBusinessDate(_start.subtract(const Duration(days: 1)));
+    } else if (_span == 'year') {
+      final year = businessDate(_anchor!).year + (forward ? 1 : -1);
+      _anchor = isoBusinessDate(DateTime.utc(year));
+    } else {
+      final length = businessDate(q.endDateExclusive).difference(_start);
+      final delta = length * (forward ? 1 : -1);
+      _customStart = isoBusinessDate(_start.add(delta));
+      _customEnd = isoBusinessDate(businessDate(q.endDateExclusive).add(delta));
+    }
+  });
+
+  void _openMonth(String start) => _go(() {
+    _anchor = start;
+    _mode = 'month';
+  });
+
+  // ---------------------------------------------------------------- 去别处
 
   Future<void> _openBills({String? day, String? category}) async {
-    final q = _query!;
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -261,9 +308,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
           initialBookId: widget.bookId,
           initialFilter: BillFilter(
             bookIds: {widget.bookId},
-            fromDate: day ?? q.startDate,
+            fromDate: day ?? _query.startDate,
             endDateExclusive: day == null
-                ? q.endDateExclusive
+                ? _query.endDateExclusive
                 : isoBusinessDate(
                     businessDate(day).add(const Duration(days: 1)),
                   ),
@@ -296,16 +343,23 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   // ---------------------------------------------------------------- 文案
 
-  DateTime get _start => businessDate(_query!.startDate);
+  DateTime get _start => businessDate(_query.startDate);
   DateTime get _lastDay =>
-      businessDate(_query!.endDateExclusive).subtract(const Duration(days: 1));
+      businessDate(_query.endDateExclusive).subtract(const Duration(days: 1));
+  PulseWords get _words =>
+      PulseWords(_prefs, _query.reportCurrency, _query.reportScale);
+  String _money(BigInt minor) => _words.money(minor);
+  double _yuan(BigInt minor) => _prefs.hideAmounts ? 0 : _words.yuan(minor);
 
   /// 顶栏的期间名，例如“12月  2026”“10月31日 – 11月29日  2026”“2026年”。
   (String, String?) get _periodLabel {
     final a = _start, b = _lastDay;
-    if (_mode == 'year') return ('${a.year}年', null);
-    if (_mode == 'month' && _monthStart == 1) {
-      return ('${a.month}月', '${a.year}');
+    if (_span == 'year') return ('${a.year}年', null);
+    if (_span == 'month' && _monthStart == 1) {
+      return (
+        '${a.month}月',
+        _today.startsWith('${a.year}'.padLeft(4, '0')) ? null : '${a.year}',
+      );
     }
     if (a.year == b.year) {
       return ('${_monthDay(a)} – ${_monthDay(b)}', '${a.year}');
@@ -313,571 +367,761 @@ class _StatisticsPageState extends State<StatisticsPage> {
     return ('${a.year}年${_monthDay(a)} – ${b.year}年${_monthDay(b)}', null);
   }
 
-  String get _heroLabel => switch (_mode) {
-    'year' => '${_start.year}年支出',
-    'month' when _monthStart == 1 => '${_start.month}月支出',
-    'month' => '本期支出',
-    _ => '这段时间支出',
+  /// 句子里怎么称呼这段时间。
+  String get _spanName => switch (_span) {
+    'year' => '${_start.year}年',
+    'month' when _monthStart == 1 => '${_start.month}月',
+    'month' => '这个月',
+    _ => '这段时间',
   };
 
-  String get _previousName {
-    final before = _start.subtract(const Duration(days: 1));
-    return switch (_mode) {
-      'year' => '${_start.year - 1} 年',
-      'month' when _monthStart == 1 => '${before.month} 月',
-      'month' => '上期',
-      _ => '前一段时间',
-    };
+  String _monthName(String start) {
+    final d = businessDate(start);
+    return _monthStart == 1 ? '${d.month}月' : '${d.month}/${d.day}起';
   }
 
-  String _plain(BigInt minor) => MoneyFormat.plain(
-    _prefs,
-    Money(_query!.reportCurrency, _query!.reportScale, minor),
+  String _share(BigInt value, BigInt total) {
+    if (total <= BigInt.zero) return '0%';
+    final whole = reportWholePercent(value, total);
+    return whole == '0' && value > BigInt.zero ? '不到 1%' : '$whole%';
+  }
+
+  String _dayName(String day) {
+    if (day == _today) return '今天';
+    final d = businessDate(day);
+    return _monthDay(d);
+  }
+
+  List<LedgerEntity> _billsOf(LedgerView view) => [
+    for (final bill in view.bills)
+      if (bill.scopeId == widget.bookId &&
+          bill.brief.day!.compareTo(_query.startDate) >= 0 &&
+          bill.brief.day!.compareTo(_query.endDateExclusive) < 0)
+        bill,
+  ];
+
+  Widget _line(LedgerView view, LedgerEntity bill) => BillLine(
+    key: ValueKey('stats-bill-${bill.id}'),
+    view: view,
+    bill: bill,
+    preferences: _prefs,
+    currency: _query.reportCurrency,
+    onTap: () => _openBill(bill),
   );
 
-  String get _symbol => MoneyFormat.symbol(_query!.reportCurrency);
+  static int _bigger(LedgerEntity a, LedgerEntity b) {
+    BigInt of(LedgerEntity bill) => Money.fromJson(bill.payload['money']).minor;
+    return of(b).compareTo(of(a));
+  }
 
-  // ---------------------------------------------------------------- 统计
+  // ---------------------------------------------------------------- 去向
 
-  Widget _hero(LedgerView view, ReportResult report) {
-    final t = context.ft;
-    final totals = report.totals!;
-    final q = _query!;
-    final days = businessDate(
-      q.endDateExclusive,
-    ).difference(businessDate(q.startDate)).inDays;
-    final average = roundHalfUp(totals.expense.minor, BigInt.from(days));
+  Widget _where(LedgerView view, ReportResult report) {
     final hidden = _prefs.hideAmounts;
-    return FtHeroBlock(
-      key: const Key('stats-summary'),
-      children: [
-        FtLabel(_heroLabel),
-        const SizedBox(height: 6),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: FtHeroNumber(
-            key: const Key('stats-expense'),
-            prefix: hidden ? null : _symbol,
-            value: _plain(totals.expense.minor),
-          ),
-        ),
-        const SizedBox(height: FlowSpace.x2),
-        StreamBuilder<ReportResult>(
-          key: ValueKey('previous-$_signature'),
-          stream: _previousStream,
-          builder: (context, snapshot) {
-            final previous = snapshot.data?.totals;
-            final name = _previousName;
-            final spaced = RegExp(r'^\d').hasMatch(name) ? ' $name' : name;
-            String? text;
-            if (snapshot.hasError) {
-              text = '$_previousName的数据还在核对';
-            } else if (previous == null) {
-              text = null;
-            } else if (previous.expense.minor == BigInt.zero) {
-              text = '$_previousName还没有记录';
-            } else if (!hidden) {
-              final delta = totals.expense.minor - previous.expense.minor;
-              text = delta == BigInt.zero
-                  ? '和$spaced持平'
-                  : '比$spaced${delta.isNegative ? '少' : '多'} $_symbol${_plain(delta.abs())}';
-            }
-            return Text(
-              text ?? '',
-              key: const Key('stats-compare'),
-              style: FlowText.caption.copyWith(
-                color: t.ink2,
-                fontFeatures: FlowText.tabular,
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: FlowSpace.x4),
-        FtKeyValues([
-          FtKeyValue(
-            '收入',
-            _plain(totals.income.minor),
-            tone: FtTone.income,
-            key: const Key('stats-income'),
-          ),
-          FtKeyValue(
-            '结余',
-            _plain(totals.net.minor),
-            key: const Key('stats-net'),
-          ),
-          FtKeyValue('日均支出', _plain(average), key: const Key('stats-average')),
-        ]),
-        if (!report.allocationBreakdownAvailable) ...[
-          const SizedBox(height: FlowSpace.x3),
-          Text(
-            '有些退款或报销的原账单你看不到，结余按能确认的部分计算。',
-            style: FlowText.captionSmall.copyWith(color: t.ink2),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _chart(ReportResult report) {
-    final q = _query!;
-    final points = reportChartPoints(report, q);
-    final unit = points.firstOrNull?.unit ?? '日';
-    final title = switch (unit) {
-      '日' => '每日支出',
-      '月' => '每月支出',
-      _ => '每年支出',
-    };
-    final header = ReportHeader(
-      title,
-      caption: _prefs.hideAmounts ? null : '点柱子看金额',
-      trailing: IconButton(
-        tooltip: '全屏趋势',
-        visualDensity: VisualDensity.compact,
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => _ReportChartPage(
-              app: widget.app,
-              space: widget.space,
-              query: q,
-            ),
-          ),
-        ),
-        icon: Icon(
-          Icons.open_in_full_rounded,
-          size: 18,
-          color: context.ft.ink2,
-        ),
-      ),
-      padding: ftPagePadding(context, top: 20, bottom: 4).copyWith(right: 8),
-    );
-    if (_prefs.hideAmounts) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [header, const ReportNote('金额已隐藏，图表暂不显示。')],
-      );
+    final sums = view.rootExpenses(report);
+    final totals = report.totals!;
+    final total = totals.expense.minor;
+    final mine = sums.where((e) => e.$1 == _category).firstOrNull;
+    final chosen = mine?.$1;
+    final bills = _billsOf(view);
+    final old = _previous?.available == true
+        ? {for (final (id, sum) in view.rootExpenses(_previous)) id: sum}
+        : null;
+    final hadPrevious =
+        old != null &&
+        (old.isNotEmpty ||
+            _previous!.totals!.expense.minor != BigInt.zero ||
+            _previous!.totals!.income.minor != BigInt.zero);
+    final previousName = _monthStart == 1
+        ? '${_start.subtract(const Duration(days: 1)).month}月'
+        : '上个月';
+    String than(String id, BigInt now) {
+      if (hidden || !hadPrevious) return '';
+      final was = old[id];
+      if (was == null) return '$previousName没有';
+      final gap = now - was;
+      return gap == BigInt.zero
+          ? '和$previousName一样'
+          : '比$previousName${gap > BigInt.zero ? '多' : '少'} ${_money(gap.abs())}';
     }
-    final stride = points.length <= 12
-        ? 1
-        : points.length <= 31
-        ? 7
-        : (points.length / 6).ceil();
-    final bars = <FtBar>[
-      for (var i = 0; i < points.length; i++)
-        () {
-          final point = points[i];
-          final d = businessDate(point.start);
-          return FtBar(
-            value: point.expense.toDouble(),
-            label: switch (point.unit) {
-              '日' => '${_monthDay(d)} ${_weekdays[d.weekday - 1]}',
-              '月' => '${d.year}年${d.month}月',
-              _ => point.label,
-            },
-            valueText: '$_symbol${_plain(point.expense)}',
-            axisLabel: i % stride != 0
-                ? null
-                : switch (point.unit) {
-                    '日' => '${d.day}日',
-                    '月' => '${d.month}月',
-                    _ => '${d.year}',
-                  },
-            highlight:
-                _today.compareTo(point.start) >= 0 &&
-                _today.compareTo(point.end) < 0,
-            future: point.start.compareTo(_today) > 0,
-          );
-        }(),
-    ];
-    final scale = BigInt.from(10).pow(q.reportScale).toDouble();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header,
-        Padding(
-          padding: ftPagePadding(context, top: 8),
-          child: FtBarChart(
-            key: const Key('stats-chart'),
-            bars: bars,
-            height: 150,
-            semanticLabel: title,
-            tickFormat: (v) {
-              final yuan = v / scale;
-              return yuan >= 10000
-                  ? '${(yuan / 10000).toStringAsFixed(yuan % 10000 == 0 ? 0 : 1)}万'
-                  : yuan.round().toString();
-            },
-          ),
-        ),
-      ],
-    );
-  }
 
-  Widget _ranking(LedgerView view, ReportResult report, int count) {
-    final values = (_incomeCategories
-        ? report.categoryIncomeMinor
-        : report.categoryExpenseMinor)!;
-    final rows =
-        values.entries
-            .map((e) => MapEntry(e.key, parseMinor(e.value)))
-            .where((e) => e.value != BigInt.zero)
-            .toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-    final sum = values.values.fold(BigInt.zero, (s, v) => s + parseMinor(v));
-    const limit = 6;
-    final shown = rows.take(limit).toList();
-    final rest = rows.skip(limit).fold(BigInt.zero, (s, e) => s + e.value);
-    final max = shown.isEmpty ? BigInt.zero : shown.first.value;
-    String nameOf(String id) => id == uncategorizedReportCategory
-        ? '未分类'
-        : view.find('category', id)?.name ?? '已删除的分类';
-    Widget body;
-    if (_prefs.hideAmounts) {
-      body = const ReportNote('金额已隐藏。');
-    } else if (rows.isEmpty) {
-      body = ReportNote(_incomeCategories ? '这段时间没有收入。' : '这段时间没有支出。');
+    final String text;
+    if (hidden) {
+      text = '金额已隐藏';
+    } else if (mine != null) {
+      final compared = than(mine.$1, mine.$2);
+      text =
+          '占$_spanName的 ${_share(mine.$2, total)}${compared.isEmpty ? '' : '，$compared'}';
+    } else if (sums.isEmpty) {
+      text = bills.isEmpty ? '还没有账单' : '没有花钱';
     } else {
-      body = Padding(
-        padding: ftPagePadding(context),
-        child: Column(
-          children: [
-            for (var i = 0; i < shown.length; i++)
-              FtRankItem(
-                key: ValueKey('stats-rank-${shown[i].key}'),
-                glyph: FtGlyph.glyphFor(
-                  nameOf(shown[i].key),
-                  view.find('category', shown[i].key)?.payload['glyph']
-                      as String?,
-                ),
-                name: nameOf(shown[i].key),
-                amount: _plain(shown[i].value),
-                share: reportPercent(shown[i].value, sum),
-                ratio: reportRatio(shown[i].value, max),
-                first: i == 0,
-                onTap: shown[i].key == uncategorizedReportCategory
-                    ? null
-                    : () => _openBills(category: shown[i].key),
-              ),
-            if (rest != BigInt.zero)
-              FtRankItem(
-                glyph: '…',
-                name: '其他 ${rows.length - limit} 类',
-                amount: _plain(rest),
-                share: reportPercent(rest, sum),
-                ratio: reportRatio(rest, max),
-                onTap: () => _openBills(),
-              ),
-          ],
-        ),
-      );
+      final names = [for (final (id, _) in sums) view.categoryName(id)];
+      text =
+          '${names.first}占了 ${_share(sums.first.$2, total)}${names.length > 2 ? '，其次是${names[1]}和${names[2]}' : ''}';
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+
+    // Shares and their order say as much as the amounts do.
+    final listed = hidden
+        ? ([...sums]..sort(
+            (a, b) =>
+                view.categoryName(a.$1).compareTo(view.categoryName(b.$1)),
+          ))
+        : sums;
+    void choose(String? id) => setState(() => _category = id);
+    final running =
+        _today.compareTo(_query.startDate) >= 0 &&
+        _today.compareTo(_query.endDateExclusive) < 0;
+    final days = running
+        ? businessDate(_today).difference(_start).inDays + 1
+        : businessDate(_query.endDateExclusive).difference(_start).inDays;
+    final average = roundHalfUp(total, BigInt.from(math.max(1, days)));
+
+    final left = [
+      FtBlock(
+        '每一类',
+        note: hidden || sums.isEmpty ? null : '平均每天 ${_money(average)}',
+        children: [
+          if (listed.isEmpty) const _None('这段时间没有支出'),
+          for (final (id, sum) in listed) ...[
+            FtLine(
+              key: ValueKey('stats-rank-$id'),
+              title: view.categoryName(id),
+              note: hidden
+                  ? ''
+                  : than(id, sum).isEmpty
+                  ? _share(sum, total)
+                  : than(id, sum),
+              amount: _money(sum),
+              yuan: _yuan(sum),
+              expanded: id == chosen,
+              onTap: () => choose(id == chosen ? null : id),
+            ),
+            FtMore(
+              open: id == chosen,
+              child: id == chosen
+                  ? _inside(view, report, bills, id)
+                  : const SizedBox.shrink(),
+            ),
+          ],
+          if (bills.isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: FtTextAction(
+                key: const Key('stats-count'),
+                '看全部 ${bills.length} 笔',
+                onPressed: () => _openBills(),
+              ),
+            ),
+        ],
+      ),
+    ];
+    final right = [
+      if (_months.isNotEmpty) _everyMonth(view, chosen),
+      _income(view, report),
+    ];
+    return _page(
+      figure: FtTopFigure(
+        valueKey: const Key('stats-expense'),
+        lead: mine == null ? '花了' : view.categoryName(mine.$1),
+        value: _money(mine?.$2 ?? total),
+        text: text,
+        turn: (_query.startDate, _query.endDateExclusive, chosen),
+      ),
+      picture: hidden
+          ? null
+          : FtBand(
+              key: const Key('stats-band'),
+              selected: chosen,
+              onSelected: (id) => choose(id as String?),
+              parts: [
+                for (final (id, sum) in sums)
+                  FtBandPart(
+                    id,
+                    view.categoryName(id),
+                    _words.yuan(sum),
+                    says:
+                        '${view.categoryName(id)} ${_money(sum)}，${_share(sum, total)}',
+                  ),
+              ],
+            ),
       children: [
-        ReportHeader(
-          '花在哪儿',
-          caption: '共 $count 笔',
-          trailing: FtSegmented<bool>(
-            segments: const [(false, '支出'), (true, '收入')],
-            selected: _incomeCategories,
-            onChanged: (v) => setState(() => _incomeCategories = v),
-          ),
-        ),
-        body,
-        if (!_prefs.hideAmounts && rows.isNotEmpty)
-          const ReportNote('父分类不含子分类的金额。点分类看对应的账单。'),
+        FtSplit(columns: [left, right]),
       ],
     );
   }
 
-  Widget _budgetBlock(ReportResult report) {
-    final data = report.budget;
-    final header = ReportHeader(
-      '本期预算',
-      trailing: FtTextAction(
-        data == null ? '设置' : '调整',
-        onPressed: () => setState(() => _tab = 2),
-      ),
-    );
-    if (_prefs.hideAmounts || data == null) {
-      return Column(
+  /// 点开一类：下面分成哪些小类，最大的几笔是什么。
+  Widget _inside(
+    LedgerView view,
+    ReportResult report,
+    List<LedgerEntity> bills,
+    String root,
+  ) {
+    final t = context.ft;
+    final mine = [
+      for (final bill in bills)
+        if (bill.brief.billType == 'expense' &&
+            view.rootCategory(bill.brief.category) == root)
+          bill,
+    ];
+    final top = ([...mine]..sort(_bigger)).take(4);
+    final subs = <(String, BigInt)>[
+      for (final MapEntry(:key, :value)
+          in (report.categoryExpenseMinor ?? const {}).entries)
+        if (key != uncategorizedReportCategory &&
+            view.rootCategory(key) == root &&
+            parseMinor(value) > BigInt.zero)
+          (key == root ? '其他' : view.categoryName(key), parseMinor(value)),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: FlowSpace.x3),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
-          ReportNote(_prefs.hideAmounts ? '预算金额已隐藏。' : '这期还没有预算。'),
+          if (subs.length > 1 && !_prefs.hideAmounts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: FlowSpace.x2),
+              child: Wrap(
+                spacing: FlowSpace.x3,
+                runSpacing: 2,
+                children: [
+                  for (final (name, sum) in subs)
+                    Text(
+                      '$name ${_words.short(sum)}',
+                      style: FlowText.caption.copyWith(
+                        color: t.ink2,
+                        fontFeatures: FlowText.tabular,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (!_prefs.hideAmounts)
+            for (final bill in top)
+              InkWell(
+                onTap: () => _openBill(bill),
+                borderRadius: BorderRadius.circular(FlowRadius.segment),
+                child: SizedBox(
+                  height: 30 * FtBillLine.scaleOf(context),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_dayName(bill.brief.day!)}　${BillLine.present(view, bill, _prefs).title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: FlowText.bodySmall.copyWith(color: t.ink2),
+                        ),
+                      ),
+                      Text(
+                        _prefs.formatMoney(
+                          Money.fromJson(bill.payload['money']),
+                        ),
+                        style: FlowText.amount.copyWith(
+                          fontSize: FlowText.body.fontSize,
+                          color: t.ink,
+                          fontWeight: FlowHeft.amount(
+                            BillLine.yuanOf(bill, _prefs),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          if (root != uncategorizedReportCategory && mine.isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: FtTextAction(
+                '看这 ${mine.length} 笔',
+                onPressed: () => _openBills(category: root),
+              ),
+            ),
         ],
+      ),
+    );
+  }
+
+  /// 每个月一条同样的带子，长短可以直接比。
+  Widget _everyMonth(LedgerView view, String? chosen) {
+    final hidden = _prefs.hideAmounts;
+    BigInt limitOf(_Month month) =>
+        month.report.available && month.report.budget != null
+        ? parseMinor(month.report.budget!['limit_minor'])
+        : BigInt.zero;
+    final limit = _months
+        .map(limitOf)
+        .firstWhere((e) => e > BigInt.zero, orElse: () => BigInt.zero);
+    var most = 1e-9;
+    for (final month in _months) {
+      if (!month.report.available) continue;
+      most = math.max(
+        most,
+        math.max(
+          _words.yuan(month.report.totals!.expense.minor),
+          _words.yuan(limitOf(month)),
+        ),
       );
     }
-    final spent = parseMinor(data['spent_minor']);
-    final limit = parseMinor(data['limit_minor']);
-    final remaining = parseMinor(data['remaining_minor']);
-    final over = remaining < BigInt.zero;
-    final q = _query!;
-    final days = _today.compareTo(q.startDate) < 0
-        ? '还没开始'
-        : _today.compareTo(q.endDateExclusive) >= 0
-        ? '已结束'
-        : '剩 ${businessDate(q.endDateExclusive).difference(businessDate(_today)).inDays} 天';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final scale = most * 1.02;
+    final t = context.ft;
+    return FtBlock(
+      chosen == null ? '每个月' : '${view.categoryName(chosen)}，每个月',
+      note: hidden || limit == BigInt.zero
+          ? null
+          : '竖线是预算 ${_words.short(limit)}',
+      action: FtTextAction('按天看', onPressed: _openChart),
       children: [
-        header,
-        Padding(
-          padding: ftPagePadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FtHeroNumber(
-                key: const Key('stats-budget-percent'),
-                small: true,
-                value: reportWholePercent(spent, limit),
-                suffix: '%',
-                tone: over ? FtTone.danger : FtTone.neutral,
+        for (final month in _months)
+          () {
+            final sums = view.rootExpenses(month.report);
+            final whole = month.report.available
+                ? month.report.totals!.expense.minor
+                : null;
+            final shown = chosen == null
+                ? whole
+                : sums.where((e) => e.$1 == chosen).firstOrNull?.$2 ??
+                      BigInt.zero;
+            final here = _span == 'month' && month.start == _query.startDate;
+            final cap = limitOf(month);
+            return Semantics(
+              button: true,
+              selected: here,
+              child: InkWell(
+                key: ValueKey('stats-month-${month.start}'),
+                borderRadius: BorderRadius.circular(FlowRadius.segment),
+                onTap: () => _openMonth(month.start),
+                child: SizedBox(
+                  height: 44 * FtBillLine.scaleOf(context),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width:
+                            (_monthStart == 1 ? 46 : 66) *
+                            FtBillLine.scaleOf(context),
+                        child: Text(
+                          _monthName(month.start),
+                          maxLines: 1,
+                          style: FlowText.body.copyWith(
+                            color: t.ink,
+                            fontWeight: here
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: hidden || whole == null
+                            ? const SizedBox.shrink()
+                            : FtMiniBand(
+                                mark: cap > BigInt.zero
+                                    ? _words.yuan(cap) / scale
+                                    : null,
+                                parts: [
+                                  for (final (id, sum) in sums)
+                                    (
+                                      part: _words.yuan(sum) / scale,
+                                      tone: FtBandTone.plain,
+                                      faded: chosen != null && id != chosen,
+                                    ),
+                                ],
+                              ),
+                      ),
+                      const SizedBox(width: FlowSpace.x2),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 78),
+                        child: Text(
+                          shown == null ? '待核对' : _money(shown),
+                          textAlign: TextAlign.right,
+                          style: FlowText.amount.copyWith(
+                            color: t.ink,
+                            fontWeight: FlowHeft.amount(
+                              shown == null ? 0 : _yuan(shown),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: FlowSpace.x3),
-              FtMeter(
-                key: const Key('stats-budget-meter'),
-                value: reportRatio(spent, limit),
-                over: over,
-                left: '已用 ${_plain(spent)} / ${_plain(limit)}',
-                right: over ? '超出 ${_plain(-remaining)}' : days,
-              ),
-            ],
-          ),
-        ),
+            );
+          }(),
       ],
     );
   }
 
-  Widget _details(ReportResult report, int count) {
+  Widget _income(LedgerView view, ReportResult report) {
+    final t = context.ft;
+    final hidden = _prefs.hideAmounts;
     final totals = report.totals!;
-    String part(Money? value) => value == null ? '看不到明细' : _plain(value.minor);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final income = totals.income.minor, spent = totals.expense.minor;
+    final left = totals.net.minor;
+    final whole = income > spent ? income : spent;
+    final kinds = <(String, BigInt)>[
+      for (final MapEntry(:key, :value)
+          in (report.categoryIncomeMinor ?? const {}).entries)
+        if (parseMinor(value) > BigInt.zero)
+          (view.categoryName(key), parseMinor(value)),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    Widget back(String key, String name, Money? value) =>
+        value == null || value.minor == BigInt.zero
+        ? const SizedBox.shrink()
+        : FtLine(
+            key: Key(key),
+            title: name,
+            note: '已从花销里减掉',
+            amount: _money(value.minor),
+          );
+    return FtBlock(
+      '收入',
+      note: _money(income),
       children: [
-        const ReportHeader('明细'),
-        FtGroup(
+        if (income == BigInt.zero)
+          const _None('这段时间没有收入')
+        else ...[
+          if (!hidden)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FtMiniBand(
+                    parts: [
+                      (
+                        part: reportRatio(spent, whole),
+                        tone: FtBandTone.plain,
+                        faded: false,
+                      ),
+                      (
+                        part: 1 - reportRatio(spent, whole),
+                        tone: FtBandTone.kept,
+                        faded: false,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: FlowSpace.x2),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '花掉 ${_share(spent, income)}',
+                          style: FlowText.bodySmall.copyWith(color: t.ink2),
+                        ),
+                      ),
+                      Text(
+                        '${left.isNegative ? '多花了' : '留下'} ${_money(left.abs())}',
+                        key: const Key('stats-net'),
+                        style: FlowText.bodySmall.copyWith(
+                          color: left.isNegative ? t.danger : t.income,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: FlowText.tabular,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          if (kinds.length > 1)
+            for (final (name, sum) in kinds)
+              FtLine(title: name, amount: _money(sum), yuan: _yuan(sum)),
+        ],
+        back('stats-refund', '退款', totals.refund),
+        back('stats-reimbursement', '报销', totals.reimbursement),
+        if (!report.allocationBreakdownAvailable)
+          const _None('有些退款或报销的原账单你看不到，这里按能确认的部分计算。'),
+      ],
+    );
+  }
+
+  void _openChart() => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          ReportChartPage(app: widget.app, space: widget.space, query: _query),
+    ),
+  );
+
+  // ---------------------------------------------------------------- 日历
+
+  Widget _calendar(LedgerView view, ReportResult report) {
+    final length = businessDate(_query.endDateExclusive).difference(_start);
+    return length.inDays > 45 ? _yearly(view, report) : _monthly(view, report);
+  }
+
+  Widget _yearly(LedgerView view, ReportResult report) {
+    final sums = <String, BigInt>{};
+    for (final MapEntry(:key, :value) in (report.calendar ?? {}).entries) {
+      final month = '${key.substring(0, 7)}-01';
+      sums[month] = (sums[month] ?? BigInt.zero) + value.expense.minor;
+    }
+    final months = <String>[];
+    for (
+      var at = DateTime.utc(_start.year, _start.month);
+      isoBusinessDate(at).compareTo(_query.endDateExclusive) < 0;
+      at = DateTime.utc(at.year, at.month + 1)
+    ) {
+      months.add(isoBusinessDate(at));
+    }
+    final ranked = sums.entries.where((e) => e.value > BigInt.zero).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final best = ranked.firstOrNull;
+    final hidden = _prefs.hideAmounts;
+    String name(String start) => '${businessDate(start).month}月';
+    return _page(
+      figure: FtTopFigure(
+        valueKey: const Key('stats-expense'),
+        lead: best == null || hidden ? '花了' : name(best.key),
+        value: _money(hidden ? BigInt.zero : best?.value ?? BigInt.zero),
+        text: hidden
+            ? '金额已隐藏'
+            : best == null
+            ? '还没有账单'
+            : '$_spanName花得最多的一个月',
+        turn: _query.startDate,
+      ),
+      picture: HeftMonths(
+        selected: null,
+        onSelected: _openMonth,
+        months: [
+          for (final start in months)
+            (
+              start: start,
+              name: '${businessDate(start).month}',
+              amount: hidden ? '' : _words.short(sums[start] ?? BigInt.zero),
+              yuan: _yuan(sums[start] ?? BigInt.zero),
+            ),
+        ],
+      ),
+      children: [
+        FtBlock(
+          '每个月',
           children: [
-            FtListItem(
-              key: const Key('stats-count'),
-              title: '查看这段时间的账单',
-              value: '$count 笔',
-              onTap: () => _openBills(),
-            ),
-            FtListItem(
-              key: const Key('stats-refund'),
-              title: '退款冲减',
-              value: part(totals.refund),
-            ),
-            FtListItem(
-              key: const Key('stats-reimbursement'),
-              title: '报销冲减',
-              value: part(totals.reimbursement),
-            ),
+            if (ranked.isEmpty) const _None('这段时间没有支出'),
+            for (final start in months.reversed)
+              if ((sums[start] ?? BigInt.zero) > BigInt.zero)
+                FtLine(
+                  title: name(start),
+                  amount: _money(sums[start]!),
+                  yuan: _yuan(sums[start]!),
+                  onTap: () => _openMonth(start),
+                ),
           ],
         ),
       ],
     );
   }
 
-  Widget _statsView(LedgerView view, ReportResult report) {
-    final q = _query!;
-    final count = view.bills
-        .where(
-          (b) =>
-              b.scopeId == widget.bookId &&
-              (b.payload['business_date'] as String).compareTo(q.startDate) >=
-                  0 &&
-              (b.payload['business_date'] as String).compareTo(
-                    q.endDateExclusive,
-                  ) <
-                  0,
-        )
-        .length;
-    final left = [_hero(view, report), _chart(report)];
-    final right = [
-      _ranking(view, report, count),
-      if (_mode == 'month') _budgetBlock(report),
-      _details(report, count),
+  Widget _monthly(LedgerView view, ReportResult report) {
+    final hidden = _prefs.hideAmounts;
+    final calendar = report.calendar ?? const {};
+    final days = <String>[
+      for (
+        var at = _start;
+        isoBusinessDate(at).compareTo(_query.endDateExclusive) < 0;
+        at = DateTime.utc(at.year, at.month, at.day + 1)
+      )
+        isoBusinessDate(at),
     ];
-    if (!FlowLayout.isWide(context)) {
-      return Column(children: [...left, ...right]);
+    BigInt spent(String day) => calendar[day]?.expense.minor ?? BigInt.zero;
+    BigInt earned(String day) => calendar[day]?.income.minor ?? BigInt.zero;
+    final ranked = days.where((day) => spent(day) > BigInt.zero).toList()
+      ..sort((a, b) => spent(b).compareTo(spent(a)));
+    final day = _day != null && days.contains(_day)
+        ? _day!
+        : days.contains(_today)
+        ? _today
+        : hidden
+        ? days.first
+        : ranked.firstOrNull ?? days.first;
+    final bills = _billsOf(view);
+    final mine = bills.where((bill) => bill.brief.day == day).toList()
+      ..sort(latestFirst);
+    final date = businessDate(day);
+    final plus = earned(day);
+    String biggest(String day) {
+      final top = [
+        for (final bill in bills)
+          if (bill.brief.day == day && bill.brief.billType == 'expense') bill,
+      ]..sort(_bigger);
+      return top.isEmpty ? '' : BillLine.present(view, top.first, _prefs).title;
     }
-    return Row(
-      key: const Key('stats-wide'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          flex: 3,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: left,
-          ),
+
+    return _page(
+      figure: FtTopFigure(
+        valueKey: const Key('stats-expense'),
+        lead: day == _today ? '今天' : _monthDay(date),
+        value: _money(spent(day)),
+        text: [
+          _weekdays[date.weekday - 1],
+          mine.isEmpty ? '没有记录' : '${mine.length} 笔',
+          if (plus > BigInt.zero && !hidden) '收入 ${_money(plus)}',
+        ].join('，'),
+        turn: day,
+      ),
+      picture: HeftCalendar(
+        days: days,
+        today: _today,
+        weekStartsMonday: _prefs.weekStartsMonday,
+        selected: day,
+        onSelected: (day) => setState(() => _day = day),
+        mark: (day) => (
+          yuan: _yuan(spent(day)),
+          income: earned(day) > BigInt.zero,
+          amount: hidden || spent(day) == BigInt.zero
+              ? ''
+              : _words.short(spent(day)),
+          says: hidden
+              ? '金额已隐藏'
+              : spent(day) > BigInt.zero
+              ? '花了 ${_money(spent(day))}'
+              : '没有花钱',
         ),
-        Expanded(
-          flex: 2,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: right,
-          ),
+      ),
+      children: [
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                _monthDay(date),
+                key: const Key('calendar-day-header'),
+                action: FtTextAction(
+                  '补记一笔',
+                  key: const Key('calendar-add-entry'),
+                  onPressed: view.canCreate('bill', widget.bookId)
+                      ? () => _addDay(day)
+                      : null,
+                ),
+                children: [
+                  if (mine.isEmpty) const _None('这天没有记录'),
+                  for (final bill in mine) _line(view, bill),
+                ],
+              ),
+            ],
+            [
+              if (!hidden && ranked.isNotEmpty)
+                FtBlock(
+                  '花得多的几天',
+                  children: [
+                    for (final day in ranked.take(5))
+                      FtLine(
+                        title: _monthStart == 1 && _span == 'month'
+                            ? '${businessDate(day).day}日'
+                            : _monthDay(businessDate(day)),
+                        note: biggest(day),
+                        amount: _money(spent(day)),
+                        yuan: _yuan(spent(day)),
+                        onTap: () => setState(() => _day = day),
+                      ),
+                  ],
+                ),
+            ],
+          ],
         ),
       ],
     );
   }
-
-  Widget _unavailable(ReportResult report) => FtEmpty(
-    title: report.issues.contains('fx.report_unavailable')
-        ? '有几笔外币账单缺少汇率'
-        : '有些账单还没核对完',
-    message: report.issues.contains('fx.report_unavailable')
-        ? '给这些账单补上汇率后就能统计。原始账单都在。'
-        : '同步完成、处理好冲突或退款关联后会自动更新。原始账单都在。',
-    action: '查看同步与备份',
-    onAction: () => Navigator.pushNamed(context, '/sync'),
-  );
 
   // ---------------------------------------------------------------- 外壳
 
-  static const _width = 1200.0;
+  Widget _bar() {
+    if (_key == null) {
+      return PeriodBar(title: '统计', arrows: false, onPick: null);
+    }
+    final (title, year) = _periodLabel;
+    return PeriodBar(
+      title: title,
+      note: year,
+      titleKey: const Key('stats-period'),
+      back: '上一期',
+      next: '下一期',
+      onPick: _pickPeriod,
+      onBack: _start.year > 1900 ? () => _shift(false) : null,
+      onNext: businessDate(_query.endDateExclusive).year < 2101
+          ? () => _shift(true)
+          : null,
+    );
+  }
 
-  FtTopBar _topBar() {
-    final t = context.ft;
-    final wide = FlowLayout.isWide(context);
-    final q = _query;
-    final (title, year) = q == null ? ('统计', null) : _periodLabel;
-    return FtTopBar(
-      maxWidth: _width,
-      leading: q == null
+  /// 三页共用的外框；[figure] 为 null 时只有标题和选项。
+  Widget _page({
+    Widget? figure,
+    Widget? picture,
+    required List<Widget> children,
+  }) {
+    final ready = _key != null;
+    return FtTopPage(
+      listKey: const Key('stats-list'),
+      bar: _bar(),
+      figure: figure,
+      picture: picture,
+      id: (_tab, _span, ready ? _query.startDate : '', _day),
+      options: !ready
           ? null
-          : IconButton(
-              tooltip: '上一期',
-              onPressed: businessDate(q.startDate).year > 1900
-                  ? () => _shift(false)
-                  : null,
-              icon: Icon(Icons.chevron_left_rounded, color: t.ink2),
+          : FtOptions<int>(
+              key: const Key('stats-tabs'),
+              options: const [
+                FtOption(0, '去向'),
+                FtOption(1, '日历'),
+                FtOption(2, '预算'),
+              ],
+              selected: _tab,
+              onSelected: (tab) => setState(() => _tab = tab),
             ),
-      titleWidget: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(FlowRadius.segment),
-              onTap: q == null ? null : _pickPeriod,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: Text.rich(
-                  TextSpan(
-                    text: title,
-                    children: [
-                      if (year != null)
-                        TextSpan(
-                          text: '  $year',
-                          style: FlowText.label.copyWith(color: t.ink2),
-                        ),
-                    ],
-                  ),
-                  key: const Key('stats-period'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: (wide ? FlowText.titleWide : FlowText.title).copyWith(
-                    color: t.ink,
-                  ),
-                ),
-              ),
+      more: !ready || _tab == 2
+          ? null
+          : FtOptions<String>(
+              key: const Key('stats-mode'),
+              options: const [
+                FtOption('month', '月'),
+                FtOption('year', '年'),
+                FtOption('custom', '自选'),
+              ],
+              selected: _mode,
+              onSelected: _selectMode,
             ),
-          ),
-          if (q != null)
-            IconButton(
-              tooltip: '下一期',
-              onPressed: businessDate(q.endDateExclusive).year < 2101
-                  ? () => _shift(true)
-                  : null,
-              icon: const Icon(Icons.chevron_right_rounded),
-            ),
-        ],
-      ),
-      actions: [
-        FtSegmented<String>(
-          key: const Key('stats-mode'),
-          segments: const [('month', '月'), ('year', '年'), ('custom', '自定义')],
-          selected: _mode,
-          onChanged: q == null ? null : _selectMode,
+      children: children,
+    );
+  }
+
+  Widget _unavailable(ReportResult report) {
+    final rates = report.issues.contains('fx.report_unavailable');
+    return _page(
+      figure: const FtTopFigure(lead: '花了', value: '待核对', text: '原始账单都在'),
+      children: [
+        FtEmpty(
+          title: rates ? '有几笔外币账单缺少汇率' : '有些账单还没核对完',
+          message: rates ? '给这些账单补上汇率后就能统计。' : '同步完成、处理好冲突或退款关联后会自动更新。',
+          action: '查看同步与备份',
+          onAction: () => Navigator.pushNamed(context, '/sync'),
         ),
       ],
     );
   }
 
-  Widget _body(
-    BuildContext context,
-    LedgerView view,
-    LedgerEntity book,
-    ReportResult? report,
-  ) {
-    final q = _query!;
-    final prefs = _prefs;
-    final Widget content;
-    if (report == null) {
-      content = const SizedBox(height: FlowSpace.x12);
-    } else if (_tab == 2) {
-      content = prefs.hideAmounts
-          ? const FtEmpty(title: '预算金额已隐藏', message: '关闭“隐藏金额”后可以查看和修改预算。')
-          : _mode != 'month'
-          ? const FtEmpty(title: '预算按月设置', message: '切换到“月”后查看和设置这个月的预算。')
-          : BudgetView(
-              app: widget.app,
-              space: widget.space,
-              book: book,
-              view: view,
-              query: q,
-              report: report,
-            );
-    } else if (!report.available) {
-      content = _unavailable(report);
-    } else if (_tab == 1) {
-      content = LedgerCalendar(
-        query: q,
-        report: report,
-        canAdd: view.canCreate('bill', widget.bookId),
-        weekStartsMonday: prefs.weekStartsMonday,
-        preferences: prefs,
-        onWeekStartChanged: _setCalendarPreference,
-        onOpenDay: (day) => _openBills(day: day),
-        onAddDay: _addDay,
-        view: view,
-        bookId: widget.bookId,
-        today: _today,
-        onOpenBill: _openBill,
+  Widget _content(LedgerView view, LedgerEntity book) {
+    final report = _report;
+    if (_failed) {
+      return _page(
+        children: const [FtEmpty(title: '统计暂时读不出来', message: '请返回后再试一次。')],
       );
-    } else {
-      content = _statsView(view, report);
     }
-    final around = MediaQuery.paddingOf(context);
-    return ListView(
-      key: const Key('stats-list'),
-      padding: EdgeInsets.only(
-        top: around.top,
-        bottom: FlowSpace.x12 + around.bottom,
-      ),
-      children: [
-        FtReadable(
-          maxWidth: _width,
-          child: Padding(
-            padding: ftPagePadding(context, top: 4, bottom: 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FtSegmented<int>(
-                key: const Key('stats-tabs'),
-                segments: const [(0, '统计'), (1, '日历'), (2, '预算')],
-                selected: _tab,
-                onChanged: (v) => setState(() => _tab = v),
-              ),
-            ),
-          ),
-        ),
-        FtReadable(maxWidth: _width, child: content),
-      ],
-    );
+    if (report == null) return _page(children: const []);
+    if (_tab == 2) {
+      return BudgetView(
+        app: widget.app,
+        space: widget.space,
+        book: book,
+        view: view,
+        query: _query,
+        report: report,
+        today: _today,
+        page: _page,
+      );
+    }
+    if (!report.available) return _unavailable(report);
+    return _tab == 1 ? _calendar(view, report) : _where(view, report);
   }
 
   @override
@@ -885,9 +1129,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
     animation: widget.app,
     builder: (context, _) {
       if (!_current) {
-        return Scaffold(
-          appBar: const FtTopBar(title: '统计'),
-          body: const FtEmpty(title: '已切换到其他账号', message: '请回到当前账本查看统计。'),
+        return const FtTopPage(
+          title: '统计',
+          children: [FtEmpty(title: '已切换到其他账号', message: '请回到当前账本查看统计。')],
         );
       }
       return StreamBuilder<LedgerView>(
@@ -895,88 +1139,37 @@ class _StatisticsPageState extends State<StatisticsPage> {
         builder: (context, snapshot) {
           final view = snapshot.data;
           final book = view?.find('book', widget.bookId);
-          if (book != null) _configure(book);
-          Widget body;
           if (snapshot.hasError) {
-            body = const FtEmpty(title: '账本暂时读不出来', message: '请稍后再打开这一页。');
-          } else if (view == null) {
-            body = const SizedBox.shrink();
-          } else if (book == null) {
-            body = const FtEmpty(title: '看不到这个账本', message: '你可能已经不是这个账本的成员。');
-          } else {
-            body = StreamBuilder<ReportResult>(
-              key: ValueKey(_signature),
-              stream: _stream,
-              builder: (context, reportSnapshot) => reportSnapshot.hasError
-                  ? const FtEmpty(title: '统计暂时读不出来', message: '请返回后再试一次。')
-                  : _body(context, view, book, reportSnapshot.data),
+            return const FtTopPage(
+              title: '统计',
+              children: [FtEmpty(title: '账本暂时读不出来', message: '请稍后再打开这一页。')],
             );
           }
-          return Scaffold(appBar: _topBar(), body: body);
+          if (view == null) return const FtTopPage(title: '统计');
+          if (book == null) {
+            return const FtTopPage(
+              title: '统计',
+              children: [FtEmpty(title: '看不到这个账本', message: '你可能已经不是这个账本的成员。')],
+            );
+          }
+          _work(book);
+          return _content(view, book);
         },
       );
     },
   );
 }
 
-class _ReportChartPage extends StatefulWidget {
-  const _ReportChartPage({
-    required this.app,
-    required this.space,
-    required this.query,
-  });
-  final AppController app;
-  final DataSpace space;
-  final ReportQuery query;
+/// 一段里没有内容时的一句话。
+class _None extends StatelessWidget {
+  const _None(this.text);
+  final String text;
   @override
-  State<_ReportChartPage> createState() => _ReportChartPageState();
-}
-
-class _ReportChartPageState extends State<_ReportChartPage> {
-  late final _stream = LedgerReportingService(
-    widget.app.repository,
-  ).watch(widget.space, widget.query);
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.app,
-    builder: (context, _) {
-      final Widget body;
-      if (widget.app.space?.id != widget.space.id ||
-          widget.app.switchingSpace) {
-        body = const FtEmpty(title: '已切换到其他账号', message: '请返回后重新打开。');
-      } else {
-        body = StreamBuilder<ReportResult>(
-          stream: _stream,
-          builder: (context, snapshot) {
-            final report = snapshot.data;
-            if (snapshot.hasError) {
-              return const FtEmpty(title: '趋势暂时读不出来', message: '请返回后再试一次。');
-            }
-            if (report == null) return const SizedBox.shrink();
-            if (!report.available) {
-              return const FtEmpty(
-                title: '暂时算不出汇总',
-                message: '同步完成或重新获得查看权限后再看。',
-              );
-            }
-            return FtReadable(
-              maxWidth: 1200,
-              child: SingleChildScrollView(
-                padding: ftPagePadding(context, top: 8, bottom: 32),
-                child: ReportDailyChart(
-                  report: report,
-                  query: widget.query,
-                  preferences: widget.app.preferences.value,
-                ),
-              ),
-            );
-          },
-        );
-      }
-      return Scaffold(
-        appBar: const FtTopBar(title: '收支趋势'),
-        body: body,
-      );
-    },
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 14),
+    child: Text(
+      text,
+      style: FlowText.bodySmall.copyWith(color: context.ft.ink2),
+    ),
   );
 }

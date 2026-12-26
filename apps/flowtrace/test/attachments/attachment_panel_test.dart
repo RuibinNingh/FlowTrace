@@ -384,6 +384,6 @@ void main() {
     expect(find.byType(Image), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+    await tester.pumpAndSettle();
   });
 }

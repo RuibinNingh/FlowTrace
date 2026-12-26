@@ -10,6 +10,53 @@ import 'management_templates.dart';
 
 enum ManagementSection { books, categories, tags }
 
+/// 新建一本账，返回它的编号；没有建时为 null。
+Future<String?> openNewBook(
+  BuildContext context, {
+  required LedgerRepository repository,
+  required DataSpace space,
+  required bool Function() isCurrent,
+  Listenable? sessionChanges,
+}) async {
+  String? created;
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => ManagementEditor(
+        type: 'book',
+        title: '新建账本',
+        initial: const {
+          'name': '',
+          'currency': 'CNY',
+          'timezone': 'Asia/Shanghai',
+          'month_start_day': 1,
+          'template': 'blank',
+          'icon': 'book',
+          'cover_color': '#2279D7',
+          'show_assets': false,
+          'display_mode': 'month',
+        },
+        isNew: true,
+        isCurrent: isCurrent,
+        sessionChanges: sessionChanges,
+        onSave: (edit) async {
+          if (!isCurrent()) {
+            throw const ApiFailure('identity_changed', '账号或服务器已切换，请重新打开。');
+          }
+          final id = const Uuid().v4();
+          await repository.saveBatch(
+            space,
+            BookTemplates.find(
+              edit.payload['template'] as String,
+            )!.writes(userScope: space.userId, bookId: id, book: edit.payload),
+          );
+          created = id;
+        },
+      ),
+    ),
+  );
+  return created;
+}
+
 class ManagementPage extends StatefulWidget {
   const ManagementPage({
     required this.repository,
@@ -125,20 +172,21 @@ class _ManagementPageState extends State<ManagementPage> {
         : !_editable(view, entity)) {
       return;
     }
+    if (type == 'book' && entity == null) {
+      final id = await openNewBook(
+        context,
+        repository: widget.repository,
+        space: widget.space,
+        isCurrent: _current,
+        sessionChanges: widget.sessionChanges,
+      );
+      if (id != null) _select(id);
+      return;
+    }
     final payload =
         entity?.editablePayload ??
         <String, Object?>{
           'name': '',
-          if (type == 'book') ...{
-            'currency': 'CNY',
-            'timezone': 'Asia/Shanghai',
-            'month_start_day': 1,
-            'template': 'blank',
-            'icon': 'book',
-            'cover_color': '#2279D7',
-            'show_assets': false,
-            'display_mode': 'month',
-          },
           if (type == 'category') ...{
             'kind': _kind,
             'parent_id': parentId,
@@ -191,8 +239,6 @@ class _ManagementPageState extends State<ManagementPage> {
                     : payload['kind'] == 'group'
                     ? '分组'
                     : '标签'}'
-              : type == 'book'
-              ? '新建账本'
               : type == 'category'
               ? (parentId == null ? '添加一级分类' : '添加二级分类')
               : group
@@ -206,21 +252,7 @@ class _ManagementPageState extends State<ManagementPage> {
           sessionChanges: widget.sessionChanges,
           onSave: (edit) async {
             _checkCurrent();
-            if (type == 'book' && entity == null) {
-              final id = const Uuid().v4();
-              final template = BookTemplates.find(
-                edit.payload['template'] as String,
-              )!;
-              await widget.repository.saveBatch(
-                widget.space,
-                template.writes(
-                  userScope: widget.space.userId,
-                  bookId: id,
-                  book: edit.payload,
-                ),
-              );
-              if (mounted && _current()) _select(id);
-            } else if (type == 'category' && entity == null) {
+            if (type == 'category' && entity == null) {
               final start = payload['sort_order'] as int;
               await widget.repository.saveBatch(widget.space, [
                 for (var i = 0; i < edit.names.length; i++)
@@ -407,98 +439,67 @@ class _ManagementPageState extends State<ManagementPage> {
     if (!item.canEdit) '只读',
   ].join(' · ');
 
-  Widget _books(LedgerView view, LedgerEntity? selected) => Column(
-    children: [
-      Expanded(
-        child: ListView(
-          children: [
-            if (view.books.isEmpty)
-              const FtEmpty(title: '还没有可访问的账本。新建后可以离线保存，联网时再同步。'),
-            for (final book in view.books)
-              FtGroup(
-                children: [
-                  FtListItem(
-                    leading: FtColorSwatch(
-                      book.payload['cover_color'] as String?,
-                    ),
-                    title: book.name,
-                    subtitle: [
-                      '${book.payload['currency']} · ${_role(view.roleFor(book.id))}',
-                      BookTemplates.find(
-                            book.payload['template'] as String? ?? 'blank',
-                          )?.name ??
-                          '自定义',
-                      _display(book.payload['display_mode']),
-                      '每月${book.payload['month_start_day']}日起',
-                      _status(book),
-                    ].where((s) => s.isNotEmpty).join(' · '),
-                    onTap: () => _select(book.id),
-                    trailing: FtMenuButton<String>(
-                      tooltip: '账本操作 ${book.name}',
-                      onSelected: (action) {
-                        if (action == 'edit') {
-                          _edit(view, 'book', entity: book);
-                        }
-                        if (action == 'copy') _copy(book);
-                        if (action == 'delete') _delete(book);
-                      },
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'edit',
-                          enabled: _editable(view, book),
-                          child: const Text('编辑账本与显示设置'),
-                        ),
-                        PopupMenuItem(
-                          value: 'copy',
-                          enabled:
-                              !_busy &&
-                              view.canCreate('book', widget.space.userId),
-                          child: const Text('仅复制设置'),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          enabled: _editable(view, book),
-                          child: const Text('删除账本'),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FtTextAction(
-                      selected?.id == book.id ? '当前账本' : '使用此账本',
-                      onPressed: () => _select(book.id),
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        ),
-      ),
-      FtActionBar(
-        button: FtButton(
-          '新建账本',
-          expand: true,
-          icon: Icons.add,
-          onPressed: !_busy && view.canCreate('book', widget.space.userId)
-              ? () => _edit(view, 'book')
-              : null,
-        ),
-      ),
-    ],
-  );
+  List<Widget> _books(LedgerView view, LedgerEntity? selected) => [
+    if (view.books.isEmpty) const FtEmpty(title: '还没有可访问的账本。新建后可以离线保存，联网时再同步。'),
+    FtGroup(
+      children: [
+        for (final book in view.books)
+          FtListItem(
+            leading: FtColorSwatch(book.payload['cover_color'] as String?),
+            title: book.name,
+            subtitle: [
+              if (selected?.id == book.id) '正在用',
+              '${book.payload['currency']} · ${_role(view.roleFor(book.id))}',
+              BookTemplates.find(
+                    book.payload['template'] as String? ?? 'blank',
+                  )?.name ??
+                  '自定义',
+              _display(book.payload['display_mode']),
+              '每月${book.payload['month_start_day']}日起',
+              _status(book),
+            ].where((s) => s.isNotEmpty).join(' · '),
+            onTap: () => _select(book.id),
+            trailing: FtMenuButton<String>(
+              tooltip: '账本操作 ${book.name}',
+              onSelected: (action) {
+                if (action == 'edit') _edit(view, 'book', entity: book);
+                if (action == 'copy') _copy(book);
+                if (action == 'delete') _delete(book);
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'edit',
+                  enabled: _editable(view, book),
+                  child: const Text('编辑账本与显示设置'),
+                ),
+                PopupMenuItem(
+                  value: 'copy',
+                  enabled:
+                      !_busy && view.canCreate('book', widget.space.userId),
+                  child: const Text('仅复制设置'),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  enabled: _editable(view, book),
+                  child: const Text('删除账本'),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  ];
 
   String _display(Object? mode) => switch (mode) {
     'year' => '按年',
     'all' => '全部',
     _ => '按月',
   };
-  Widget _archiveSwitch(String type) => FtSegmented<bool>(
+  Widget _archiveSwitch(String type) => FtOptions<bool>(
     key: ValueKey('management-$type-archive'),
-    segments: const [(false, '启用'), (true, '已归档')],
+    options: const [FtOption(false, '启用'), FtOption(true, '已归档')],
     selected: _archived,
-    onChanged: (v) => setState(() => _archived = v),
+    onSelected: (v) => setState(() => _archived = v),
   );
 
   List<LedgerEntity> _ordered(
@@ -537,10 +538,15 @@ class _ManagementPageState extends State<ManagementPage> {
 
   Widget _rows(LedgerView view, List<LedgerEntity> items, LedgerEntity? book) =>
       items.isEmpty
-      ? Center(child: Text(_archived ? '没有已归档项目' : '还没有项目，可以从下方添加。'))
-      : ReorderableListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: FlowSpace.x2),
-          buildDefaultDragHandles: false,
+      ? SliverToBoxAdapter(
+          child: FtEmpty(title: _archived ? '没有已归档项目' : '还没有项目，可以从下方添加。'),
+        )
+      : SliverReorderableList(
+          proxyDecorator: (child, _, _) => Material(
+            color: context.ft.cell,
+            borderRadius: BorderRadius.circular(FlowRadius.tile),
+            child: child,
+          ),
           itemCount: items.length,
           onReorder: (oldIndex, newIndex) =>
               _order(view, items, oldIndex, newIndex),
@@ -669,162 +675,225 @@ class _ManagementPageState extends State<ManagementPage> {
           },
         );
 
-  Widget _categories(LedgerView view, LedgerEntity? book) {
-    final all = view.categories
-        .where((e) => e.scopeId == book?.id && e.payload['kind'] == _kind)
-        .toList();
-    final items = _ordered(all, 'parent_id');
-    return Column(
-      children: [
-        Padding(
-          padding: ftPagePadding(
-            context,
-            top: FlowSpace.x3,
-            bottom: FlowSpace.x2,
-          ),
-          child: Wrap(
-            spacing: FlowSpace.x4,
-            runSpacing: FlowSpace.x2,
-            children: [
-              FtSegmented<String>(
-                segments: const [('expense', '支出'), ('income', '收入')],
-                selected: _kind,
-                onChanged: (v) => setState(() => _kind = v),
-              ),
-              _archiveSwitch('category'),
-            ],
-          ),
-        ),
-        Text(
-          '长按同级分类排序，点击分类编辑',
-          style: FlowText.caption.copyWith(color: context.ft.ink2),
-        ),
-        Expanded(child: _rows(view, items, book)),
-        FtActionBar(
-          button: FtButton(
-            '添加分类',
-            expand: true,
-            icon: Icons.add,
-            onPressed:
-                !_busy && book != null && view.canCreate('category', book.id)
-                ? () => _edit(view, 'category', book: book)
-                : null,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _tags(LedgerView view, LedgerEntity? book) {
-    final all = view.tags.where((e) => e.scopeId == book?.id).toList();
-    final canCreate = !_busy && book != null && view.canCreate('tag', book.id);
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: _archiveSwitch('tag'),
-        ),
-        Padding(
-          padding: ftPagePadding(context),
-          child: Text(
-            '归档后历史账单仍会显示标签。归档分组会同时停用组内标签。',
-            style: FlowText.caption.copyWith(color: context.ft.ink2),
-          ),
-        ),
-        Expanded(
-          child: _rows(view, _ordered(all, 'group_id', groups: true), book),
-        ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: FtButton.quiet(
-                    '添加分组',
-                    onPressed: canCreate
-                        ? () => _edit(view, 'tag', book: book, group: true)
-                        : null,
-                  ),
-                ),
-                const SizedBox(width: FlowSpace.x3),
-                Expanded(
-                  child: FtButton(
-                    '添加标签',
-                    onPressed: canCreate
-                        ? () => _edit(view, 'tag', book: book)
-                        : null,
-                  ),
-                ),
-              ],
+  /// 名字、说明和右边的“启用／已归档”。
+  Widget _heading(String type, String title, String note) => FtPad(
+    child: FlowSide(
+      0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FtSectionHeader(title, trailing: _archiveSwitch(type)),
+          Padding(
+            padding: const EdgeInsets.only(top: FlowSpace.x3),
+            child: Text(
+              note,
+              style: FlowText.caption.copyWith(color: context.ft.ink2),
             ),
           ),
-        ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _page({
+    LedgerView? view,
+    LedgerEntity? book,
+    List<Widget> notes = const [],
+    List<Widget>? slivers,
+    Widget? bottom,
+  }) {
+    final categories = view == null
+        ? const <LedgerEntity>[]
+        : view.categories
+              .where((e) => e.scopeId == book?.id && !e.effectiveArchived)
+              .toList();
+    int count(String kind) => categories
+        .where(
+          (e) => e.payload['kind'] == kind && e.payload['parent_id'] == null,
+        )
+        .length;
+    return FtTopPage(
+      title: '账本、分类与标签',
+      maxWidth: FlowLayout.readable,
+      id: '$_section$_kind$_archived',
+      figure: view == null || book == null
+          ? null
+          : switch (_section) {
+              ManagementSection.books => FtTopFigure(
+                lead: '一共',
+                value: '${view.books.length}',
+                unit: '本',
+                text: '正在用${book.name}',
+              ),
+              ManagementSection.categories => FtTopFigure(
+                lead: book.name,
+                value: '${categories.length}',
+                unit: '个分类',
+                text: '支出 ${count('expense')} 类，收入 ${count('income')} 类',
+              ),
+              ManagementSection.tags => FtTopFigure(
+                lead: book.name,
+                value:
+                    '${view.tags.where((e) => e.scopeId == book.id && !e.effectiveArchived && e.payload['kind'] != 'group').length}',
+                unit: '个标签',
+                text: '一笔账可以贴好几个',
+              ),
+            },
+      options: view == null
+          ? null
+          : FtOptions<ManagementSection>(
+              options: const [
+                FtOption(ManagementSection.books, '账本'),
+                FtOption(ManagementSection.categories, '分类'),
+                FtOption(ManagementSection.tags, '标签'),
+              ],
+              selected: _section,
+              onSelected: (v) => setState(() => _section = v),
+            ),
+      bottom: bottom,
+      slivers: [
+        SliverList.list(children: notes),
+        ...?slivers,
       ],
     );
   }
 
   Widget _contents(BuildContext context) {
     if (!_current()) {
-      return const Center(child: Text('账号或服务器已切换，请返回后重新打开。'));
+      return _page(notes: const [FtEmpty(title: '账号或服务器已切换，请返回后重新打开。')]);
     }
     return StreamBuilder<LedgerView>(
       key: ValueKey(widget.space.id),
       stream: _stream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Center(child: Text('本机资料暂时无法读取，请返回后重试。'));
+          return _page(notes: const [FtEmpty(title: '本机资料暂时无法读取，请返回后重试。')]);
         }
         final view = snapshot.data;
-        if (view == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final selected =
+        if (view == null) return _page();
+        final book =
             view.books.where((b) => b.id == _bookId).firstOrNull ??
             view.books.firstOrNull;
-        return Column(
-          children: [
-            if (_busy) const LinearProgressIndicator(),
-            if (_error != null) FtBanner(message: _error!, danger: true),
-            if (!view.writable) const FtBanner(message: '当前为只读，请先检查同步状态。'),
-            if (selected != null)
-              FtGroup(
-                children: [
-                  FtChoiceItem<String>(
-                    title: '当前账本',
-                    value: selected.id,
-                    options: [
-                      for (final book in view.books) (book.id, book.name),
-                    ],
-                    onChanged: _select,
+        final notes = [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null) FtBanner(message: _error!, danger: true),
+          if (!view.writable) const FtBanner(message: '当前为只读，请先检查同步状态。'),
+          if (_section != ManagementSection.books && view.books.length > 1)
+            FtGroup(
+              children: [
+                FtChoiceItem<String>(
+                  title: '哪本账',
+                  value: book!.id,
+                  options: [
+                    for (final book in view.books) (book.id, book.name),
+                  ],
+                  onChanged: _select,
+                ),
+              ],
+            ),
+        ];
+        switch (_section) {
+          case ManagementSection.books:
+            return _page(
+              view: view,
+              book: book,
+              notes: [...notes, ..._books(view, book)],
+              bottom: FtActionBar(
+                button: FtButton(
+                  '新建账本',
+                  expand: true,
+                  icon: Icons.add,
+                  onPressed:
+                      !_busy && view.canCreate('book', widget.space.userId)
+                      ? () => _edit(view, 'book')
+                      : null,
+                ),
+              ),
+            );
+          case ManagementSection.categories:
+            final all = view.categories
+                .where(
+                  (e) => e.scopeId == book?.id && e.payload['kind'] == _kind,
+                )
+                .toList();
+            return _page(
+              view: view,
+              book: book,
+              notes: [
+                ...notes,
+                FtPad(
+                  top: FlowSpace.x2,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Transform.translate(
+                      offset: const Offset(-11, 0),
+                      child: FtOptions<String>(
+                        options: const [
+                          FtOption('expense', '支出'),
+                          FtOption('income', '收入'),
+                        ],
+                        selected: _kind,
+                        onSelected: (v) => setState(() => _kind = v),
+                      ),
+                    ),
                   ),
-                ],
+                ),
+                _heading('category', '分类', '点一下修改，长按拖动排序'),
+              ],
+              slivers: [_rows(view, _ordered(all, 'parent_id'), book)],
+              bottom: FtActionBar(
+                button: FtButton(
+                  '添加分类',
+                  expand: true,
+                  icon: Icons.add,
+                  onPressed:
+                      !_busy &&
+                          book != null &&
+                          view.canCreate('category', book.id)
+                      ? () => _edit(view, 'category', book: book)
+                      : null,
+                ),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: FlowSpace.x2),
-              child: FtSegmented<ManagementSection>(
-                segments: const [
-                  (ManagementSection.books, '账本'),
-                  (ManagementSection.categories, '分类'),
-                  (ManagementSection.tags, '标签'),
-                ],
-                selected: _section,
-                onChanged: (v) => setState(() => _section = v),
+            );
+          case ManagementSection.tags:
+            final all = view.tags.where((e) => e.scopeId == book?.id).toList();
+            final canCreate =
+                !_busy && book != null && view.canCreate('tag', book.id);
+            return _page(
+              view: view,
+              book: book,
+              notes: [
+                ...notes,
+                _heading('tag', '标签', '归档后，以前的账单仍会显示它；归档分组会一起停用里面的标签'),
+              ],
+              slivers: [
+                _rows(view, _ordered(all, 'group_id', groups: true), book),
+              ],
+              bottom: FtActionBar(
+                button: Row(
+                  children: [
+                    Expanded(
+                      child: FtButton.quiet(
+                        '添加分组',
+                        onPressed: canCreate
+                            ? () => _edit(view, 'tag', book: book, group: true)
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: FlowSpace.x3),
+                    Expanded(
+                      child: FtButton(
+                        '添加标签',
+                        onPressed: canCreate
+                            ? () => _edit(view, 'tag', book: book)
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: KeyedSubtree(
-                key: ValueKey(_section),
-                child: switch (_section) {
-                  ManagementSection.books => _books(view, selected),
-                  ManagementSection.categories => _categories(view, selected),
-                  ManagementSection.tags => _tags(view, selected),
-                },
-              ),
-            ),
-          ],
-        );
+            );
+        }
       },
     );
   }
@@ -837,15 +906,10 @@ class _ManagementPageState extends State<ManagementPage> {
   };
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: const FtTopBar(title: '账本与分类管理'),
-    body: FtReadable(
-      child: widget.sessionChanges == null
-          ? _contents(context)
-          : ListenableBuilder(
-              listenable: widget.sessionChanges!,
-              builder: (context, _) => _contents(context),
-            ),
-    ),
-  );
+  Widget build(BuildContext context) => widget.sessionChanges == null
+      ? _contents(context)
+      : ListenableBuilder(
+          listenable: widget.sessionChanges!,
+          builder: (context, _) => _contents(context),
+        );
 }

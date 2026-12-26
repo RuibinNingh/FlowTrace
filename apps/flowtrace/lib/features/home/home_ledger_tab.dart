@@ -4,15 +4,16 @@ import 'package:flutter/material.dart';
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../core/money/currency_catalog.dart';
-import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_reporting.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
-import '../../domain/reporting/reporting.dart' show uncategorizedReportCategory;
 import '../../ui/ui.dart';
+import '../calendar/calendar_view.dart';
 import '../entry/entry_preview.dart';
-import '../shared/money_format.dart';
+import '../shared/bill_line.dart';
+import '../shared/category_sums.dart';
+import '../shared/period_bar.dart';
 import 'month_pulse.dart';
 import 'pulse_builder.dart';
 import 'pulse_view.dart';
@@ -184,52 +185,31 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
 
   // ---------------------------------------------------------------- 分类
 
-  /// 一笔支出算在哪个顶层分类下。
-  String _root(String? id) {
-    if (id == null) return uncategorizedReportCategory;
-    var at = id;
-    for (var i = 0; i < 100; i++) {
-      final parent = widget.view.find('category', at)?.brief.parent;
-      if (parent == null) return at;
-      at = parent;
-    }
-    return at;
-  }
-
   bool _fits(LedgerEntity bill) => switch (_filter) {
     null => true,
     incomeFilter => bill.brief.billType == 'income',
     final root =>
-      bill.brief.billType == 'expense' && _root(bill.brief.category) == root,
+      bill.brief.billType == 'expense' &&
+          widget.view.rootCategory(bill.brief.category) == root,
   };
 
-  String _categoryName(String id) => id == uncategorizedReportCategory
-      ? '未分类'
-      : widget.view.find('category', id)?.name ?? '未分类';
+  String _categoryName(String id) => widget.view.categoryName(id);
 
   List<FtOption<String>> _categories(ReportResult? report) {
     final hide = _prefs.hideAmounts;
-    final sums = report?.available == true
-        ? report!.categoryExpenseRollupMinor
-        : null;
-    final roots = <(String, BigInt)>[
-      for (final MapEntry(:key, :value) in (sums ?? const {}).entries)
-        if (key == _root(key) || key == uncategorizedReportCategory)
-          (key, parseMinor(value)),
-    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    final roots = widget.view.rootExpenses(report);
     final income = report?.available == true
         ? report!.totals?.income.minor ?? BigInt.zero
         : BigInt.zero;
     return [
       const FtOption('', '全部'),
       for (final (id, value) in roots)
-        if (value > BigInt.zero || id == _filter)
-          FtOption(
-            id,
-            _categoryName(id),
-            detail: hide ? null : _words.short(value),
-            key: ValueKey('home-category-$id'),
-          ),
+        FtOption(
+          id,
+          _categoryName(id),
+          detail: hide ? null : _words.short(value),
+          key: ValueKey('home-category-$id'),
+        ),
       if (_filter != null &&
           _filter != incomeFilter &&
           !roots.any((e) => e.$1 == _filter))
@@ -244,11 +224,20 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     ];
   }
 
-  void _choose(String value) => setState(() {
-    _filter = value.isEmpty ? null : value;
+  void _choose(String value) {
+    final next = value.isEmpty ? null : value;
     _mark.value = null;
+    if (next == _filter) {
+      _toTop();
+    } else {
+      // The bills go back to the top once the old ones have faded out.
+      setState(() => _filter = next);
+    }
+  }
+
+  void _toTop() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
-  });
+  }
 
   // ---------------------------------------------------------------- 构建
 
@@ -304,25 +293,46 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
         final d = b.brief.day!.compareTo(a.brief.day!);
         return d != 0 ? d : b.id.compareTo(a.id);
       });
+    return FlowSide(
+      FtTopPage.sideFor(context, FlowLayout.page),
+      child: Builder(
+        builder: (context) =>
+            _frame(context, wide, bills, shown, state, pulse, preview),
+      ),
+    );
+  }
+
+  Widget _frame(
+    BuildContext context,
+    bool wide,
+    List<LedgerEntity> bills,
+    List<LedgerEntity> shown,
+    PulseState state,
+    MonthPulse? pulse,
+    EntryPreview? preview,
+  ) {
     return Column(
       children: [
         FtTopArea(
           child: SafeArea(
             bottom: false,
-            top: !wide,
             child: _top(context, wide, state, pulse, preview),
           ),
         ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _refresh,
-            child: _calendar && _mode == 'month'
-                ? _plain(_calendarView(context, shown, state.report))
-                : shown.isEmpty && preview == null
-                ? _plain([_empty()])
-                : _thirds
-                ? _columns(context, shown, pulse, preview)
-                : _days(context, shown, pulse),
+            child: FtSwap(
+              id: _filter,
+              onSwap: _toTop,
+              child: _calendar && _mode == 'month'
+                  ? _plain(_calendarView(context, shown, state.report))
+                  : shown.isEmpty && preview == null
+                  ? _plain([_empty()])
+                  : _thirds
+                  ? _columns(context, shown, pulse, preview)
+                  : _days(context, shown, pulse),
+            ),
           ),
         ),
       ],
@@ -377,8 +387,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
 
   // ---------------------------------------------------------------- 顶部
 
-  Widget _periodBar(BuildContext context, bool wide) {
-    final t = context.ft;
+  Widget _periodBar() {
     final canMove = _mode != 'all';
     final atEnd =
         _mode == 'month' &&
@@ -389,52 +398,16 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     final otherYear =
         _mode == 'month' &&
         !widget.today.startsWith('${widget.month.year}'.padLeft(4, '0'));
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (canMove)
-          IconButton(
-            tooltip: _mode == 'year' ? '上一年' : '上个月',
-            visualDensity: wide ? VisualDensity.compact : null,
-            onPressed: () => _shiftPeriod(-1),
-            icon: const Icon(Icons.chevron_left_rounded),
-          ),
-        Flexible(
-          child: InkWell(
-            key: const Key('home-period'),
-            borderRadius: BorderRadius.circular(FlowRadius.segment),
-            onTap: widget.onPickPeriod,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: canMove ? 4 : 10,
-                vertical: 8,
-              ),
-              child: Text.rich(
-                TextSpan(
-                  text: _periodTitle,
-                  children: [
-                    if (otherYear)
-                      TextSpan(
-                        text: '  ${widget.month.year}',
-                        style: FlowText.caption.copyWith(color: t.onTop2),
-                      ),
-                  ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: FlowText.title.copyWith(color: t.onTop),
-              ),
-            ),
-          ),
-        ),
-        if (canMove)
-          IconButton(
-            tooltip: _mode == 'year' ? '下一年' : '下个月',
-            visualDensity: wide ? VisualDensity.compact : null,
-            onPressed: atEnd ? null : () => _shiftPeriod(1),
-            icon: const Icon(Icons.chevron_right_rounded),
-          ),
-      ],
+    return PeriodBar(
+      title: _periodTitle,
+      note: otherYear ? '${widget.month.year}' : null,
+      pickKey: const Key('home-period'),
+      arrows: canMove,
+      back: _mode == 'year' ? '上一年' : '上个月',
+      next: _mode == 'year' ? '下一年' : '下个月',
+      onPick: widget.onPickPeriod,
+      onBack: () => _shiftPeriod(-1),
+      onNext: atEnd ? null : () => _shiftPeriod(1),
     );
   }
 
@@ -508,6 +481,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                       lead: lead,
                       value: value,
                       text: text,
+                      turn: state.id == null ? null : (state.id, _filter),
                       size: wide ? mix(56, 40) : mix(50, 28),
                       inline: wide,
                     );
@@ -541,11 +515,19 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (FtTopLine.of(context) case final line?)
+                SizedBox(
+                  height: FlowLayout.shell,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: x),
+                    child: line,
+                  ),
+                ),
               Padding(
-                padding: EdgeInsets.fromLTRB(x - 12, 0, x - 12, 0),
+                padding: EdgeInsets.fromLTRB(x, 0, x - 12, 0),
                 child: Row(
                   children: [
-                    _periodBar(context, true),
+                    _periodBar(),
                     const SizedBox(width: FlowSpace.x6),
                     Expanded(
                       child: _prefs.showHomeSummary
@@ -583,7 +565,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              padding: EdgeInsets.only(left: x, right: 6),
               child: SizedBox(
                 height: 48,
                 child: Row(
@@ -591,7 +573,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                     Expanded(
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: _periodBar(context, false),
+                        child: _periodBar(),
                       ),
                     ),
                     widget.syncBadge,
@@ -1059,82 +1041,17 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     );
   }
 
-  Widget _bill(LedgerEntity bill, {bool dense = false}) {
-    final view = widget.view;
-    final p = bill.payload;
-    final money = Money.fromJson(p['money']);
-    final type = p['bill_type'];
-    final category = p['category_id'] == null
-        ? null
-        : view.find('category', p['category_id'] as String);
-    String? account(Object? id) =>
-        id is String ? view.find('account', id)?.name : null;
-    // The public copy leaves the user's own accounts out.
-    final to = type == 'transfer' || type == 'credit_repayment'
-        ? account((bill.editablePayload ?? p)['to_account_id'])
-        : null;
-    final name =
-        category?.name ??
-        switch (type) {
-          'income' => '收入',
-          'expense' => '未分类',
-          'transfer' => to == null ? '转账' : '转到$to',
-          'credit_repayment' => to == null ? '还款' : '还$to',
-          'refund' => '退款',
-          'reimbursement' => '报销',
-          _ => '账务记录',
-        };
-    final parentId = category?.payload['parent_id'];
-    final shown = BillPresentation.create(
-      preferences: _prefs,
-      category: name,
-      note: p['note'] as String? ?? '',
-      parentCategory: parentId is String
-          ? view.find('category', parentId)?.name
-          : null,
-    );
-    final tone = MoneyFormat.tone(type);
-    final counted =
-        !_prefs.hideAmounts && (type == 'expense' || type == 'income');
-    return FtBillLine(
-      key: ValueKey('bill-${bill.id}'),
-      leading: !_prefs.showCategoryIcons
-          ? null
-          : type == 'transfer'
-          ? const FtGlyph(
-              '',
-              icon: Icons.swap_horiz_rounded,
-              size: FtGlyphSize.small,
-            )
-          : FtGlyph.of(
-              name,
-              glyph: category?.payload['glyph'] as String?,
-              tone: type == 'income' ? FtGlyphTone.income : FtGlyphTone.neutral,
-              size: FtGlyphSize.small,
-            ),
-      title: shown.title,
-      detail: shown.subtitle,
-      tag: bill.conflicted
-          ? '有冲突'
-          : type == 'refund' && shown.title != '退款'
-          ? '退款'
-          : type == 'reimbursement' && shown.title != '报销'
-          ? '报销'
-          : null,
-      amount: MoneyFormat.listed(_prefs, money, type, bookCurrency: _currency),
-      yuan: counted
-          ? money.minor.toDouble() /
-                BigInt.from(10).pow(money.currencyScale).toDouble()
-          : 0,
-      tone: tone == FtTone.neutral ? FtTone.muted : tone,
-      color: MoneyFormat.colorOverride(context, _prefs, tone),
-      fresh: widget.freshIds.contains(bill.id),
-      dense: dense,
-      onTap: () => widget.onDetail(bill),
-      onSecondaryTapDown: (details) =>
-          widget.onBillMenu(bill, details.globalPosition),
-    );
-  }
+  Widget _bill(LedgerEntity bill, {bool dense = false}) => BillLine(
+    key: ValueKey('bill-${bill.id}'),
+    view: widget.view,
+    bill: bill,
+    preferences: _prefs,
+    currency: _currency,
+    fresh: widget.freshIds.contains(bill.id),
+    dense: dense,
+    onTap: () => widget.onDetail(bill),
+    onMenu: (position) => widget.onBillMenu(bill, position),
+  );
 
   // ---------------------------------------------------------------- 日历
 
@@ -1157,121 +1074,40 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     ) {
       days.add(isoBusinessDate(d));
     }
-    final monday = _prefs.weekStartsMonday;
-    final first = businessDate(days.first).weekday; // 1 = Monday
-    final lead = monday ? first - 1 : first % 7;
     final calendar = report?.available == true ? report!.calendar : null;
     final selected =
         _selectedDay ?? (days.contains(widget.today) ? widget.today : null);
-    final heads = monday
-        ? ['一', '二', '三', '四', '五', '六', '日']
-        : ['日', '一', '二', '三', '四', '五', '六'];
-    String short(BigInt minor) {
-      final yuan =
-          minor.toDouble() /
-          BigInt.from(10).pow(currencyScales[_currency]!).toDouble();
-      if (yuan >= 10000) {
-        return '${(yuan / 10000).toStringAsFixed(1).replaceAll('.0', '')}万';
-      }
-      if (yuan >= 1000) {
-        return '${(yuan / 1000).toStringAsFixed(1).replaceAll('.0', '')}k';
-      }
-      return yuan.round().toString();
-    }
-
-    final cells = <Widget>[
-      for (var i = 0; i < lead; i++) const SizedBox.shrink(),
-      for (final day in days)
-        Builder(
-          builder: (context) {
-            final expense = calendar?[day]?.expense.minor ?? BigInt.zero;
-            final isSelected = day == selected;
-            final future = day.compareTo(widget.today) > 0;
-            return InkWell(
-              key: ValueKey('home-calendar-$day'),
-              borderRadius: BorderRadius.circular(FlowRadius.glyph),
-              onTap: () => setState(() => _selectedDay = day),
-              child: Container(
-                margin: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: isSelected ? t.fill : null,
-                  borderRadius: BorderRadius.circular(FlowRadius.glyph),
-                  border: day == widget.today && !isSelected
-                      ? Border.all(color: t.lineStrong, width: 1.5)
-                      : null,
-                ),
-                alignment: Alignment.center,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${businessDate(day).day}',
-                      style: FlowText.bodySmall.copyWith(
-                        height: 1.2,
-                        // Heavier on the days that cost more, like the bills.
-                        fontWeight: _prefs.hideAmounts
-                            ? null
-                            : FlowHeft.amount(_words.yuan(expense)),
-                        color: isSelected
-                            ? t.onAccent
-                            : future
-                            ? t.ink3
-                            : t.ink,
-                        fontFeatures: FlowText.tabular,
-                      ),
-                    ),
-                    SizedBox(
-                      height: 14,
-                      child: Text(
-                        expense > BigInt.zero && !_prefs.hideAmounts
-                            ? short(expense)
-                            : '',
-                        style: FlowText.micro.copyWith(
-                          color: isSelected ? t.onAccent : t.ink2,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-    ];
+    final hidden = _prefs.hideAmounts;
     final dayBills = selected == null
         ? <LedgerEntity>[]
         : bills.where((b) => b.brief.day == selected).toList();
-    final x = FlowSpace.page(context) - 6;
     return [
-      Padding(
-        padding: EdgeInsets.fromLTRB(x, 4, x, 8),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                for (final head in heads)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Text(
-                        head,
-                        textAlign: TextAlign.center,
-                        style: FlowText.tag.copyWith(color: t.ink2),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            GridView.count(
-              crossAxisCount: 7,
-              shrinkWrap: true,
-              // Not the room the navigation takes at the end of the page.
-              padding: EdgeInsets.zero,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.05,
-              children: cells,
-            ),
-          ],
+      FtPad(
+        top: 12,
+        bottom: 8,
+        child: HeftCalendar(
+          keyPrefix: 'home-calendar',
+          days: days,
+          today: widget.today,
+          weekStartsMonday: _prefs.weekStartsMonday,
+          selected: selected,
+          onSelected: (day) => setState(() => _selectedDay = day),
+          mark: (day) {
+            final expense = calendar?[day]?.expense.minor ?? BigInt.zero;
+            final income = calendar?[day]?.income.minor ?? BigInt.zero;
+            return (
+              yuan: hidden ? 0 : _words.yuan(expense),
+              income: income > BigInt.zero,
+              amount: hidden || expense <= BigInt.zero
+                  ? ''
+                  : _words.short(expense),
+              says: hidden
+                  ? '金额已隐藏'
+                  : expense > BigInt.zero
+                  ? '花了 ${_money(expense)}'
+                  : '没有花钱',
+            );
+          },
         ),
       ),
       if (selected != null) ...[

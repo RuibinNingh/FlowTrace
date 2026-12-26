@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'app/app_controller.dart';
@@ -12,6 +13,15 @@ import 'features/identity/identity_controller.dart';
 import 'core/config/bundled_licenses.dart';
 import 'platform/updates/client_updates.dart';
 import 'platform/web/web_binding.dart';
+
+/// How this device is called in the list of signed-in devices.
+final _deviceName = kIsWeb
+    ? '浏览器'
+    : switch (defaultTargetPlatform) {
+        TargetPlatform.windows => 'Windows 电脑',
+        TargetPlatform.android => 'Android 手机',
+        _ => 'FlowTrace',
+      };
 
 void main() {
   if (kIsWeb) {
@@ -27,6 +37,7 @@ void main() {
       repository: LocalRepository(database),
       api: ApiClient(createPlatformClient()),
       vault: createSessionVault(),
+      deviceName: _deviceName,
     ),
   );
   runApp(FlowTraceApp(controller: controller, updates: createClientUpdates()));

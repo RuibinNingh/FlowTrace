@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'flow_tokens.dart';
@@ -12,6 +14,19 @@ EdgeInsets ftPagePadding(
 }) {
   final x = FlowSpace.page(context);
   return EdgeInsets.fromLTRB(x, top, x, bottom);
+}
+
+/// 左右按页面边距留白。边距在它所在的位置算：放进 `FtSplit` 的一栏里就是 0，
+/// 所以正文里用它，不用页面自己的 context 去取 [ftPagePadding]。
+class FtPad extends StatelessWidget {
+  const FtPad({required this.child, this.top = 0, this.bottom = 0, super.key});
+  final double top, bottom;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: ftPagePadding(context, top: top, bottom: bottom),
+    child: child,
+  );
 }
 
 /// 把 [marks] 标出的文字加上强调色浅底，其余原样。
@@ -272,18 +287,22 @@ class _FtLedgerRowState extends State<FtLedgerRow>
   }
 }
 
-/// 小节标题：左侧加粗标题，右侧说明或操作。
+/// 小节标题：左侧标题，右侧说明或操作，下面一条细线。
 class FtSectionHeader extends StatelessWidget {
   const FtSectionHeader(
     this.title, {
     this.caption,
     this.action,
     this.onAction,
+    this.trailing,
     this.padding,
     super.key,
   });
   final String title;
   final String? caption;
+
+  /// 右侧自己排的操作。
+  final Widget? trailing;
 
   /// 右侧文字操作，例如“全部统计”。
   final String? action;
@@ -294,15 +313,17 @@ class FtSectionHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.ft;
     return Padding(
-      padding: padding ?? ftPagePadding(context, top: 28, bottom: 10),
+      padding: padding ?? ftPagePadding(context, top: 18, bottom: 4),
       child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        builder: (context, constraints) => FtRuled(
           children: [
             Expanded(
               child: Text(
                 title,
-                style: FlowText.section.copyWith(color: t.ink),
+                style: FlowText.bodySmall.copyWith(
+                  color: t.ink2,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
             // 标题可能是用户起的长名字，说明也可能很长：说明最多占六成。
@@ -316,10 +337,14 @@ class FtSectionHeader extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
-                  style: FlowText.caption.copyWith(color: t.ink2),
+                  style: FlowText.caption.copyWith(
+                    color: t.ink2,
+                    fontFeatures: FlowText.tabular,
+                  ),
                 ),
               ),
             if (action != null) FtTextAction(action!, onPressed: onAction),
+            ?trailing,
           ],
         ),
       ),
@@ -327,7 +352,23 @@ class FtSectionHeader extends StatelessWidget {
   }
 }
 
-/// 一组设置项，上方一条细线，每项下方一条细线。
+/// 小节标题那一行：高度固定，下面一条细线。
+class FtRuled extends StatelessWidget {
+  const FtRuled({required this.children, super.key});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: context.ft.line)),
+    ),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 36),
+      child: Row(children: children),
+    ),
+  );
+}
+
+/// 一组设置项，每项下方一条细线。上面的那条线属于小节标题。
 class FtGroup extends StatelessWidget {
   const FtGroup({required this.children, this.padding, super.key});
   final List<Widget> children;
@@ -335,14 +376,9 @@ class FtGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: padding ?? ftPagePadding(context),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.ft.line)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
     ),
   );
 }
@@ -424,7 +460,13 @@ class FtListItem extends StatelessWidget {
             if (value != null) ...[
               const SizedBox(width: FlowSpace.x2),
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 200),
+                // 窄屏上值最多占四成，标题始终有地方。
+                constraints: BoxConstraints(
+                  maxWidth: math.min(
+                    200,
+                    MediaQuery.sizeOf(context).width * .4,
+                  ),
+                ),
                 child: Text(
                   value!,
                   maxLines: 1,

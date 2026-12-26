@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../core/money/money.dart';
@@ -11,15 +9,27 @@ import '../../data/data_tools/stage_import_store.dart';
 import '../../data/data_tools/stage_import_summary.dart';
 import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
+import '../shared/day_slots.dart';
 import '../shared/money_format.dart';
+import '../shared/month_list.dart';
 import 'stage_import_flow.dart';
 
-/// One step of the import screen: scrollable content plus an optional fixed
-/// bottom action bar.
+/// One step of the import page: what the blue top says and shows, the body, and
+/// the button at the bottom.
 final class StageView {
-  const StageView(this.children, {this.bottom});
+  const StageView({
+    required this.figure,
+    this.picture,
+    this.children = const [],
+    this.slivers = const [],
+    this.bottom,
+  });
+  final Widget figure;
+  final Widget? picture, bottom;
   final List<Widget> children;
-  final Widget? bottom;
+
+  /// 跟在 [children] 后面的长列表。
+  final List<Widget> slivers;
 }
 
 /// A row of the merged “导入记录” list (complete imports and older ones).
@@ -139,215 +149,27 @@ String _entityLabel(String type) => switch (type) {
 
 // ------------------------------------------------------------- building blocks
 
-class StageLead extends StatelessWidget {
-  const StageLead(this.title, {this.text, this.label, super.key});
-  final String title;
-  final String? text, label;
+/// 正文里的一句说明。
+class StageSay extends StatelessWidget {
+  const StageSay(this.text, {super.key});
+  final String text;
   @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    return Padding(
-      padding: ftPagePadding(context, top: FlowSpace.x6, bottom: FlowSpace.x4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (label != null) ...[
-            FtLabel(label!),
-            const SizedBox(height: FlowSpace.x2),
-          ],
-          Semantics(
-            container: true,
-            header: true,
-            child: Text(
-              title,
-              style: FlowText.leadSmall.copyWith(color: t.ink),
-            ),
-          ),
-          if (text != null) ...[
-            const SizedBox(height: FlowSpace.x2),
-            Text(text!, style: FlowText.body.copyWith(color: t.ink2)),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => FtPad(
+    top: FlowSpace.x1,
+    child: Text(
+      text,
+      style: FlowText.bodySmall.copyWith(color: context.ft.ink2),
+    ),
+  );
 }
 
-class StageFileStrip extends StatelessWidget {
-  const StageFileStrip({
-    required this.name,
-    required this.detail,
-    this.action,
-    this.onAction,
-    super.key,
-  });
-  final String name, detail;
-  final String? action;
-  final VoidCallback? onAction;
-  @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    return Padding(
-      padding: ftPagePadding(context, bottom: FlowSpace.x2),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: FlowSpace.x3),
-        decoration: BoxDecoration(
-          border: Border.symmetric(horizontal: BorderSide(color: t.line)),
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.description_outlined, size: 22, color: t.ink2),
-            const SizedBox(width: FlowSpace.x3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: FlowText.bodyStrong.copyWith(color: t.ink),
-                  ),
-                  Text(
-                    detail,
-                    style: FlowText.captionSmall.copyWith(
-                      color: t.ink2,
-                      fontFeatures: FlowText.tabular,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (action != null) FtTextAction(action!, onPressed: onAction),
-          ],
-        ),
-      ),
-    );
-  }
-}
+const _howTo = [
+  '在钱迹里找到导出账单，存成 Excel 或 CSV',
+  '把文件传到这台设备，微信文件传输助手、网盘或数据线都行',
+  '回到这里选它',
+];
 
-class _DropZone extends StatelessWidget {
-  const _DropZone({required this.busy, required this.onChoose});
-  final bool busy;
-  final VoidCallback? onChoose;
-  @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    return Padding(
-      padding: ftPagePadding(context),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(FlowRadius.dialog),
-          onTap: busy ? null : onChoose,
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: FlowSpace.x6,
-              vertical: FlowSpace.x8,
-            ),
-            decoration: BoxDecoration(
-              border: Border.all(color: t.lineStrong, width: 1.5),
-              borderRadius: BorderRadius.circular(FlowRadius.dialog),
-            ),
-            child: Column(
-              children: [
-                Icon(Icons.upload_file_outlined, size: 30, color: t.ink2),
-                const SizedBox(height: FlowSpace.x3),
-                Text(
-                  '选择钱迹导出的文件',
-                  style: FlowText.bodyStrong.copyWith(color: t.ink),
-                ),
-                const SizedBox(height: FlowSpace.x1),
-                Text(
-                  'Excel 或 CSV，最大 50 MB',
-                  style: FlowText.caption.copyWith(color: t.ink2),
-                ),
-                const SizedBox(height: FlowSpace.x4),
-                FtButton(
-                  '选择文件',
-                  key: const Key('import-choose-file'),
-                  busy: busy,
-                  onPressed: onChoose,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HowTo extends StatefulWidget {
-  const _HowTo();
-  @override
-  State<_HowTo> createState() => _HowToState();
-}
-
-class _HowToState extends State<_HowTo> {
-  bool _open = false;
-  @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    final steps = [
-      '在钱迹里找到导出账单的功能，导出为 Excel 或 CSV 文件。',
-      '把文件传到这台设备，比如用微信文件传输助手、网盘或数据线。',
-      '回到这里，点“选择文件”。',
-    ];
-    return Padding(
-      padding: ftPagePadding(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FtListItem(
-            key: const Key('import-howto'),
-            title: '怎样从钱迹导出文件？',
-            chevron: false,
-            trailing: AnimatedRotation(
-              turns: _open ? .5 : 0,
-              duration: FlowMotion.of(context, FlowMotion.fast),
-              child: Icon(Icons.expand_more_rounded, size: 20, color: t.ink3),
-            ),
-            onTap: () => setState(() => _open = !_open),
-          ),
-          AnimatedSize(
-            duration: FlowMotion.of(context, FlowMotion.base),
-            curve: FlowMotion.ease,
-            alignment: Alignment.topCenter,
-            child: !_open
-                ? const SizedBox(width: double.infinity)
-                : Padding(
-                    padding: const EdgeInsets.only(
-                      top: FlowSpace.x3,
-                      bottom: FlowSpace.x2,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var i = 0; i < steps.length; i++)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: FlowSpace.x2,
-                            ),
-                            child: Text(
-                              '${i + 1}. ${steps[i]}',
-                              style: FlowText.body.copyWith(color: t.ink),
-                            ),
-                          ),
-                        Text(
-                          '功能和菜单的名称以你用的钱迹版本为准。',
-                          style: FlowText.caption.copyWith(color: t.ink2),
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
+/// “导入过的”：每次导入一行，能接着做的点进去，导入了的可以撤销。
 class StageRecords extends StatelessWidget {
   const StageRecords({
     required this.entries,
@@ -359,121 +181,36 @@ class StageRecords extends StatelessWidget {
   final VoidCallback? onMore;
   final bool busy;
   @override
-  Widget build(BuildContext context) {
-    if (entries.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FtSectionHeader(
-          '导入记录',
-          action: onMore == null ? null : '加载更多',
-          onAction: busy ? null : onMore,
+  Widget build(BuildContext context) => FtBlock(
+    '导入过的',
+    action: onMore == null
+        ? null
+        : FtTextAction('加载更多', onPressed: busy ? null : onMore),
+    children: [
+      if (entries.isEmpty) const StageSay('还没有导入过'),
+      for (final entry in entries)
+        FtListItem(
+          key: ValueKey('import-record-${entry.id}'),
+          title: entry.title,
+          subtitle: [
+            stageTime(entry.time),
+            if (entry.keptCategories > 0) '保留 ${entry.keptCategories} 个分类',
+            if (entry.count != null) '${entry.count} 笔',
+          ].join(' · '),
+          value: entry.status,
+          chevron: entry.onTap != null && entry.onUndo == null,
+          onTap: busy ? null : entry.onTap,
+          trailing: entry.onUndo == null
+              ? null
+              : FtTextAction(
+                  '撤销',
+                  key: ValueKey('import-record-undo-${entry.id}'),
+                  onPressed: busy ? null : entry.onUndo,
+                ),
         ),
-        FtGroup(
-          children: [
-            for (final entry in entries)
-              FtListItem(
-                key: ValueKey('import-record-${entry.id}'),
-                title: entry.title,
-                subtitle: [
-                  stageTime(entry.time),
-                  if (entry.keptCategories > 0)
-                    '保留 ${entry.keptCategories} 个分类',
-                  if (entry.count != null) '${entry.count} 笔',
-                ].join(' · '),
-                value: entry.status,
-                chevron: entry.onTap != null && entry.onUndo == null,
-                onTap: busy ? null : entry.onTap,
-                trailing: entry.onUndo == null
-                    ? null
-                    : FtTextAction(
-                        '撤销',
-                        key: ValueKey('import-record-undo-${entry.id}'),
-                        onPressed: busy ? null : entry.onUndo,
-                      ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
+    ],
+  );
 }
-
-class _CheckMark extends StatelessWidget {
-  const _CheckMark();
-  @override
-  Widget build(BuildContext context) {
-    final t = context.ft;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: FlowMotion.of(context, const Duration(milliseconds: 780)),
-      builder: (context, value, _) {
-        final grow = Curves.easeOutBack.transform(math.min(1, value / .46));
-        final draw = FlowMotion.ease.transform(
-          ((value - .46) / .54).clamp(0, 1).toDouble(),
-        );
-        return Transform.scale(
-          scale: grow,
-          child: SizedBox(
-            width: 64,
-            height: 64,
-            child: CustomPaint(
-              painter: _CheckPainter(
-                progress: draw,
-                fill: t.accent,
-                stroke: t.onAccent,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _CheckPainter extends CustomPainter {
-  _CheckPainter({
-    required this.progress,
-    required this.fill,
-    required this.stroke,
-  });
-  final double progress;
-  final Color fill, stroke;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    canvas.drawCircle(center, size.width / 2, Paint()..color = fill);
-    if (progress <= 0) return;
-    final path = Path()
-      ..moveTo(size.width * .31, size.height * .52)
-      ..lineTo(size.width * .44, size.height * .65)
-      ..lineTo(size.width * .69, size.height * .38);
-    final metric = path.computeMetrics().first;
-    canvas.drawPath(
-      metric.extractPath(0, metric.length * progress),
-      Paint()
-        ..color = stroke
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_CheckPainter old) =>
-      old.progress != progress || old.fill != fill || old.stroke != stroke;
-}
-
-Widget _buttons(BuildContext context, List<Widget> children) => Padding(
-  padding: ftPagePadding(context, top: FlowSpace.x6),
-  child: Wrap(
-    spacing: FlowSpace.x3,
-    runSpacing: FlowSpace.x2,
-    alignment: WrapAlignment.center,
-    children: children,
-  ),
-);
 
 Widget _actionStack(Widget primary, Widget? secondary) => Column(
   mainAxisSize: MainAxisSize.min,
@@ -501,6 +238,7 @@ final class StageViews {
     required this.onFilter,
     required this.onChoose,
     required this.onPickBook,
+    this.history,
     required this.onPickTarget,
     required this.onPickImageBook,
     required this.onCopyProblems,
@@ -519,21 +257,25 @@ final class StageViews {
   final VoidCallback onDone;
   final bool hideAmounts;
   final VoidCallback? onMoreRecords;
+
+  /// 还没选文件时顶上画的：账本里已有的账。
+  final Widget? history;
   final void Function(StageMappingRow row) onPickTarget;
   final void Function(StageImportRequirement item) onPickImageBook;
 
   FlowTokens get t => context.ft;
 
   StageView build() => switch (flow.step) {
-    StageImportStep.loading => StageView([
-      Padding(
-        padding: ftPagePadding(context, top: FlowSpace.x12),
-        child: const Center(child: CircularProgressIndicator()),
-      ),
-    ]),
-    StageImportStep.unsupported => const StageView([
-      FtEmpty(title: '这台服务器还不支持从钱迹导入', message: '请更新服务器后再试，选好的文件不会丢。'),
-    ]),
+    StageImportStep.loading => const StageView(
+      figure: FtTopFigure(lead: '从钱迹搬过来', text: '正在看看上次做到哪儿了'),
+      children: [LinearProgressIndicator(minHeight: 2)],
+    ),
+    StageImportStep.unsupported => const StageView(
+      figure: FtTopFigure(lead: '从钱迹搬过来', text: '先更新服务器'),
+      children: [
+        FtEmpty(title: '这台服务器还不支持从钱迹导入', message: '请更新服务器后再试，选好的文件不会丢。'),
+      ],
+    ),
     StageImportStep.choose => _choose(),
     StageImportStep.reading => _reading(),
     StageImportStep.problems => _problems(),
@@ -541,7 +283,7 @@ final class StageViews {
     StageImportStep.checking => _checking(),
     StageImportStep.preview || StageImportStep.applying => _preview(),
     StageImportStep.done => _done(),
-    StageImportStep.undoing => _progress('正在撤销…', '不用离开这个页面。', [
+    StageImportStep.undoing => _progress('正在撤销', '不用离开这个页面', [
       ('删除这次导入的账单', FtProgressState.running),
       ('更新账本', FtProgressState.waiting),
     ]),
@@ -553,42 +295,82 @@ final class StageViews {
       StageRecords(entries: records, onMore: onMoreRecords, busy: flow.busy);
 
   StageView _choose() {
-    if (flow.destinations.isEmpty) {
-      return StageView([
-        const FtEmpty(
-          title: '还没有可以导入的账本',
-          message: '先在“我的 → 账本”里新建一个账本，再回来导入。',
-        ),
-        _records,
-      ]);
-    }
-    return StageView([
-      const StageLead('把钱迹的账单搬进流迹', text: '选好文件后，流迹会自动读取、对好分类。你只需要看一眼，再点一次导入。'),
-      _DropZone(busy: flow.busy, onChoose: onChoose),
-      const SizedBox(height: FlowSpace.x6),
-      FtGroup(
+    final books = flow.destinations;
+    const figure = FtTopFigure(lead: '从钱迹搬过来', text: '先给你看一遍，点了导入才会改账本');
+    if (books.isEmpty) {
+      return StageView(
+        figure: figure,
+        picture: history,
         children: [
-          FtListItem(
-            key: const Key('import-book'),
-            title: '导入到',
-            value: flow.destination?.name ?? '请选择',
-            onTap: flow.busy || flow.destinations.length < 2
-                ? null
-                : onPickBook,
-          ),
+          const FtEmpty(title: '还没有可以导入的账本', message: '先在“我的”里新建一个账本，再回来导入。'),
+          _records,
         ],
-      ),
-      const _HowTo(),
-      if (flow.manualFormat != null)
-        Padding(
-          padding: ftPagePadding(context, top: FlowSpace.x2),
-          child: Text(
-            '文件格式：${flow.manualFormat!.label}',
-            style: FlowText.caption.copyWith(color: t.ink2),
-          ),
+      );
+    }
+    return StageView(
+      figure: figure,
+      picture: history,
+      bottom: FtActionBar(
+        button: FtButton(
+          '选择文件',
+          key: const Key('import-choose-file'),
+          expand: true,
+          busy: flow.busy,
+          onPressed: onChoose,
         ),
-      _records,
-    ]);
+      ),
+      children: [
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                '文件从哪来',
+                note: 'Excel 或 CSV，最大 50 MB',
+                children: [
+                  for (final (i, step) in _howTo.indexed)
+                    FtPad(
+                      top: FlowSpace.x1,
+                      bottom: FlowSpace.x1,
+                      child: Text(
+                        '${i + 1}. $step',
+                        style: FlowText.body.copyWith(color: t.ink),
+                      ),
+                    ),
+                  if (flow.manualFormat != null)
+                    StageSay('文件格式：${flow.manualFormat!.label}'),
+                ],
+              ),
+              FtBlock(
+                '导入到',
+                children: [
+                  FtListItem(
+                    key: const Key('import-book'),
+                    title: flow.destination?.name ?? '请选择',
+                    value: books.length < 2 ? null : '换一本',
+                    onTap: flow.busy || books.length < 2 ? null : onPickBook,
+                  ),
+                ],
+              ),
+            ],
+            [_records],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _file({String? detail, String? action, VoidCallback? onAction}) {
+    final stored = flow.selected!.stored;
+    return FtBlock(
+      '这个文件',
+      action: action == null ? null : FtTextAction(action, onPressed: onAction),
+      children: [
+        FtListItem(
+          title: stored.fileName,
+          subtitle: detail ?? stageSize(stored.expectedBytes),
+        ),
+      ],
+    );
   }
 
   StageView _progress(
@@ -596,32 +378,36 @@ final class StageViews {
     String text,
     List<(String, FtProgressState)> items, {
     double? progress,
-    List<Widget> extra = const [],
-  }) {
-    final record = flow.selected;
-    return StageView([
-      if (record != null) ...[
-        const SizedBox(height: FlowSpace.x5),
-        StageFileStrip(
-          name: record.stored.fileName,
-          detail: stageSize(record.stored.expectedBytes),
-        ),
-      ],
-      StageLead(title, text: text),
-      Padding(
-        padding: ftPagePadding(context),
-        child: FtProgressList(items: items, progress: progress),
+    int count = 0,
+    Widget? bottom,
+  }) => StageView(
+    figure: FtTopFigure(
+      lead: title,
+      value: count > 0 ? '$count' : '',
+      unit: count > 0 ? '笔' : null,
+      text: text,
+    ),
+    bottom: bottom,
+    children: [
+      FtSplit(
+        columns: [
+          [
+            FtPad(
+              top: FlowSpace.x7,
+              child: FtProgressList(items: items, progress: progress),
+            ),
+          ],
+          [if (flow.selected != null) _file()],
+        ],
       ),
-      ...extra,
-    ]);
-  }
+    ],
+  );
 
   StageView _reading() {
     final remote = flow.remote;
     final status = remote?.status;
     final uploading = remote == null || status == 'uploading';
     final parsing = status == 'uploaded' || status == 'parsing';
-    final rows = remote?.rowCount ?? 0;
     final fraction = remote == null
         ? .05
         : uploading
@@ -631,10 +417,10 @@ final class StageViews {
         : parsing
         ? .6
         : .85;
-    return _progress('正在读取…', '一般几秒钟，不用离开这个页面。', [
+    return _progress('正在读', '几秒钟就好，不用离开', count: remote?.rowCount ?? 0, [
       ('上传文件', uploading ? FtProgressState.running : FtProgressState.done),
       (
-        rows > 0 ? '读取账单　$rows 笔' : '读取账单',
+        '读取账单',
         uploading
             ? FtProgressState.waiting
             : parsing
@@ -653,19 +439,24 @@ final class StageViews {
   StageView _checking() {
     final failed = flow.previewFailed;
     return _progress(
-      failed ? '核对账单没有完成' : '正在核对账单…',
-      failed ? '你选好的分类都还在。再试一次？' : '检查重复的账单和退款关联，不用离开这个页面。',
+      failed ? '没有核对完' : '正在核对',
+      failed ? '你选好的分类都还在，再试一次就好' : '看看有没有重复的，退款是哪一笔的',
+      count: failed ? 0 : flow.remote?.rowCount ?? 0,
       [
         ('保存分类对应', FtProgressState.done),
         ('检查重复和退款', failed ? FtProgressState.waiting : FtProgressState.running),
         ('准备预览', FtProgressState.waiting),
       ],
-      extra: [
-        if (failed)
-          _buttons(context, [
-            FtButton('再试一次', busy: flow.busy, onPressed: flow.retryPreview),
-          ]),
-      ],
+      bottom: !failed
+          ? null
+          : FtActionBar(
+              button: FtButton(
+                '再试一次',
+                expand: true,
+                busy: flow.busy,
+                onPressed: flow.retryPreview,
+              ),
+            ),
     );
   }
 
@@ -675,6 +466,7 @@ final class StageViews {
     final lines = problems.map((p) => p.line).whereType<int>().toSet();
     final rejected = flow.previewRejected;
     final String title, description;
+    var count = 0;
     if (rejected) {
       title = '这批账单暂时无法导入';
       if (problems.isNotEmpty) {
@@ -689,252 +481,252 @@ final class StageViews {
         description = '请核对原文件和流迹里之前导入的账单。';
       }
     } else if (lines.isNotEmpty) {
-      title = '有 ${lines.length} 行读不出来';
-      description = '为了不让账单缺一块，这个文件先不导入。在钱迹里改好这些地方后重新导出，再选新文件就可以。';
+      title = '读不出来';
+      count = lines.length;
+      description = '为了不让账单缺一块，这个文件先不导入。在钱迹里改好这几行，再导出一次就可以。';
     } else {
       title = '这个文件没有读出来';
       description = '请确认选的是钱迹直接导出的文件，没有被其他软件改过，然后重新选择。';
     }
     return StageView(
-      [
-        StageLead(title, text: description),
-        StageFileStrip(
-          name: record.stored.fileName,
-          detail: (record.remote?.rowCount ?? 0) > 0
-              ? '共 ${record.remote!.rowCount} 行'
-              : stageSize(record.stored.expectedBytes),
-        ),
-        if (problems.isNotEmpty) ...[
-          FtSectionHeader(
-            !rejected
-                ? '需要修改的地方'
-                : problems.length > 100
-                ? '需要核对的账单（前 100 项）'
-                : '需要核对的账单',
-          ),
-          FtGroup(
-            children: [
-              for (final problem in problems.take(100))
-                FtListItem(
-                  title: [
-                    problem.line == null ? '整个文件' : '第 ${problem.line} 行',
-                    ?problem.field,
-                  ].join(' · '),
-                  subtitle: problem.reason,
-                ),
-            ],
-          ),
-        ],
-        if (rejected && (flow.problemDetailsFailed || flow.moreProblems))
-          _buttons(context, [
-            FtButton.text(
-              flow.problemDetailsFailed ? '重试读取原因' : '继续查找',
-              onPressed: flow.busy ? null : flow.loadMoreProblems,
-            ),
-          ]),
-      ],
+      figure: FtTopFigure(
+        lead: title,
+        value: count > 0 ? '$count' : '',
+        unit: count > 0 ? '行' : null,
+        text: '账本没有变化',
+      ),
       bottom: FtActionBar(
-        button: _actionStack(
-          FtButton(
-            '重新选择文件',
-            key: const Key('import-restart'),
-            expand: true,
-            busy: flow.busy,
-            onPressed: onChoose,
-          ),
-          !rejected || problems.isNotEmpty
-              ? FtButton.text(
-                  '复制问题清单',
-                  icon: Icons.copy_rounded,
-                  onPressed: onCopyProblems,
-                )
-              : null,
+        button: FtButton(
+          '换个文件',
+          key: const Key('import-restart'),
+          expand: true,
+          busy: flow.busy,
+          onPressed: onChoose,
         ),
       ),
+      children: [
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                rejected
+                    ? '需要核对的账单'
+                    : problems.isEmpty
+                    ? '接下来'
+                    : '需要修改的地方',
+                note: problems.length > 100 ? '先列 100 项' : null,
+                children: [
+                  StageSay(description),
+                  for (final problem in problems.take(100))
+                    FtListItem(
+                      title: [
+                        problem.line == null ? '整个文件' : '第 ${problem.line} 行',
+                        ?problem.field,
+                      ].join(' · '),
+                      subtitle: problem.reason,
+                    ),
+                  if (rejected &&
+                          (flow.problemDetailsFailed || flow.moreProblems) ||
+                      !rejected ||
+                      problems.isNotEmpty)
+                    FtDoing(
+                      children: [
+                        if (rejected &&
+                            (flow.problemDetailsFailed || flow.moreProblems))
+                          FtButton.quiet(
+                            flow.problemDetailsFailed ? '重试读取原因' : '继续查找',
+                            onPressed: flow.busy ? null : flow.loadMoreProblems,
+                          ),
+                        if (!rejected || problems.isNotEmpty)
+                          FtButton.quiet('复制这份清单', onPressed: onCopyProblems),
+                      ],
+                    ),
+                ],
+              ),
+            ],
+            [
+              _file(
+                detail: (record.remote?.rowCount ?? 0) > 0
+                    ? '共 ${record.remote!.rowCount} 行'
+                    : null,
+              ),
+            ],
+          ],
+        ),
+      ],
     );
   }
 
   StageView _mapping() {
     final record = flow.selected!;
     final rows = flow.mappingRows;
+    bool asks(StageMappingRow row) => row.match == StageMatch.missing;
+    final missing = rows.where(asks).length;
+    final noun = rows.every((r) => r.item.kind == 'category') ? '个' : '项';
     int count(StageMatch match) => rows.where((r) => r.match == match).length;
-    final missing = count(StageMatch.missing);
-    final onlyCategories = rows.every((r) => r.item.kind == 'category');
-    final noun = onlyCategories ? ' 个分类' : ' 项';
-    final parts = [
-      if (count(StageMatch.same) > 0) '${count(StageMatch.same)} 个同名直接对应',
-      if (count(StageMatch.similar) > 0) '${count(StageMatch.similar)} 个按相近的对应',
-      if (count(StageMatch.create) > 0) '${count(StageMatch.create)} 个会新建',
-      if (count(StageMatch.user) > 0) '${count(StageMatch.user)} 个是你选的',
+    final created = count(StageMatch.create);
+    // The ones waiting for an answer come first, then the busiest.
+    List<StageMappingRow> of(bool Function(StageMappingRow row) test) => [
+      ...rows.where((row) => test(row) && asks(row)),
+      ...rows.where((row) => test(row) && !asks(row)),
     ];
-    final groups = <(String, List<StageMappingRow>)>[
-      (
-        '支出分类',
-        rows
-            .where(
-              (r) => r.item.kind == 'category' && r.categoryKind == 'expense',
-            )
-            .toList(),
-      ),
-      (
-        '收入分类',
-        rows
-            .where(
-              (r) => r.item.kind == 'category' && r.categoryKind == 'income',
-            )
-            .toList(),
-      ),
-      (
-        '分类',
-        rows
-            .where((r) => r.item.kind == 'category' && r.categoryKind == null)
-            .toList(),
-      ),
-      ('账户', rows.where((r) => r.item.kind == 'account').toList()),
-      ('标签', rows.where((r) => r.item.kind == 'tag').toList()),
-      (
-        '账本',
-        rows.where((r) => {'scope', 'resource'}.contains(r.item.kind)).toList(),
-      ),
+    List<StageMappingRow> categories(String? kind) =>
+        of((r) => r.item.kind == 'category' && r.categoryKind == kind);
+    final expense = categories('expense');
+    final others = <(String, List<StageMappingRow>)>[
+      ('收入分类', categories('income')),
+      ('分类', categories(null)),
+      ('账户', of((r) => r.item.kind == 'account')),
+      ('标签', of((r) => r.item.kind == 'tag')),
+      ('账本', of((r) => {'scope', 'resource'}.contains(r.item.kind))),
     ];
-    final images = rows.where((r) => r.item.kind == 'image').toList();
+    final images = of((r) => r.item.kind == 'image');
+    final ask = rows
+        .where((row) => asks(row) && row.item.kind != 'image')
+        .firstOrNull;
     final remote = record.remote!;
+    Widget block(String title, List<StageMappingRow> items) => FtBlock(
+      title,
+      note: '流迹里的',
+      children: [for (final row in items) _mappingRow(row)],
+    );
     return StageView(
-      [
-        StageLead(
-          missing > 0 ? '还有 $missing 个需要你选' : '${rows.length}$noun已经对好了',
-          text: [
-            if (parts.isNotEmpty) parts.join('，'),
-            missing > 0 ? '点一下就能选。' : '不合适的，点一下就能改。',
-          ].join('。'),
-        ),
-        StageFileStrip(
-          name: record.stored.fileName,
-          detail: remote.rowCount > 0
-              ? '${remote.rowCount} 笔'
-              : stageSize(record.stored.expectedBytes),
-          action: '换文件',
-          onAction: flow.busy ? null : flow.startOver,
-        ),
-        for (final (title, items) in groups)
-          if (items.isNotEmpty) ...[
-            FtSectionHeader(title, caption: '${items.length} 个'),
-            FtGroup(children: [for (final row in items) _mappingRow(row)]),
-          ],
-        if (images.isNotEmpty) ...[
-          FtSectionHeader('账单图片', caption: '${images.length} 张'),
-          FtGroup(children: [for (final row in images) _imageRow(row)]),
-        ],
-      ],
+      figure: FtTopFigure(
+        lead: missing > 0
+            ? '要你选'
+            : noun == '个'
+            ? '分类对好了'
+            : '都对好了',
+        value: '${missing > 0 ? missing : rows.length}',
+        unit: noun,
+        text: missing > 0
+            ? rows.length == missing
+                  ? '点一下就能选'
+                  : '其他 ${rows.length - missing} $noun都对好了'
+            : created > 0
+            ? '其中 $created $noun会新建，不合适的点一下就能改'
+            : '不合适的点一下就能改',
+      ),
+      picture: _categoryBand(rows, ask),
       bottom: FtActionBar(
-        button: FtButton(
-          flow.busyLabel ?? '确认分类，预览账单',
-          key: const Key('import-confirm-mapping'),
-          expand: true,
-          busy: flow.busy,
-          onPressed: flow.mappingComplete ? flow.confirmMapping : null,
-        ),
+        button: ask != null
+            ? FtButton(
+                '选“${ask.name}”放哪里',
+                key: const Key('import-ask'),
+                expand: true,
+                busy: flow.busy,
+                onPressed: () => onPickTarget(ask),
+              )
+            : FtButton(
+                flow.busyLabel ?? '看看要导入的账',
+                key: const Key('import-confirm-mapping'),
+                expand: true,
+                busy: flow.busy,
+                onPressed: flow.mappingComplete ? flow.confirmMapping : null,
+              ),
         caption: '到这一步都不会改动你的账本',
       ),
+      children: [
+        FtSplit(
+          columns: [
+            [if (expense.isNotEmpty) block('支出分类', expense)],
+            [
+              for (final (title, items) in others)
+                if (items.isNotEmpty) block(title, items),
+              if (images.isNotEmpty)
+                FtBlock(
+                  '账单图片',
+                  note: '${images.length} 张',
+                  children: [for (final row in images) _imageRow(row)],
+                ),
+              _file(
+                detail: remote.rowCount > 0 ? '${remote.rowCount} 笔' : null,
+                action: '换文件',
+                onAction: flow.busy ? null : flow.startOver,
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// 钱迹里的分类按笔数排成一条带子；要你选的那个亮着，点哪段就改哪段。
+  Widget? _categoryBand(List<StageMappingRow> rows, StageMappingRow? ask) {
+    final list = [
+      for (final row in rows)
+        if (row.item.kind == 'category' && (row.item.rowCount ?? 0) > 0) row,
+    ]..sort((a, b) => b.item.rowCount!.compareTo(a.item.rowCount!));
+    if (list.length < 2) return null;
+    const most = 24;
+    final rest = list.skip(most).toList();
+    String key(StageMappingRow row) => stageRequirementKey(row.item);
+    return FtBand(
+      parts: [
+        for (final row in list.take(most))
+          FtBandPart(
+            key(row),
+            row.name,
+            row.item.rowCount!.toDouble(),
+            says:
+                '${row.name} ${row.item.rowCount} 笔，${row.targetName ?? '还没选'}',
+          ),
+        if (rest.isNotEmpty)
+          FtBandPart(
+            '',
+            '其他',
+            rest.fold(0.0, (sum, row) => sum + row.item.rowCount!),
+            says: '另外 ${rest.length} 个分类',
+          ),
+      ],
+      selected: ask == null || !list.take(most).contains(ask) ? null : key(ask),
+      onSelected: flow.busy
+          ? null
+          : (value) {
+              final row = value == null
+                  ? ask
+                  : list.where((row) => key(row) == value).firstOrNull;
+              if (row != null) onPickTarget(row);
+            },
     );
   }
 
   String _sum(StageCurrencySum sum, String kind, {bool code = false}) {
     if (hideAmounts) return '••••';
     if (sum.amounts[kind] == BigInt.zero) return '—';
-    final prefix = code ? '${sum.currency} ' : MoneyFormat.symbol(sum.currency);
+    final prefix = code || sum.currency != 'CNY' ? '${sum.currency} ' : '';
     return '$prefix${_groupAmount(sum.display(kind))}';
   }
 
+  double _sumYuan(StageCurrencySum sum, String kind) => hideAmounts
+      ? 0
+      : sum.amounts[kind]!.toDouble() /
+            BigInt.from(10).pow(sum.scale).toDouble();
+
   Widget _mappingRow(StageMappingRow row) {
-    final item = row.item;
-    final (tag, tone) = switch (row.match) {
-      StageMatch.same => ('同名', FtTagTone.neutral),
-      StageMatch.similar => ('相近', FtTagTone.neutral),
-      StageMatch.create => ('将新建', FtTagTone.accent),
-      StageMatch.user => ('你选的', FtTagTone.neutral),
-      StageMatch.missing => ('需要选择', FtTagTone.danger),
-    };
-    final source = item.sourceKind == 'name'
-        ? row.name
-        : '${row.name} · 第 ${item.firstLine} 行';
-    final target = row.targetName;
-    final stats = item.totals;
-    final secondary = [
-      if (item.rowCount != null) '${item.rowCount} 笔',
-      if (!hideAmounts)
-        for (final sum in stats) _sum(sum, 'amount', code: stats.length > 1),
-      if (hideAmounts && stats.isNotEmpty) '••••',
-    ].join(' · ');
-    return InkWell(
+    final item = row.item, stats = item.totals;
+    return FtLine(
       key: ValueKey('map-${stageRequirementKey(item)}'),
+      title: item.sourceKind == 'name'
+          ? row.name
+          : '${row.name} · 第 ${item.firstLine} 行',
+      note: [
+        if (item.rowCount != null) '${item.rowCount} 笔',
+        ?switch (row.match) {
+          StageMatch.same => '同名',
+          StageMatch.similar => '相近',
+          StageMatch.create => '会新建',
+          StageMatch.user => '你选的',
+          StageMatch.missing => null,
+        },
+        if (hideAmounts && stats.isNotEmpty)
+          '••••'
+        else
+          for (final sum in stats) _sum(sum, 'amount', code: stats.length > 1),
+      ].join('，'),
+      amount: row.targetName ?? '选一个',
+      tone: row.match == StageMatch.missing ? FtTone.danger : FtTone.neutral,
       onTap: flow.busy ? null : () => onPickTarget(row),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 54),
-        padding: const EdgeInsets.symmetric(vertical: FlowSpace.x2),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: t.line)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 4,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    source,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: FlowText.body.copyWith(color: t.ink),
-                  ),
-                  if (secondary.isNotEmpty)
-                    Text(
-                      secondary,
-                      style: FlowText.caption.copyWith(color: t.ink2),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: FlowSpace.x2),
-              child: Icon(Icons.arrow_forward_rounded, size: 16, color: t.ink3),
-            ),
-            if (target != null) ...[
-              FtGlyph.of(
-                target,
-                size: FtGlyphSize.small,
-                tone: row.match == StageMatch.create
-                    ? FtGlyphTone.pending
-                    : row.categoryKind == 'income'
-                    ? FtGlyphTone.income
-                    : FtGlyphTone.neutral,
-              ),
-              const SizedBox(width: FlowSpace.x2),
-            ],
-            Expanded(
-              flex: 5,
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      target ?? '请选择',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: FlowText.body.copyWith(
-                        color: target == null ? t.ink2 : t.ink,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  FtTag(tag, tone: tone),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, size: 20, color: t.ink3),
-          ],
-        ),
-      ),
     );
   }
 
@@ -1006,24 +798,114 @@ final class StageViews {
     );
   }
 
-  String _money(Money amount) => hideAmounts ? '••••' : stageMoney(amount);
   String _amount(Money amount) => hideAmounts ? '••••' : stageAmount(amount);
+
+  static const _undated = '9999-12-31';
+  static final _dayPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  static String _dayOf(StageImportPreviewRow row) {
+    final day = row.row?.payload['business_date'];
+    return day is String && _dayPattern.hasMatch(day) ? day : _undated;
+  }
+
+  static Money? _moneyOf(StageImportPreviewRow row) {
+    if (row.row?.entityType != 'bill') return null;
+    try {
+      return Money.fromJson(row.row!.payload['money'], positive: true);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 这个文件里的账落在哪些日子；会跳过的那几笔是淡的。
+  Widget? _fileStems() {
+    String? first, last;
+    for (final row in flow.previewRows) {
+      final day = _dayOf(row);
+      if (day == _undated) continue;
+      if (first == null || day.compareTo(first) < 0) first = day;
+      if (last == null || day.compareTo(last) > 0) last = day;
+    }
+    if (first == null) return null;
+    final days = DaySlots(first, last!);
+    return FtStems(
+      slots: days.slots,
+      ticks: days.ticks,
+      label: '要导入的账落在哪些日子',
+      stems: [
+        for (final row in flow.previewRows)
+          if (_dayOf(row) case final day when day != _undated)
+            (
+              slot: days.of(day),
+              size: DaySlots.sizeOf(switch (_moneyOf(row)) {
+                final money? => yuanOf(money),
+                null => 0,
+              }, flat: hideAmounts),
+              strong: row.status == 'new',
+            ),
+      ],
+    );
+  }
+
+  /// 支出、收入、退款、报销各多少。
+  List<Widget> _totalLines() {
+    final totals = flow.totals, batch = totals.batch;
+    if (batch != null) {
+      final several = batch.totals.length > 1;
+      return [
+        for (final sum in batch.totals)
+          for (final (kind, label, count) in [
+            ('expense', '支出', totals.expenseCount),
+            ('income', '收入', totals.incomeCount),
+            ('refund', '退款', null),
+            ('reimbursement', '报销', null),
+          ])
+            if (sum.amounts[kind] != BigInt.zero)
+              FtLine(
+                title: label,
+                note: several || count == null ? '' : '$count 笔',
+                amount: _sum(sum, kind, code: several),
+                yuan: _sumYuan(sum, kind),
+                tone: kind == 'income' ? FtTone.income : FtTone.neutral,
+              ),
+        if (batch.linkedRefunds > 0)
+          StageSay('${batch.linkedRefunds} 笔退款找到了原来的支出'),
+      ];
+    }
+    if (!flow.previewComplete) {
+      return [
+        StageSay(
+          flow.remote!.rowCount > StageImportFlow.previewTotalsLimit
+              ? '账单较多，合计金额会在导入后显示。'
+              : '正在读取全部账单…',
+        ),
+      ];
+    }
+    return [
+      if (!totals.mixedCurrency)
+        for (final (label, money, count, tone) in [
+          ('支出', totals.expense, totals.expenseCount, FtTone.neutral),
+          ('收入', totals.income, totals.incomeCount, FtTone.income),
+        ])
+          if (money != null)
+            FtLine(
+              title: label,
+              note: '$count 笔',
+              amount: _amount(money),
+              yuan: hideAmounts ? 0 : yuanOf(money),
+              tone: tone,
+            ),
+      if (totals.refunds > 0) StageSay('${totals.refunds} 笔退款找到了原来的支出'),
+    ];
+  }
 
   StageView _preview() {
     final remote = flow.remote!;
     final totals = flow.totals;
     final complete = flow.previewComplete;
-    final batch = totals.batch;
     final applying = flow.step == StageImportStep.applying;
     final count = complete ? totals.newCount : remote.rowCount;
     final created = flow.createdCategoryNames;
-    final line = [
-      if (complete) stageDateRange(totals.firstDate, totals.lastDate),
-      if (created.isNotEmpty) _newCategorySummary(created),
-      if (complete && totals.duplicates > 0 && !flow.allDuplicate)
-        '${totals.duplicates} 笔重复，会跳过',
-      '不会改动已有账单',
-    ].where((part) => part.isNotEmpty).join(' · ');
+    final allDuplicate = flow.allDuplicate;
     final rows = flow.previewRows;
     bool matches(StageImportPreviewRow row) {
       final type = row.row?.payload['bill_type'];
@@ -1042,128 +924,30 @@ final class StageViews {
       };
     }
 
-    final shown = rows.where(matches).toList();
-    final months = <String, List<StageImportPreviewRow>>{};
-    for (final row in shown) {
-      final date = row.row?.payload['business_date'];
-      final month = date is String && date.length >= 7
-          ? date.substring(0, 7)
-          : '';
-      (months[month] ??= []).add(row);
+    // Newest day first; within a day the order of the file stays.
+    final byDay = <String, List<StageImportPreviewRow>>{};
+    for (final row in rows.where(matches)) {
+      (byDay[_dayOf(row)] ??= []).add(row);
     }
-    final ordered = months.keys.toList()..sort((a, b) => b.compareTo(a));
-    final now = DateTime.now().year;
-    final allDuplicate = flow.allDuplicate;
+    final order = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
+    final shown = [for (final day in order) ...byDay[day]!];
+    final now = DateTime.now().toIso8601String().substring(0, 10);
     return StageView(
-      [
-        if (flow.applyFailed)
-          const Padding(
-            padding: EdgeInsets.only(top: FlowSpace.x4),
-            child: FtBanner(
-              danger: true,
-              message: '这次导入没有完成，账本没有变化。可以在右上角“⋯”里放弃这次导入，再重新选择文件。',
-            ),
-          ),
-        FtHeroBlock(
-          padding: ftPagePadding(
-            context,
-            top: FlowSpace.x6,
-            bottom: FlowSpace.x5,
-          ),
-          children: [
-            FtHeroNumber(
-              label: '将导入',
-              value: allDuplicate ? '0' : '$count',
-              suffix: ' 笔',
-            ),
-            const SizedBox(height: FlowSpace.x4),
-            if (allDuplicate)
-              Text(
-                '${totals.duplicates} 笔重复，将全部跳过',
-                style: FlowText.body.copyWith(color: t.ink),
-              )
-            else if (batch != null) ...[
-              for (final sum in batch.totals) ...[
-                if (batch.totals.length > 1) FtLabel(sum.currency),
-                FtKeyValues([
-                  FtKeyValue('支出', _sum(sum, 'expense')),
-                  FtKeyValue('收入', _sum(sum, 'income'), tone: FtTone.income),
-                  if (sum.amounts['refund'] != BigInt.zero)
-                    FtKeyValue('退款', _sum(sum, 'refund')),
-                  if (sum.amounts['reimbursement'] != BigInt.zero)
-                    FtKeyValue('报销', _sum(sum, 'reimbursement')),
-                ]),
-              ],
-              if (batch.linkedRefunds > 0)
-                Text(
-                  '${batch.linkedRefunds} 笔退款已关联原支出',
-                  style: FlowText.caption.copyWith(color: t.ink2),
-                ),
-            ] else if (complete && !totals.mixedCurrency)
-              FtKeyValues([
-                FtKeyValue(
-                  '支出',
-                  totals.expense == null ? '—' : _money(totals.expense!),
-                ),
-                FtKeyValue(
-                  '收入',
-                  totals.income == null ? '—' : _money(totals.income!),
-                  tone: FtTone.income,
-                ),
-                FtKeyValue(
-                  '退款',
-                  totals.refunds == 0 ? '没有' : '${totals.refunds} 笔已关联',
-                ),
-              ])
-            else if (!complete)
-              Text(
-                remote.rowCount > StageImportFlow.previewTotalsLimit
-                    ? '账单较多，合计金额会在导入后显示。'
-                    : '正在读取全部账单…',
-                style: FlowText.caption.copyWith(color: t.ink2),
-              ),
-            const SizedBox(height: FlowSpace.x3),
-            Text(line, style: FlowText.caption.copyWith(color: t.ink2)),
-          ],
-        ),
-        if (rows.isNotEmpty)
-          FtChipRow(
-            children: [
-              for (final (key, label, value) in [
-                ('all', '全部', totals.rows),
-                ('expense', '支出', totals.expenseCount),
-                ('income', '收入', totals.incomeCount),
-                ('refund', '退款', totals.refunds),
-                if (totals.duplicates > 0)
-                  ('duplicate', '重复', totals.duplicates),
-                if (totals.problems > 0) ('problem', '有问题', totals.problems),
-              ])
-                FtFilterChip(
-                  label,
-                  key: ValueKey('import-filter-$key'),
-                  count: value,
-                  selected: filter == key,
-                  onTap: () => onFilter(key),
-                ),
-            ],
-          ),
-        const SizedBox(height: FlowSpace.x2),
-        for (final month in ordered) ...[
-          _monthHeader(month, months[month]!, now),
-          for (final row in months[month]!) _previewRow(row),
-        ],
-        if (flow.previewHasMore)
-          Padding(
-            padding: ftPagePadding(context, top: FlowSpace.x4),
-            child: Center(
-              child: FtButton.text(
-                '继续加载',
-                busy: flow.busy,
-                onPressed: flow.loadMorePreview,
-              ),
-            ),
-          ),
-      ],
+      figure: FtTopFigure(
+        lead: applying ? '正在导入' : '要导入',
+        value: allDuplicate ? '0' : '$count',
+        unit: '笔',
+        text: applying
+            ? '马上就好'
+            : allDuplicate
+            ? '${totals.duplicates} 笔都已经有了，不用再导入'
+            : [
+                if (complete) stageDateRange(totals.firstDate, totals.lastDate),
+                if (complete && totals.duplicates > 0)
+                  '${totals.duplicates} 笔已经有了，会跳过',
+              ].where((part) => part.isNotEmpty).join('，'),
+      ),
+      picture: _fileStems(),
       bottom: FtActionBar(
         button: allDuplicate
             ? _actionStack(
@@ -1182,72 +966,139 @@ final class StageViews {
                 busy: applying || flow.busyLabel != null,
                 onPressed: flow.canApply ? flow.apply : null,
               ),
-        caption: allDuplicate ? null : '导入后可以在导入记录里撤销',
+        caption: allDuplicate ? null : '导入后随时可以撤销',
       ),
+      children: [
+        if (flow.applyFailed)
+          const FtBanner(
+            danger: true,
+            message: '这次导入没有完成，账本没有变化。可以在右上角“⋯”里放弃这次导入，再重新选择文件。',
+          ),
+        FtSplit(
+          columns: [
+            [FtBlock('合计', children: _totalLines())],
+            [
+              FtBlock(
+                '会怎么改账本',
+                children: [
+                  if (created.isNotEmpty)
+                    StageSay('${_newCategorySummary(created)}。'),
+                  const StageSay('只添新的账，已有的账单不会改动。'),
+                ],
+              ),
+            ],
+          ],
+        ),
+        if (rows.isNotEmpty)
+          FtPad(
+            top: FlowSpace.x4,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              child: Transform.translate(
+                offset: const Offset(-11, 0),
+                child: FtOptions<String>(
+                  options: [
+                    for (final (key, label, value) in [
+                      ('all', '全部', totals.rows),
+                      ('expense', '支出', totals.expenseCount),
+                      ('income', '收入', totals.incomeCount),
+                      if (totals.refunds > 0) ('refund', '退款', totals.refunds),
+                      if (totals.duplicates > 0)
+                        ('duplicate', '重复', totals.duplicates),
+                      if (totals.problems > 0)
+                        ('problem', '有问题', totals.problems),
+                    ])
+                      FtOption(
+                        key,
+                        label,
+                        detail: '$value',
+                        key: ValueKey('import-filter-$key'),
+                      ),
+                  ],
+                  selected: filter,
+                  onSelected: onFilter,
+                ),
+              ),
+            ),
+          ),
+      ],
+      slivers: [
+        ...monthSlivers(
+          context,
+          dates: [for (final row in shown) _dayOf(row)],
+          today: now,
+          undated: '没有日期',
+          note: (from, to) => _monthNote(shown.sublist(from, to)),
+          line: (i, dense) => _previewRow(shown[i], dense),
+        ),
+        if (flow.previewHasMore)
+          SliverToBoxAdapter(
+            child: FtPad(
+              top: FlowSpace.x4,
+              child: Center(
+                child: FtButton.text(
+                  '继续加载',
+                  busy: flow.busy,
+                  onPressed: flow.loadMorePreview,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _monthHeader(
-    String month,
-    List<StageImportPreviewRow> rows,
-    int year,
-  ) {
-    final parts = month.split('-');
-    final title = parts.length == 2
-        ? int.tryParse(parts[0]) == year
-              ? '${int.tryParse(parts[1])}月'
-              : '${parts[0]}年${int.tryParse(parts[1])}月'
-        : '其他';
-    if (flow.previewHasMore) {
-      return FtDayHeader(title: title, caption: '已加载 ${rows.length} 笔');
-    }
+  String _monthNote(List<StageImportPreviewRow> rows) {
+    if (flow.previewHasMore) return '已加载 ${rows.length} 笔';
     Money? expense, income;
     for (final row in rows) {
-      if (row.status != 'new') continue;
-      final payload = row.row?.payload;
-      if (payload == null || row.row!.entityType != 'bill') continue;
+      final type = row.row?.payload['bill_type'];
+      if (row.status != 'new' || type != 'expense' && type != 'income') {
+        continue;
+      }
+      final money = _moneyOf(row);
+      if (money == null) return '${rows.length} 笔';
       try {
-        final money = Money.fromJson(payload['money'], positive: true);
-        if (payload['bill_type'] == 'expense') {
+        if (type == 'expense') {
           expense = expense == null ? money : expense.plus(money);
-        } else if (payload['bill_type'] == 'income') {
+        } else {
           income = income == null ? money : income.plus(money);
         }
-      } catch (_) {
-        return FtDayHeader(title: title, caption: '${rows.length} 笔');
+      } on Object {
+        return '${rows.length} 笔';
       }
     }
-    final trailing = [
+    return [
+      '${rows.length} 笔',
       if (expense != null) '支出 ${_amount(expense)}',
       if (income != null) '收入 ${_amount(income)}',
-    ].join('　');
-    return FtDayHeader(
-      title: title,
-      caption: '${rows.length} 笔',
-      trailing: trailing.isEmpty ? null : trailing,
-    );
+    ].join('，');
   }
 
-  Widget _previewRow(StageImportPreviewRow item) {
+  Widget _previewRow(StageImportPreviewRow item, bool dense) {
     final row = item.row;
+    final key = ValueKey('import-row-${item.position}');
     final tag = switch (item.status) {
-      'duplicate' => '重复',
       'invalid' || 'source_conflict' || 'source_modified' => '有问题',
       _ => null,
     };
+    final duplicate = item.status == 'duplicate';
     if (row == null || row.entityType != 'bill') {
       final name = row?.payload['name'];
-      return FtLedgerRow(
-        key: ValueKey('import-row-${item.position}'),
-        leading: FtGlyph.of(
-          _entityLabel(row?.entityType ?? ''),
-          size: FtGlyphSize.medium,
-        ),
+      return FtBillLine(
+        key: key,
         title: row == null
             ? '第 ${item.sourceLine} 行'
             : '${_entityLabel(row.entityType)}${name is String && name.isNotEmpty ? '：$name' : ''}',
         tag: tag,
-        subtitle: item.errors.isEmpty ? null : '这一行需要在钱迹里检查',
+        detail: item.errors.isNotEmpty
+            ? '这一行需要在钱迹里检查'
+            : duplicate
+            ? '已经有了，跳过'
+            : null,
+        amount: '',
+        dense: dense,
       );
     }
     final payload = row.payload;
@@ -1257,8 +1108,8 @@ final class StageViews {
         flow.resourceName(payload['category_id'] as String?) ??
         _billLabel(type);
     final account = flow.resourceName(payload['account_id'] as String?);
-    final note = payload['note'];
-    final date = payload['business_date'];
+    final raw = payload['note'];
+    final note = raw is String ? noteLine(raw) : '';
     String? original;
     if (refund) {
       final allocations = payload['allocations'];
@@ -1280,47 +1131,35 @@ final class StageViews {
         ].where((part) => part.isNotEmpty).join(' ');
       }
     }
-    final subtitle = [
-      if (date is String) stageDay(date),
-      ?original,
-      if (note is String && note.trim().isNotEmpty) noteLine(note),
-      ?account,
-    ].join(' · ');
-    Money? money;
-    try {
-      money = Money.fromJson(payload['money'], positive: true);
-    } catch (_) {
-      money = null;
-    }
-    final tone = MoneyFormat.tone(type);
-    final sign = switch (type) {
-      'expense' => '−',
-      'income' || 'refund' || 'reimbursement' => '+',
-      _ => '',
-    };
-    return FtLedgerRow(
-      key: ValueKey('import-row-${item.position}'),
-      leading: FtGlyph.of(
-        category,
-        glyph: flow.resourceGlyph(payload['category_id'] as String?),
-        tone: type == 'income' ? FtGlyphTone.income : FtGlyphTone.neutral,
-      ),
-      title: category,
+    final money = _moneyOf(item);
+    final plus = type == 'income' || refund;
+    return FtBillLine(
+      key: key,
+      title: note.isEmpty ? category : note,
+      detail: [
+        if (duplicate) '已经有了，跳过',
+        if (note.isNotEmpty) category,
+        ?original,
+        ?account,
+      ].join(' · '),
       tag: tag ?? (refund ? (type == 'refund' ? '退款' : '报销') : null),
-      subtitle: subtitle.isEmpty ? null : subtitle,
-      trailing: money == null
-          ? null
-          : FtAmount(
-              hideAmounts ? '••••' : '$sign${_amount(money)}',
-              tone: item.status == 'duplicate' ? FtTone.muted : tone,
-            ),
+      amount: money == null
+          ? ''
+          : hideAmounts
+          ? '••••'
+          : '${plus ? '+' : ''}${money.currency == 'CNY' ? '' : '${money.currency} '}${stageAmount(money)}',
+      yuan:
+          hideAmounts || money == null || !{'expense', 'income'}.contains(type)
+          ? 0
+          : yuanOf(money),
+      tone: duplicate ? FtTone.muted : MoneyFormat.tone(type),
+      dense: dense,
     );
   }
 
   StageView _done() {
-    final record = flow.selected!;
     final summary = flow.summary;
-    final parts = [
+    final sums = <Widget>[
       if (summary?.batch != null)
         for (final sum in summary!.batch!.totals)
           for (final (kind, label) in const [
@@ -1330,55 +1169,72 @@ final class StageViews {
             ('reimbursement', '报销'),
           ])
             if (sum.amounts[kind] != BigInt.zero)
-              '$label ${_sum(sum, kind, code: summary.batch!.totals.length > 1)}',
-      if (summary?.expense != null) '支出 ${_money(summary!.expense!)}',
-      if (summary?.income != null) '收入 ${_money(summary!.income!)}',
-      if (summary != null && summary.created.isNotEmpty)
-        _newCategorySummary(summary.created),
-    ];
-    return StageView([
-      Padding(
-        padding: ftPagePadding(context, top: FlowSpace.x12),
-        child: Column(
-          children: [
-            const _CheckMark(),
-            const SizedBox(height: FlowSpace.x5),
-            FtLabel(record.stored.fileName),
-            const SizedBox(height: 6),
-            Text(
-              summary == null ? '导入完成' : '已导入 ${summary.count} 笔',
-              textAlign: TextAlign.center,
-              style: FlowText.leadSmall.copyWith(color: t.ink),
-            ),
-            if (parts.isNotEmpty) ...[
-              const SizedBox(height: FlowSpace.x2),
-              Text(
-                parts.join(' · '),
-                textAlign: TextAlign.center,
-                style: FlowText.caption.copyWith(
-                  color: t.ink2,
-                  fontFeatures: FlowText.tabular,
-                ),
+              FtLine(
+                title: label,
+                amount: _sum(sum, kind, code: summary.batch!.totals.length > 1),
+                yuan: _sumYuan(sum, kind),
+                tone: kind == 'income' ? FtTone.income : FtTone.neutral,
               ),
-            ],
-          ],
-        ),
+      for (final (label, money, tone) in [
+        ('支出', summary?.expense, FtTone.neutral),
+        ('收入', summary?.income, FtTone.income),
+      ])
+        if (money != null)
+          FtLine(
+            title: label,
+            amount: _amount(money),
+            yuan: hideAmounts ? 0 : yuanOf(money),
+            tone: tone,
+          ),
+    ];
+    final batch = summary?.batch;
+    return StageView(
+      figure: FtTopFigure(
+        lead: '搬过来了',
+        value: summary == null ? '' : '${summary.count}',
+        unit: summary == null ? null : '笔',
+        text: batch?.firstDate != null
+            ? stageDateRange(batch!.firstDate, batch.lastDate)
+            : '都在账本里了',
+        valueKey: const Key('import-count'),
       ),
-      _buttons(context, [
-        FtButton(
-          '查看这些账单',
+      picture: _fileStems() ?? history,
+      bottom: FtActionBar(
+        button: FtButton(
+          '看这些账',
           key: const Key('import-view-bills'),
+          expand: true,
           onPressed: flow.busy ? null : onDone,
         ),
-        FtButton.quiet(
-          '撤销这次导入',
-          key: const Key('import-undo'),
-          onPressed: flow.canUndo ? onUndo : null,
+      ),
+      children: [
+        FtSplit(
+          columns: [
+            [
+              if (sums.isNotEmpty) FtBlock('合计', children: sums),
+              FtBlock(
+                '这次导入',
+                children: [
+                  FtListItem(title: flow.selected!.stored.fileName),
+                  if (summary != null && summary.created.isNotEmpty)
+                    StageSay('${_newCategorySummary(summary.created)}。'),
+                  FtDoing(
+                    children: [
+                      FtButton.quiet(
+                        '撤销这次导入',
+                        key: const Key('import-undo'),
+                        onPressed: flow.canUndo ? onUndo : null,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+            [_records],
+          ],
         ),
-      ]),
-      const SizedBox(height: FlowSpace.x6),
-      _records,
-    ]);
+      ],
+    );
   }
 
   StageView _undone() {
@@ -1388,71 +1244,82 @@ final class StageViews {
             .firstOrNull
             ?.keptCategories ??
         0;
-    return StageView([
-      Padding(
-        padding: ftPagePadding(context, top: FlowSpace.x12),
-        child: Column(
-          children: [
-            const FtLabel('已撤销'),
-            const SizedBox(height: 6),
-            Text(
-              '已移除这批新增账单',
-              textAlign: TextAlign.center,
-              style: FlowText.leadSmall.copyWith(color: t.ink),
-            ),
-            const SizedBox(height: FlowSpace.x2),
-            Text(
-              kept > 0 ? '已保留 $kept 个后来使用或修改过的分类。' : '重复跳过的账单和其他记录保持不变。',
-              textAlign: TextAlign.center,
-              style: FlowText.body.copyWith(color: t.ink2),
-            ),
-          ],
-        ),
-      ),
-      _buttons(context, [
-        FtButton(
-          '选择其他文件',
+    return StageView(
+      figure: const FtTopFigure(lead: '已撤销', text: '已移除这批新增账单'),
+      picture: history,
+      bottom: FtActionBar(
+        button: FtButton(
+          '换个文件',
           key: const Key('import-restart'),
+          expand: true,
           onPressed: flow.startOver,
         ),
-        FtButton.quiet('返回', onPressed: onDone),
-      ]),
-      const SizedBox(height: FlowSpace.x6),
-      _records,
-    ]);
+      ),
+      children: [
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                '账本现在',
+                children: [
+                  StageSay(
+                    kept > 0 ? '已保留 $kept 个后来使用或修改过的分类。' : '重复跳过的账单和其他记录保持不变。',
+                  ),
+                  FtDoing(children: [FtButton.quiet('返回', onPressed: onDone)]),
+                ],
+              ),
+            ],
+            [_records],
+          ],
+        ),
+      ],
+    );
   }
 
   StageView _reconnect() {
     final blocked = flow.reconnectBlocked;
-    final record = flow.selected!;
-    return StageView([
-      const SizedBox(height: FlowSpace.x5),
-      StageFileStrip(
-        name: record.stored.fileName,
-        detail: stageRecordStatus(record),
+    return StageView(
+      figure: FtTopFigure(
+        lead: blocked ? '不能接着做了' : '接着上次的',
+        text: blocked ? '这次导入已经过期，账本没有变化' : '你重新登录过，要确认一下',
       ),
-      StageLead(
-        blocked ? '这次导入不能接着做了' : '需要确认一下再继续',
-        text: blocked
-            ? '它已经过期。放弃它不会改动账本，之后重新选择文件就可以。'
-            : '你重新登录过。确认后会用现在的登录接着处理这次导入，已经导入的账单不会重复导入。',
-      ),
-      _buttons(context, [
-        blocked
+      bottom: FtActionBar(
+        button: blocked
             ? FtButton(
                 '放弃这次导入',
                 key: const Key('import-reconnect'),
+                expand: true,
                 busy: flow.busy,
                 onPressed: onDiscard,
               )
             : FtButton(
                 '继续这次导入',
                 key: const Key('import-reconnect'),
+                expand: true,
                 busy: flow.busy,
                 onPressed: flow.reconnect,
               ),
-      ]),
-    ]);
+      ),
+      children: [
+        FtSplit(
+          columns: [
+            [
+              FtBlock(
+                '接下来',
+                children: [
+                  StageSay(
+                    blocked
+                        ? '放弃它不会改动账本，之后重新选择文件就可以。'
+                        : '会用现在的登录接着处理这次导入，已经导入的账单不会重复导入。',
+                  ),
+                ],
+              ),
+            ],
+            [_file(detail: stageRecordStatus(flow.selected!))],
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -1529,12 +1396,9 @@ class _TargetSheetState extends State<_TargetSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (options.length > 8)
-          Padding(
-            padding: ftPagePadding(
-              context,
-              top: FlowSpace.x1,
-              bottom: FlowSpace.x2,
-            ),
+          FtPad(
+            top: FlowSpace.x1,
+            bottom: FlowSpace.x2,
             child: TextField(
               key: const Key('import-pick-search'),
               decoration: InputDecoration(
@@ -1588,8 +1452,8 @@ class _TargetSheetState extends State<_TargetSheet> {
               ],
               FtPickGroup(kindLabel.isEmpty ? '全部$noun' : '全部$kindLabel$noun'),
               if (all.isEmpty)
-                Padding(
-                  padding: ftPagePadding(context, top: FlowSpace.x2),
+                FtPad(
+                  top: FlowSpace.x2,
                   child: Text(
                     query.isEmpty ? '这个账本里还没有$noun。' : '没有找到“$query”。',
                     style: FlowText.caption.copyWith(color: context.ft.ink2),

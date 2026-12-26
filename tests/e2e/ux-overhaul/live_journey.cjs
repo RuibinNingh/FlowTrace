@@ -123,7 +123,7 @@ async function enter(p,note,keys) {
 }
 async function hide(p) {
   await click(p,'我的');
-  await click(p,/^设置/);
+  await click(p,/^更多设置/);
   await see(p,/隐藏金额/);
   const f=p.getByRole('switch',{name:/隐藏金额/}).first();
   await f.click();
@@ -138,7 +138,7 @@ async function upload(p) {
   const [chooser]=await Promise.all([p.waitForEvent('filechooser'),click(p,'选择文件')]);
   const at=stamp();
   await chooser.setFiles(path.join(work,'QianJi_105.xlsx'));
-  await see(p,/确认分类，预览账单/,60000);
+  await see(p,/看看要导入的账/,60000);
   return at;
 }
 const noMoney = async p => {
@@ -179,13 +179,12 @@ async function journeys(a,b) {
   await pic(a,'06-masked-home');
   const began=await upload(a);
   let t=await snap(a);
-  assert.match(t,/餐饮 \/ 午餐 53 笔/);
-  assert.match(t,/出行 \/ 地铁 50 笔/);
-  assert.match(t,/工作 \/ 工资 2 笔/);
+  for (const name of ['午餐','地铁','工资']) assert.match(t,new RegExp(name));
+  assert.match(t,/QianJi_105\.xlsx.*105 笔/);
   await noMoney(a);
   await pic(a,'07-map');
   mark('mapping_ms',stamp()-began);
-  await click(a,'确认分类，预览账单');
+  await click(a,'看看要导入的账');
   await see(a,/导入 105 笔/,60000);
   assert.match(await snap(a),/支出 100/);
   await noMoney(a);
@@ -201,12 +200,12 @@ async function journeys(a,b) {
   await nap(400);
   const confirm=stamp();
   await click(a,'导入 105 笔');
-  await see(a,/查看这些账单/,90000);
+  await see(a,/看这些账/,90000);
   await noMoney(a);
   await pic(a,'10-done');
   mark('import_done_ms',stamp()-confirm);
-  await click(a,'查看这些账单');
-  await see(a,/共 105 笔/);
+  await click(a,'看这些账');
+  await see(a,/105 笔/);
   assert.doesNotMatch(await snap(a),/独立记账测试/);
   await noMoney(a);
   await pic(a,'11-imported-only');
