@@ -1,4 +1,5 @@
 import 'package:flowtrace/app/app_controller.dart';
+import 'package:flowtrace/data/ledger/ledger_lens.dart';
 import 'package:flowtrace/data/ledger/ledger_reporting.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
 import 'package:flowtrace/features/statistics/spending.dart';
@@ -155,7 +156,8 @@ void main() {
       app.repository,
     ).watchReading(app.space!).first;
     final view = await app.ledger.read(app.space!);
-    final spends = readSpending(view, reading.expenses(query));
+    final lens = LedgerLens.single(view, view.find('book', bookId)!);
+    final spends = readSpending(lens, reading.expenses(query));
     final report = reading.reports([(query: query, category: null)]).single;
     expect(sumOf(spends), report.totals!.expense.minor);
     expect(
@@ -163,6 +165,6 @@ void main() {
       ['房租', '健身', '咖啡', '火锅', '未分类', '健身'],
     );
     expect({for (final spend in spends) spend.root}, hasLength(2));
-    expect(monthlyBills(view, bookId, query), rent.toSet());
+    expect(monthlyBills(lens, query), rent.toSet());
   });
 }

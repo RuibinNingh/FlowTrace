@@ -134,10 +134,16 @@ final class LedgerReading {
 
   /// What the expense of this period is made of, bill by bill; it adds up to
   /// the report of the same period. Null when that report is not available.
-  List<ReportExpense>? expenses(ReportQuery query) {
+  /// Bills that [counts] turns down add nothing, see [report].
+  List<ReportExpense>? expenses(
+    ReportQuery query, {
+    bool Function(LedgerEntity bill)? counts,
+  }) {
     final parts = <ReportExpense>[];
     try {
-      return _period(query).build(null, parts).available ? parts : null;
+      return _period(query).build(counts: counts, expenses: parts).available
+          ? parts
+          : null;
     } on DomainError {
       return null;
     } on FormatException {
@@ -150,18 +156,27 @@ final class LedgerReading {
   /// The reports in the order asked.
   List<ReportResult> reports(List<ReportRequest> requests) => [
     for (final (:query, :category) in requests)
-      () {
-        try {
-          return _period(query).build(category);
-        } on DomainError catch (error) {
-          return ReportResult.unavailable(query, [error.code]);
-        } on FormatException {
-          return ReportResult.unavailable(query, ['report.invalid_data']);
-        } on TypeError {
-          return ReportResult.unavailable(query, ['report.invalid_data']);
-        }
-      }(),
+      report(query, categories: category == null ? null : {category}),
   ];
+
+  /// One report. With [categories], only what was spent in them and below them
+  /// counts. Bills that [counts] turns down stay out of every sum, by the same
+  /// rules as a bill the user left out of the statistics.
+  ReportResult report(
+    ReportQuery query, {
+    Set<String>? categories,
+    bool Function(LedgerEntity bill)? counts,
+  }) {
+    try {
+      return _period(query).build(categories: categories, counts: counts);
+    } on DomainError catch (error) {
+      return ReportResult.unavailable(query, [error.code]);
+    } on FormatException {
+      return ReportResult.unavailable(query, ['report.invalid_data']);
+    } on TypeError {
+      return ReportResult.unavailable(query, ['report.invalid_data']);
+    }
+  }
 }
 
 final class _LocalReport {
@@ -192,23 +207,34 @@ final class _LocalReport {
 
   late final _ready = _prepare();
 
-  ReportResult build([String? category, List<ReportExpense>? expenses]) {
+  ReportResult build({
+    Set<String>? categories,
+    bool Function(LedgerEntity bill)? counts,
+    List<ReportExpense>? expenses,
+  }) {
     final (bills: all, :parents) = _ready;
     return buildReport(
-      category == null
+      categories == null && counts == null
           ? all
           : [
               for (final bill in all)
-                ReportBill(
-                  id: bill.id,
-                  payload: _only(category, bills[bill.id]!.payload, parents),
-                  remainingAllocatableMinor: bill.remainingAllocatableMinor,
-                  hiddenAllocationCount: bill.hiddenAllocationCount,
-                ),
+                if (bills[bill.id]! case final entity)
+                  ReportBill(
+                    id: bill.id,
+                    payload: _only(
+                      categories,
+                      counts == null || counts(entity),
+                      entity.payload,
+                      parents,
+                    ),
+                    remainingAllocatableMinor: bill.remainingAllocatableMinor,
+                    hiddenAllocationCount: bill.hiddenAllocationCount,
+                  ),
             ],
       query,
       categoryParents: parents,
-      budget: category == null ? _budget() : null,
+      // A budget is about everything spent in the book.
+      budget: categories == null && counts == null ? _budget() : null,
       expenses: expenses,
     );
   }
@@ -285,19 +311,24 @@ final class _LocalReport {
     return (bills: reports, parents: parents);
   }
 
-  /// Everything outside [root] is left out through the ordinary flags, so that
-  /// refunds still reduce the expense they belong to.
+  /// Everything outside [roots], and all of a bill that does not count, is left
+  /// out through the ordinary flags, so that refunds still reduce the expense
+  /// they belong to.
   static Map<String, Object?> _only(
-    String root,
+    Set<String>? roots,
+    bool counts,
     Map<String, Object?> payload,
     Map<String, String?> parents,
   ) {
     const out = {'exclude_from_statistics': true, 'exclude_from_budget': true};
+    if (counts && roots == null) return payload;
     bool inside(Object? id) {
-      if (id is! String) return root == uncategorizedReportCategory;
+      if (!counts) return false;
+      if (roots == null) return true;
+      if (id is! String) return roots.contains(uncategorizedReportCategory);
       final seen = <String>{};
       for (String? at = id; at != null && seen.add(at); at = parents[at]) {
-        if (at == root) return true;
+        if (roots.contains(at)) return true;
       }
       return false;
     }

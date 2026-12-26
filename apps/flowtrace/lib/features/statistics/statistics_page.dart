@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
-import '../../core/money/currency_catalog.dart';
 import '../../core/money/money.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
 import '../../data/ledger/ledger_reporting.dart';
@@ -14,12 +14,14 @@ import '../../data/preferences/preferences_controller.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/timezone_rules.dart';
 import '../../ui/ui.dart';
+import '../budgets/budget_books.dart';
 import '../budgets/budget_view.dart';
 import '../calendar/calendar_view.dart';
 import '../entry/entry_route.dart';
 import '../home/pulse_view.dart';
 import '../search/search_page.dart';
 import '../shared/bill_line.dart';
+import '../shared/lens_bar.dart';
 import '../shared/period_bar.dart';
 import '../transactions/bill_detail_page.dart';
 import 'beat_view.dart';
@@ -55,17 +57,29 @@ class StatisticsPage extends StatefulWidget {
   const StatisticsPage({
     required this.app,
     required this.space,
-    required this.bookId,
+    this.bookId,
     this.initialDate,
     this.initialTab = StatsTab.where,
+    this.initialBudget,
+    this.writeTo,
+    this.onManage,
     this.clock,
     super.key,
   });
   final AppController app;
   final DataSpace space;
-  final String bookId;
+
+  /// 只看这一本；为 null 时跟着大家共用的选择走。
+  final String? bookId;
   final String? initialDate;
   final StatsTab initialTab;
+
+  /// 看几本账时，预算那一页先打开这一本的。
+  final String? initialBudget;
+
+  /// 补记的一笔记到哪一本；不能记账时为 null。
+  final String? writeTo;
+  final VoidCallback? onManage;
   final DateTime Function()? clock;
   @override
   State<StatisticsPage> createState() => _StatisticsPageState();
@@ -84,7 +98,11 @@ class _StatisticsPageState extends State<StatisticsPage> {
   String _mode = 'month';
   String? _anchor, _customStart, _customEnd;
   String _today = isoBusinessDate(DateTime.now());
-  int _monthStart = 1;
+  LedgerLens? _lens;
+  int get _monthStart => _lens?.monthStart ?? 1;
+
+  /// 看几本账时，预算点进了哪一本。
+  late String? _budget = widget.initialBudget;
 
   /// 日历里选中的那天；其余页点了什么在 [_picks] 里。
   String? _day;
@@ -162,19 +180,30 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   // ---------------------------------------------------------------- 取数
 
-  void _work(LedgerView view, LedgerEntity book) {
+  LensReading? get _books => switch ((_reading, _lens)) {
+    (final reading?, final lens?) => LensReading(reading, lens),
+    _ => null,
+  };
+
+  void _work(LedgerView view, LedgerLens lens) {
+    if (_lens case final old? when old.look != lens.look) {
+      _looked(old, lens);
+    } else if (_lens case final old? when !identical(old.view, lens.view)) {
+      // A sync can change which book's category stands for the others.
+      final category = _picks.category;
+      if (category != null) {
+        _picks.category = lens.carry(category, old) ?? category;
+      }
+    }
+    _lens = lens;
     _today = instantBusinessDate(
       (widget.clock ?? DateTime.now)().toUtc().toIso8601String(),
-      book.payload['timezone'] as String,
+      lens.timezone,
     );
     final anchor = _anchor ??= widget.initialDate ?? _today;
-    final currency = book.payload['currency'] as String;
-    _monthStart = book.payload['month_start_day'] as int? ?? 1;
     final key = (
       _reading,
-      book.id,
-      currency,
-      _monthStart,
+      lens.key,
       anchor,
       _span,
       _customStart,
@@ -196,27 +225,24 @@ class _StatisticsPageState extends State<StatisticsPage> {
       'custom' => (_customStart!, _customEnd!),
       _ => periodBounds(anchor, _monthStart),
     };
-    _query = ReportQuery(
-      bookId: book.id,
-      reportCurrency: currency,
-      reportScale: currencyScales[currency]!,
-      startDate: start,
-      endDateExclusive: end,
-    );
-    _report = _reading?.reports([(query: _query, category: null)]).single;
+    _query = lens.query(start, end);
+    _report = _books?.reports([(query: _query, category: null)]).single;
   }
 
-  /// 同一个账本的另一段时间。
-  ReportQuery _over((String, String) bounds) => ReportQuery(
-    bookId: _query.bookId,
-    reportCurrency: _query.reportCurrency,
-    reportScale: _query.reportScale,
-    startDate: bounds.$1,
-    endDateExclusive: bounds.$2,
-  );
+  /// 换了看的账本：点着的那一类还在就留着，别的放下。
+  void _looked(LedgerLens old, LedgerLens lens) {
+    final category = _picks.category;
+    if (category != null) _picks.category = lens.carry(category, old);
+    _picks.moved();
+    _day = null;
+  }
+
+  /// 同样几本账的另一段时间。
+  ReportQuery _over((String, String) bounds) =>
+      _lens!.query(bounds.$1, bounds.$2);
 
   List<Spend> _spent(LedgerView view) =>
-      _spends ??= readSpending(view, _reading?.expenses(_query));
+      _spends ??= readSpending(_lens!, _books?.expenses(_query));
 
   (String, String) _before(String start) => periodBounds(
     isoBusinessDate(businessDate(start).subtract(const Duration(days: 1))),
@@ -247,9 +273,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
     if (passed <= 0) return made(const [], reason: '这个月还没开始');
     if (start.compareTo('1900-02') < 0 ||
         !view.bills.any(
-          (bill) =>
-              bill.scopeId == widget.bookId &&
-              bill.brief.day!.compareTo(start) < 0,
+          (bill) => _lens!.adds(bill) && bill.brief.day!.compareTo(start) < 0,
         )) {
       return made(const [], reason: '再往前没有账单，没法比');
     }
@@ -257,12 +281,12 @@ class _StatisticsPageState extends State<StatisticsPage> {
     final same = isoBusinessDate(
       businessDate(last.$1).add(Duration(days: passed)),
     );
-    final was = _reading?.expenses(
+    final was = _books?.expenses(
       _over((last.$1, running && same.compareTo(last.$2) < 0 ? same : last.$2)),
     );
     return was == null
         ? made(const [], reason: '$name还没核对完，暂时没法比')
-        : made(readSpending(view, was));
+        : made(readSpending(_lens!, was));
   }
 
   /// 最近六个月，新的在前；看的是更早的月份时，数到那个月为止。
@@ -278,7 +302,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
     final here = (_query.startDate, _query.endDateExclusive);
     final recent = upTo(periodBounds(_today, _monthStart));
     final bounds = recent.contains(here) ? recent : upTo(here);
-    final reports = _reading!.reports([
+    final reports = _books!.reports([
       for (final month in bounds) (query: _over(month), category: null),
     ]);
     final all = <StatsMonth>[
@@ -363,12 +387,11 @@ class _StatisticsPageState extends State<StatisticsPage> {
     SearchPage(
       app: widget.app,
       space: widget.space,
-      initialBookId: widget.bookId,
       initialFilter: BillFilter(
-        bookIds: {widget.bookId},
+        bookIds: _lens!.one == null && _lens!.full ? null : _lens!.ids,
         fromDate: _query.startDate,
         endDateExclusive: _query.endDateExclusive,
-        categoryIds: category == null ? null : {category},
+        categoryIds: category == null ? null : _lens!.alike(category),
         includeDescendants: true,
       ),
     ),
@@ -389,11 +412,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
     MaterialPageRoute<void>(builder: (_) => page),
   );
 
+  String? get _writeTo => widget.bookId ?? widget.writeTo;
+
   Future<void> _addDay(String day) => openEntry(
     context,
     app: widget.app,
     space: widget.space,
-    bookId: widget.bookId,
+    bookId: _writeTo!,
     initialBusinessDate: day,
   );
 
@@ -457,7 +482,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   List<LedgerEntity> _billsOf(LedgerView view) => [
     for (final bill in view.bills)
-      if (bill.scopeId == widget.bookId &&
+      if (_lens!.covers(bill) &&
           bill.brief.day!.compareTo(_query.startDate) >= 0 &&
           bill.brief.day!.compareTo(_query.endDateExclusive) < 0)
         bill,
@@ -469,6 +494,9 @@ class _StatisticsPageState extends State<StatisticsPage> {
     bill: bill,
     preferences: _prefs,
     currency: _query.reportCurrency,
+    faint: _lens!.faint(bill),
+    place: _lens!.place(bill),
+    people: widget.app.people.of(view, widget.space),
     onTap: () => _openBill(bill),
   );
 
@@ -479,7 +507,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   StatsScope _scope(LedgerView view, ReportResult report) => StatsScope(
     view: view,
-    bookId: widget.bookId,
+    lens: _lens!,
+    people: widget.app.people.of(view, widget.space),
     prefs: _prefs,
     query: _query,
     report: report,
@@ -496,14 +525,19 @@ class _StatisticsPageState extends State<StatisticsPage> {
     openPeriod: _openBills,
     openCategory: (category) => _openBills(category: category),
     openThese: _openThese,
+    onlyBook: (book) => widget.app.lens.only(view, book),
     openChart: _openChart,
   );
 
   void _openChart() => Navigator.push(
     context,
     MaterialPageRoute<void>(
-      builder: (_) =>
-          ReportChartPage(app: widget.app, space: widget.space, query: _query),
+      builder: (_) => ReportChartPage(
+        app: widget.app,
+        space: widget.space,
+        lens: _lens!,
+        query: _query,
+      ),
     ),
   );
 
@@ -653,7 +687,8 @@ class _StatisticsPageState extends State<StatisticsPage> {
                 action: FtTextAction(
                   '补记一笔',
                   key: const Key('calendar-add-entry'),
-                  onPressed: view.canCreate('bill', widget.bookId)
+                  onPressed:
+                      _writeTo != null && view.canCreate('bill', _writeTo!)
                       ? () => _addDay(day)
                       : null,
                 ),
@@ -689,12 +724,21 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   // ---------------------------------------------------------------- 外壳
 
+  /// 手机上账本名写在最左边；电脑上它在导航那一行。
+  bool _named(LedgerView? view) =>
+      widget.bookId == null &&
+      view != null &&
+      LensName.useful(view) &&
+      !FlowLayout.isWide(context);
+
   Widget _bar() {
     if (_key == null) {
       return PeriodBar(title: '统计', arrows: false, onPick: null);
     }
     final (title, year) = _periodLabel;
-    return PeriodBar(
+    final named = _named(_seen);
+    final period = PeriodBar(
+      tight: named,
       title: title,
       note: year,
       titleKey: const Key('stats-period'),
@@ -706,6 +750,69 @@ class _StatisticsPageState extends State<StatisticsPage> {
           ? () => _shift(true)
           : null,
     );
+    return !named
+        ? period
+        : Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: LensName(
+                    app: widget.app,
+                    view: _seen!,
+                    onManage: widget.onManage,
+                  ),
+                ),
+              ),
+              period,
+            ],
+          );
+  }
+
+  /// 合计旁边再放上看哪种钱；还没核对完的账本写在图下面。
+  Widget? _figure(Widget? figure) {
+    final lens = _lens;
+    if (figure == null ||
+        lens == null ||
+        widget.bookId != null ||
+        !LensChoices.useful(lens)) {
+      return figure;
+    }
+    final choices = Transform.translate(
+      offset: const Offset(11, 0),
+      child: LensChoices(app: widget.app, lens: lens),
+    );
+    return FlowLayout.isWide(context)
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: figure),
+              const SizedBox(width: FlowSpace.x5),
+              choices,
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [choices, figure],
+          );
+  }
+
+  Widget? _missing() {
+    if (_key == null) return null;
+    final missing = _books?.missing(_query) ?? const [];
+    return missing.isEmpty
+        ? null
+        : FtAsks(
+            children: [
+              FtAsk(
+                key: const Key('stats-missing'),
+                text:
+                    '${missing.map((book) => book.name).join('、')}'
+                    '还没核对完，没算进来',
+                onTap: () => Navigator.pushNamed(context, '/sync'),
+              ),
+            ],
+          );
   }
 
   /// 五页共用的外框；[figure] 为 null 时只有标题和选项。
@@ -731,13 +838,15 @@ class _StatisticsPageState extends State<StatisticsPage> {
     return FtTopPage(
       listKey: const Key('stats-list'),
       bar: _bar(),
-      figure: figure,
+      figure: _figure(figure),
       picture: picture,
       id: (
         _tab,
         _span,
         ready ? _query.startDate : '',
         _tab == StatsTab.calendar ? _day : null,
+        _tab == StatsTab.budget ? _budget : null,
+        _lens?.look,
       ),
       // Five pages take the whole row of a phone.
       actions: [if (!wide) ?mode],
@@ -752,7 +861,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
               onSelected: (tab) => setState(() => _tab = tab),
             ),
       more: wide ? mode : null,
-      children: children,
+      children: [?_missing(), ...children],
     );
   }
 
@@ -771,7 +880,59 @@ class _StatisticsPageState extends State<StatisticsPage> {
     );
   }
 
-  Widget _content(LedgerView view, LedgerEntity book) {
+  /// 看几本账时先列出每本的预算，点进去才是那一本的。
+  Widget _budgets(LedgerView view, LedgerLens lens, ReportResult report) {
+    final book =
+        lens.one ?? (_budget == null ? null : view.find('book', _budget!));
+    if (book == null || !lens.ids.contains(book.id)) {
+      return BudgetBooks(
+        app: widget.app,
+        lens: lens,
+        reading: _reading!,
+        day: _query.startDate,
+        today: _today,
+        page: _page,
+        onOpen: (book) => setState(() => _budget = book),
+      );
+    }
+    final alone = lens.plain ? lens : LedgerLens.single(view, book);
+    final query = lens.plain ? _query : alone.monthOf(book, _query.startDate);
+    return BudgetView(
+      key: ValueKey('budget-${book.id}'),
+      app: widget.app,
+      space: widget.space,
+      book: book,
+      view: view,
+      query: query,
+      report: lens.plain
+          ? report
+          : _reading!.reports([(query: query, category: null)]).single,
+      today: _today,
+      named: lens.one == null,
+      page: lens.one != null
+          ? _page
+          : ({figure, picture, required children}) => _page(
+              figure: figure,
+              picture: picture,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FtPad(
+                    top: 8,
+                    child: FtTextAction(
+                      '‹ 每本账的预算',
+                      key: const Key('budget-books'),
+                      onPressed: () => setState(() => _budget = null),
+                    ),
+                  ),
+                ),
+                ...children,
+              ],
+            ),
+    );
+  }
+
+  Widget _content(LedgerView view, LedgerLens lens) {
     final report = _report;
     if (_failed) {
       return _page(
@@ -779,24 +940,13 @@ class _StatisticsPageState extends State<StatisticsPage> {
       );
     }
     if (report == null) return _page(children: const []);
-    if (_tab == StatsTab.budget) {
-      return BudgetView(
-        app: widget.app,
-        space: widget.space,
-        book: book,
-        view: view,
-        query: _query,
-        report: report,
-        today: _today,
-        page: _page,
-      );
-    }
+    if (_tab == StatsTab.budget) return _budgets(view, lens, report);
     if (!report.available) return _unavailable(report);
     return switch (_tab) {
       StatsTab.beat => buildBeat(
         context,
         _scope(view, report),
-        _fixed ??= monthlyBills(view, widget.bookId, _query),
+        _fixed ??= monthlyBills(lens, _query),
       ),
       StatsTab.change => buildChange(
         context,
@@ -811,7 +961,7 @@ class _StatisticsPageState extends State<StatisticsPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.app,
+    animation: Listenable.merge([widget.app, widget.app.lens]),
     builder: (context, _) {
       if (!_current) {
         return const FtTopPage(
@@ -823,7 +973,15 @@ class _StatisticsPageState extends State<StatisticsPage> {
         stream: _ledgerStream,
         builder: (context, snapshot) {
           final view = snapshot.data;
-          final book = view?.find('book', widget.bookId);
+          final only = widget.bookId;
+          final book = only == null ? null : view?.find('book', only);
+          final lens = view == null
+              ? null
+              : only == null
+              ? widget.app.lens.of(view)
+              : book == null
+              ? null
+              : LedgerLens.single(view, book);
           if (snapshot.hasError) {
             return const FtTopPage(
               title: '统计',
@@ -831,14 +989,14 @@ class _StatisticsPageState extends State<StatisticsPage> {
             );
           }
           if (view == null) return const FtTopPage(title: '统计');
-          if (book == null) {
+          if (lens == null) {
             return const FtTopPage(
               title: '统计',
               children: [FtEmpty(title: '看不到这个账本', message: '你可能已经不是这个账本的成员。')],
             );
           }
-          _work(view, book);
-          return _content(view, book);
+          _work(view, lens);
+          return _content(view, lens);
         },
       );
     },

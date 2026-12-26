@@ -10,6 +10,9 @@ import '../core/config/server_address.dart';
 import '../data/local/app_database.dart';
 import '../data/local/local_repository.dart';
 import '../data/ledger/ledger_repository.dart';
+import '../data/ledger/lens_controller.dart';
+import '../data/people/people_controller.dart';
+import '../data/people/people_source.dart';
 import '../data/preferences/labs_controller.dart';
 import '../data/preferences/preferences_controller.dart';
 import '../data/attachments/attachment_repository.dart';
@@ -28,9 +31,10 @@ import '../features/protection/protection_store.dart';
 import 'auto_sync.dart';
 
 final class AppController extends ChangeNotifier {
-  AppController(this.database, {this.identity})
+  AppController(this.database, {this.identity, this.peopleSource})
     : repository = LocalRepository(database) {
     identity?.addListener(_identityChanged);
+    if (peopleSource != null) autoSync.addListener(_refreshPeople);
     preferences.addListener(_preferencesChanged);
     protection.addListener(autoSync.refresh);
     identity?.onRequestMetadata = (captured, metadata) async {
@@ -47,10 +51,27 @@ final class AppController extends ChangeNotifier {
     };
   }
 
+  /// 人员信息从哪里来；正式应用里还没有，见 `PeopleSource`。
+  final PeopleSource? peopleSource;
   final AppDatabase database;
   final LocalRepository repository;
   late final preferences = PreferencesController(repository);
   late final labs = LabsController(repository);
+
+  /// 现在看哪几本账；流水、统计、搜索共用。
+  late final lens = LensController(repository, people: people);
+
+  /// 一起记的人、我的人物和资料。
+  late final people = PeopleController(repository, source: peopleSource);
+  DateTime? _peopleSynced;
+
+  void _refreshPeople() {
+    final synced = autoSync.lastSynced;
+    if (_disposed || synced == null || synced == _peopleSynced) return;
+    _peopleSynced = synced;
+    unawaited(people.refresh());
+  }
+
   late final protection = ProtectionController(
     store: LocalProtectionStore(repository),
     supported: kIsWeb || defaultTargetPlatform == TargetPlatform.windows,
@@ -611,6 +632,8 @@ final class AppController extends ChangeNotifier {
     preferences.removeListener(_preferencesChanged);
     preferences.dispose();
     labs.dispose();
+    lens.dispose();
+    people.dispose();
     protection.removeListener(autoSync.refresh);
     protection.dispose();
     autoSync.dispose();

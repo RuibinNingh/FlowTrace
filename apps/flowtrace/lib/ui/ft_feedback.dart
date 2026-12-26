@@ -324,11 +324,15 @@ class FtSyncBadge extends StatelessWidget {
   const FtSyncBadge({
     required this.state,
     required this.text,
+    this.brief = false,
     this.onTap,
     super.key,
   });
   final FtSyncState state;
   final String text;
+
+  /// 地方小时只留圆点；要用户处理的才写“待处理”。完整的话照样读得出来。
+  final bool brief;
   final VoidCallback? onTap;
 
   @override
@@ -352,7 +356,10 @@ class FtSyncBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(FlowRadius.pill),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          padding: EdgeInsets.symmetric(
+            horizontal: brief ? 10 : 6,
+            vertical: 6,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -362,18 +369,20 @@ class FtSyncBadge extends StatelessWidget {
                     state == FtSyncState.syncing ||
                     state == FtSyncState.pending,
               ),
-              const SizedBox(width: 6),
-              Text(
-                text,
-                style: FlowText.captionSmall.copyWith(
-                  color: top
-                      ? (state == FtSyncState.attention ? t.onTop : t.onTop2)
-                      : state == FtSyncState.attention
-                      ? t.danger
-                      : t.ink2,
-                  fontSize: 12,
+              if (!brief || state == FtSyncState.attention) ...[
+                const SizedBox(width: 6),
+                Text(
+                  brief ? '待处理' : text,
+                  style: FlowText.captionSmall.copyWith(
+                    color: top
+                        ? (state == FtSyncState.attention ? t.onTop : t.onTop2)
+                        : state == FtSyncState.attention
+                        ? t.danger
+                        : t.ink2,
+                    fontSize: 12,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

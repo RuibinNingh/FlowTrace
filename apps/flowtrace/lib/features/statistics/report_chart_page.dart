@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_reporting.dart';
 import '../../ui/ui.dart';
 import 'report_daily_chart.dart';
@@ -11,20 +12,27 @@ class ReportChartPage extends StatefulWidget {
   const ReportChartPage({
     required this.app,
     required this.space,
+    required this.lens,
     required this.query,
     super.key,
   });
   final AppController app;
   final DataSpace space;
+  final LedgerLens lens;
   final ReportQuery query;
   @override
   State<ReportChartPage> createState() => _ReportChartPageState();
 }
 
 class _ReportChartPageState extends State<ReportChartPage> {
-  late final _stream = LedgerReportingService(
-    widget.app.repository,
-  ).watch(widget.space, widget.query);
+  late final _stream = LedgerReportingService(widget.app.repository)
+      .watchReading(widget.space)
+      .map(
+        (reading) => LensReading(
+          reading,
+          widget.lens,
+        ).reports([(query: widget.query, category: null)]).single,
+      );
 
   Widget _page(Widget child) => FtTopPage(title: '收支趋势', children: [child]);
 

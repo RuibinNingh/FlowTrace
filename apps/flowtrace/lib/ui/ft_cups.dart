@@ -29,7 +29,7 @@ final class FtCup {
   final String? says;
 }
 
-/// 一排杯子，第一只是总数，宽一倍。放在 [FtTopArea] 里。
+/// 一排杯子，第一只通常是总数，宽一倍。放在 [FtTopArea] 里。
 ///
 /// [due] 是按日子算今天该到的高度，一条虚线横过所有杯子；水面高过它就是花快了。
 class FtCups extends StatelessWidget {
@@ -39,9 +39,13 @@ class FtCups extends StatelessWidget {
     required this.onSelected,
     this.due,
     this.dueText,
+    this.lead = true,
     super.key,
   });
   final List<FtCup> cups;
+
+  /// 第一只是总数，宽一倍；一本账一只时没有总数。
+  final bool lead;
   final Object? selected;
   final ValueChanged<Object>? onSelected;
   final double? due;
@@ -49,7 +53,7 @@ class FtCups extends StatelessWidget {
 
   static double heightOf(BuildContext context) =>
       FlowLayout.isWide(context) ? 184 : 158;
-  static const _lead = 1.9;
+  double get _first => lead ? 1.9 : 1;
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +89,7 @@ class FtCups extends StatelessWidget {
         SizedBox(height: cups.any((c) => c.part > 1) ? 30 : 18),
         LayoutBuilder(
           builder: (context, box) {
-            final units = cups.length - 1 + _lead;
+            final units = cups.length - 1 + _first;
             final gap = wide ? 12.0 : 10.0;
             final room = box.maxWidth - gap * (cups.length - 1);
             // Narrower than this a percentage no longer fits.
@@ -95,7 +99,7 @@ class FtCups extends StatelessWidget {
             final space = scrolls || cups.length < 2
                 ? gap
                 : gap + math.min(44, (box.maxWidth - all) / (cups.length - 1));
-            double width(int i) => i == 0 ? unit * _lead : unit;
+            double width(int i) => i == 0 ? unit * _first : unit;
             final whole = unit * units + space * (cups.length - 1);
             final row = FtDrop(
               selected: selected,

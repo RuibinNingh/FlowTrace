@@ -93,6 +93,8 @@ String financialFingerprint(Map<String, Object?> payload) => canonicalSyncJson({
       'flags',
       'reimbursement_tracking',
       'preserve_hidden_financial_links',
+      // Who paid moves no money.
+      'payer',
     }.contains(entry.key))
       entry.key: entry.value,
 });
@@ -839,9 +841,12 @@ final class LedgerProjection {
       final payload = payloads[row.entityId]!, ops = operations(row.entityId);
       var displayPayload = payload;
       var displayProjection = projections[row.entityId]!;
+      var edited = false;
       if (row.entityType == 'bill' &&
           displayProjection['projection_kind'] == null) {
+        edited = true;
         displayPayload = ledgerCopy(payload);
+        final known = _publicVisibility(row.entityId)?['attribution'];
         final visibility = payload['preserve_hidden_financial_links'] == true
             ? _publicVisibility(row.entityId)
             : null;
@@ -887,6 +892,7 @@ final class LedgerProjection {
           'projection_kind': 'bill_public',
           'payload': displayPayload,
           'hidden_account_fields': hidden,
+          'attribution': ?known,
           'hidden_allocation_count': allocations.length - visible.length,
           if (visibility != null)
             'hidden_allocation_count':
@@ -917,6 +923,7 @@ final class LedgerProjection {
           payload: displayPayload,
           projection: displayProjection,
           pending: pending,
+          edited: edited,
           conflicted: conflicted,
           deleted: row.deleted,
           canEdit: allowed && !hidden && !unavailable,

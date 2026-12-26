@@ -1,5 +1,5 @@
 import '../../core/money/money.dart';
-import '../../data/ledger/ledger_models.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_reporting.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/reporting/reporting.dart' show uncategorizedReportCategory;
@@ -45,7 +45,8 @@ final class Thing {
 typedef Gap = ({String id, BigInt was, BigInt now, BigInt by});
 
 /// 把报表里算进花销的每一份配上名字和大类，按日子排好。
-List<Spend> readSpending(LedgerView view, List<ReportExpense>? parts) {
+List<Spend> readSpending(LedgerLens lens, List<ReportExpense>? parts) {
+  final view = lens.view;
   final roots = <String, String>{}, notes = <String, String>{};
   String nameOf(ReportExpense part) {
     if (part.fee) return '手续费';
@@ -67,7 +68,7 @@ List<Spend> readSpending(LedgerView view, List<ReportExpense>? parts) {
         root: roots[part.category] ??=
             part.category == uncategorizedReportCategory
             ? uncategorizedReportCategory
-            : view.rootCategory(part.category),
+            : lens.root(part.category),
         name: nameOf(part),
         minor: part.minor,
       ),
@@ -148,8 +149,7 @@ List<String> causesOf(Gap gap, Iterable<Spend> was, Iterable<Spend> now) {
 ///
 /// 只看 [around] 前后一百天，够看到相邻的几个月。
 Set<String> monthlyBills(
-  LedgerView view,
-  String bookId,
+  LedgerLens lens,
   ReportQuery around, {
   int least = 50,
 }) {
@@ -160,9 +160,9 @@ Set<String> monthlyBills(
       : shift(around.startDate, -100);
   final to = shift(around.endDateExclusive, 100);
   final same = <(String, String, BigInt), List<(String, String)>>{};
-  for (final bill in view.bills) {
+  for (final bill in lens.view.bills) {
     final (:day, :billType, :category, book: _, parent: _) = bill.brief;
-    if (bill.scopeId != bookId ||
+    if (!lens.adds(bill) ||
         billType != 'expense' ||
         day == null ||
         day.compareTo(from) < 0 ||

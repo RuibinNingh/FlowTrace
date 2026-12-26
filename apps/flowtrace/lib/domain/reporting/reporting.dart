@@ -181,6 +181,79 @@ final class ReportResult {
     data['issues'] = projected.isEmpty ? ['report.invalid_data'] : projected;
     return ReportResult._(data);
   }
+
+  /// Several books read as one. Every part is a complete report of the same
+  /// period and currency; [category] says which of the merged categories a
+  /// part's own one belongs to. A budget belongs to one book, so it is only
+  /// there when the caller hands one over.
+  factory ReportResult.merged(
+    ReportQuery query,
+    List<ReportResult> parts, {
+    String Function(String category)? category,
+    Map<String, Object?>? budget,
+  }) {
+    final data = _emptyReport(query);
+    var breakdown = true;
+    final totals = _totals(), days = <String, Map<String, BigInt>>{};
+    final categories = {
+      for (final key in _categoryMaps) key: <String, BigInt>{},
+    };
+    void add(Map<String, BigInt> to, Object? from) {
+      for (final MapEntry(:key, :value) in _object(from).entries) {
+        if (value != null) to[key] = to[key]! + parseMinor(value);
+      }
+    }
+
+    for (final part in parts) {
+      final from = part._data;
+      if (!part.available ||
+          from['report_currency'] != query.reportCurrency ||
+          from['report_scale'] != query.reportScale) {
+        throw const DomainError('report.invalid_data');
+      }
+      breakdown = breakdown && part.allocationBreakdownAvailable;
+      add(totals, from['totals']);
+      for (final MapEntry(:key, :value) in _object(
+        from['calendar'] ?? const <String, Object?>{},
+      ).entries) {
+        add(days[key] ??= _totals(), value);
+      }
+      for (final key in _categoryMaps) {
+        for (final MapEntry(key: id, :value) in _object(
+          from[key] ?? const <String, Object?>{},
+        ).entries) {
+          _add(
+            categories[key]!,
+            category == null || id == uncategorizedReportCategory
+                ? id
+                : category(id),
+            parseMinor(value),
+          );
+        }
+      }
+    }
+    data
+      ..['available'] = true
+      ..['allocation_breakdown_available'] = breakdown
+      ..['totals'] = _serializeTotals(totals, breakdown)
+      ..['calendar'] = {
+        for (final day in days.keys.toList()..sort())
+          day: _serializeTotals(days[day]!, breakdown),
+      }
+      ..['budget'] = budget;
+    for (final key in _categoryMaps) {
+      data[key] = _strings(categories[key]!);
+    }
+    return ReportResult._(data);
+  }
+  static const _categoryMaps = [
+    'category_income_minor',
+    'category_expense_minor',
+    'budget_category_expense_minor',
+    'category_income_rollup_minor',
+    'category_expense_rollup_minor',
+    'budget_category_rollup_minor',
+  ];
   final String _encoded;
   Map<String, Object?> toJson() => _object(jsonDecode(_encoded));
 

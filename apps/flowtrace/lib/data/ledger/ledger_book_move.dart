@@ -199,7 +199,9 @@ final class LedgerBookMoveService {
 
   Map<String, Object?> _body(Map<String, Object?> value) =>
       normalizeLedgerPayload('bill', value)
-        ..remove('preserve_hidden_financial_links');
+        ..remove('preserve_hidden_financial_links')
+        // The server works out who paid in the other book.
+        ..remove('payer');
 
   bool _pending(LedgerProjection p, String id) =>
       p.operations(id).any((op) => mutableIntentStates.contains(op.state));

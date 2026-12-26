@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
 import '../../data/preferences/app_preferences.dart';
@@ -17,6 +20,7 @@ import '../entry/entry_preview.dart';
 import '../entry/entry_route.dart';
 import '../management/management_page.dart';
 import '../search/search_page.dart';
+import '../shared/lens_bar.dart';
 import '../statistics/statistics_page.dart';
 import '../transactions/bill_detail_page.dart';
 import 'home_ledger_tab.dart';
@@ -42,16 +46,19 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final Stream<LedgerView> _stream;
-  String? _bookId;
+
+  /// 「我的」里正在说的那一本。
+  String? _about;
   DateTime _month = DateTime.now();
-  String? _periodBook;
   bool _explicitDateSelection = false;
   late final bool _quickEntryRequested;
   bool _quickEntryConsumed = false, _quickEntryQueued = false;
-  bool _selectionReady = false, _selectionChanged = false;
   LedgerView? _quickEntryView;
   HomeTab _tab = HomeTab.ledger;
   StatsTab _statsTab = StatsTab.where;
+
+  /// 从「我的」过去看哪一本的预算。
+  String? _statsBook;
   Set<String>? _knownBills;
   Set<String> _freshBills = const {};
   (int, bool)? _observed;
@@ -69,7 +76,8 @@ class _HomePageState extends State<HomePage> {
     _writing.addListener(_followWriting);
     widget.app.protection.addListener(_protectionChanged);
     _stream = widget.app.ledger.watch(widget.space);
-    _loadSelection();
+    unawaited(widget.app.lens.load(widget.space));
+    unawaited(widget.app.people.load(widget.space));
   }
 
   @override
@@ -81,64 +89,46 @@ class _HomePageState extends State<HomePage> {
 
   // ------------------------------------------------------------ 账本选择
 
-  Future<void> _loadSelection() async {
-    try {
-      final selected = await widget.app.repository.readSetting(
-        'ledger.selected-book.${widget.space.id}',
-      );
-      if (mounted && _current) {
-        setState(() {
-          if (!_selectionChanged) _bookId = selected;
-          _selectionReady = true;
-        });
-      }
-    } catch (_) {
-      // A failed selection read must not navigate into a guessed book.
-      _quickEntryConsumed = true;
+  LedgerLens? get _lens => switch (_quickEntryView) {
+    final view? => widget.app.lens.of(view),
+    _ => null,
+  };
+
+  /// 新的一笔记到哪一本：只看一本时就是它，否则是上次记过的那本。
+  String? _writeTo(LedgerView view) {
+    bool can(LedgerEntity? book) =>
+        book != null &&
+        !book.effectiveArchived &&
+        view.canCreate('bill', book.id);
+    final lens = widget.app.lens.of(view);
+    if (lens == null) return null;
+    if (lens.one case final book?) {
+      return view.canCreate('bill', book.id) ? book.id : null;
     }
+    final last = widget.app.lens.last;
+    if (last != null && can(view.find('book', last))) return last;
+    return (lens.books.where(can).firstOrNull ??
+            view.books.where(can).firstOrNull)
+        ?.id;
   }
 
-  Future<void> _select(String id) async {
-    if (!_current) return;
-    setState(() {
-      _selectionChanged = true;
-      _selectionReady = true;
-      _bookId = id;
-      _explicitDateSelection = false;
-    });
-    await widget.app.repository.writeSetting(
-      'ledger.selected-book.${widget.space.id}',
-      id,
-    );
-  }
+  /// 「我的」里说的是哪一本：挑过的，否则正在看的，否则上次记过的。
+  LedgerEntity? _aboutBook(LedgerView view) =>
+      (_about == null ? null : view.find('book', _about!)) ??
+      widget.app.lens.of(view)?.one ??
+      switch (widget.app.lens.last) {
+        final last? => view.find('book', last),
+        _ => null,
+      } ??
+      view.books.firstOrNull;
 
-  Future<void> _pickBook(LedgerView view) => showFtSheet<void>(
-    context,
-    title: '切换账本',
-    builder: (sheet) => Column(
-      children: [
-        for (final book in view.books)
-          FtPickItem(
-            key: ValueKey('pick-book-${book.id}'),
-            leading: FtGlyph.of(book.name, size: FtGlyphSize.small),
-            title: book.name,
-            subtitle: book.effectiveArchived ? '已归档' : null,
-            selected: book.id == _bookId,
-            onTap: () {
-              Navigator.pop(sheet);
-              _select(book.id);
-            },
-          ),
-        FtPickItem(
-          title: '管理账本、分类与标签',
-          onTap: () {
-            Navigator.pop(sheet);
-            _manage();
-          },
-        ),
-      ],
-    ),
-  );
+  /// 只看这一本。
+  Future<void> _only(String id) async {
+    final view = _quickEntryView;
+    if (!_current || view == null) return;
+    setState(() => _about = id);
+    await widget.app.lens.only(view, id);
+  }
 
   // ------------------------------------------------------------ 快速记账
 
@@ -151,7 +141,8 @@ class _HomePageState extends State<HomePage> {
     if (!_quickEntryRequested ||
         _quickEntryConsumed ||
         _quickEntryQueued ||
-        !_selectionReady ||
+        !widget.app.lens.ready ||
+        widget.app.lens.failed ||
         !_current ||
         !mounted) {
       return;
@@ -164,7 +155,7 @@ class _HomePageState extends State<HomePage> {
         ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
-    final selected = _bookId;
+    final selected = _writeTo(view);
     if (selected == null ||
         !view.canCreate('bill', selected) ||
         view.find('book', selected)?.effectiveArchived != false) {
@@ -176,7 +167,8 @@ class _HomePageState extends State<HomePage> {
       if (!mounted ||
           !_current ||
           _quickEntryConsumed ||
-          _bookId != selected ||
+          _quickEntryView == null ||
+          _writeTo(_quickEntryView!) != selected ||
           widget.app.preparingUpdate ||
           !protection.ready ||
           protection.locked ||
@@ -192,27 +184,33 @@ class _HomePageState extends State<HomePage> {
 
   // ------------------------------------------------------------ 导航
 
-  Future<void> _search({String? day}) => Navigator.push<void>(
-    context,
-    MaterialPageRoute<void>(
-      builder: (_) => SearchPage(
-        app: widget.app,
-        space: widget.space,
-        initialBookId: _bookId,
-        initialFilter: day == null
-            ? null
-            : BillFilter(
-                bookIds: {_bookId!},
-                fromDate: day,
-                endDateExclusive: day == '9999-12-31'
-                    ? null
-                    : isoBusinessDate(
-                        businessDate(day).add(const Duration(days: 1)),
-                      ),
-              ),
+  /// 搜索从现在看的那几本开始；全都在看时不限账本。
+  Set<String>? get _looking => switch (_lens) {
+    final lens? when lens.one != null || !lens.full => lens.ids,
+    _ => null,
+  };
+
+  Future<void> _search({String? day}) {
+    final books = _looking;
+    return Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SearchPage(
+          app: widget.app,
+          space: widget.space,
+          initialFilter: BillFilter(
+            bookIds: books,
+            fromDate: day,
+            endDateExclusive: day == null || day == '9999-12-31'
+                ? null
+                : isoBusinessDate(
+                    businessDate(day).add(const Duration(days: 1)),
+                  ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Future<void> _newBook() async {
     final id = await openNewBook(
@@ -222,12 +220,13 @@ class _HomePageState extends State<HomePage> {
       isCurrent: () => _current,
       sessionChanges: widget.app,
     );
-    if (id != null && mounted) await _select(id);
+    if (id != null && mounted) setState(() => _about = id);
   }
 
   Future<void> _manage([
     ManagementSection section = ManagementSection.books,
   ]) async {
+    final view = _quickEntryView;
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -239,27 +238,28 @@ class _HomePageState extends State<HomePage> {
               false,
           repository: widget.app.ledger,
           space: widget.space,
-          initialBookId: _bookId,
+          initialBookId: view == null ? null : _aboutBook(view)?.id,
           initialSection: section,
           isCurrent: () => _current,
           sessionChanges: widget.app,
-          onBookSelected: _select,
+          onBookSelected: _only,
         ),
       ),
     );
   }
 
-  void _openStats([StatsTab tab = StatsTab.where]) {
-    if (_bookId == null || !_current) return;
+  void _openStats(StatsTab tab, {String? book}) {
+    if (_lens == null || !_current) return;
     setState(() {
       _statsTab = tab;
+      _statsBook = book;
       _tab = HomeTab.stats;
     });
   }
 
   Future<void> _entry({LedgerEntity? existing, LedgerDraft? draft}) async {
-    final id =
-        draft?.bookId ?? _bookId ?? _quickEntryView?.books.firstOrNull?.id;
+    final view = _quickEntryView;
+    final id = draft?.bookId ?? (view == null ? null : _writeTo(view));
     if (id == null || !_current) return;
     _quickEntryConsumed = true;
     // The card floats over the ledger, where the draft is drawn first.
@@ -281,10 +281,7 @@ class _HomePageState extends State<HomePage> {
   void _followWriting() {
     final day = _writing.value?.day;
     if (day == null || day.isEmpty || !mounted || !_current) return;
-    final start =
-        _quickEntryView?.find('book', _bookId ?? '')?.payload['month_start_day']
-            as int? ??
-        1;
+    final start = _lens?.monthStart ?? 1;
     if (periodBounds(day, start) ==
         periodBounds(isoBusinessDate(_month), start)) {
       return;
@@ -435,16 +432,16 @@ class _HomePageState extends State<HomePage> {
     _knownBills = ids;
   }
 
-  String _today(LedgerEntity book) => instantBusinessDate(
+  String _today(LedgerLens lens) => instantBusinessDate(
     (widget.clock?.call() ?? DateTime.now()).toUtc().toIso8601String(),
-    book.payload['timezone'] as String,
+    lens.timezone,
   );
 
   // ------------------------------------------------------------ 构建
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.app,
+    animation: Listenable.merge([widget.app, widget.app.lens]),
     builder: (context, _) {
       if (!_current) {
         return const Scaffold(body: Center(child: Text('正在切换账号…')));
@@ -452,22 +449,15 @@ class _HomePageState extends State<HomePage> {
       return StreamBuilder<LedgerView>(
         stream: _stream,
         builder: (context, snapshot) {
-          final view = snapshot.data;
+          final view = widget.app.lens.ready ? snapshot.data : null;
           _quickEntryView = view;
           if (view != null) _observe(view);
-          final selectedBook = _bookId == null
-              ? view?.books.firstOrNull
-              : view?.find('book', _bookId!);
-          if (selectedBook != null &&
-              (!_explicitDateSelection || _periodBook != selectedBook.id)) {
-            _month = businessDate(_today(selectedBook));
-            _periodBook = selectedBook.id;
+          final lens = _lens;
+          if (lens != null && !_explicitDateSelection) {
+            _month = businessDate(_today(lens));
           }
           final wide = FlowLayout.isWide(context);
-          final canEntry =
-              view != null &&
-              selectedBook != null &&
-              view.canCreate('bill', selectedBook.id);
+          final canEntry = view != null && _writeTo(view) != null;
           return CallbackShortcuts(
             bindings: {
               const SingleActivator(
@@ -507,20 +497,25 @@ class _HomePageState extends State<HomePage> {
                       ? _Shell(
                           key: const Key('home-desktop-shell'),
                           tab: _tab,
-                          book: selectedBook,
                           behind: _behindNav,
                           onTab: (tab) => setState(() => _tab = tab),
                           onEntry: canEntry ? () => _entry() : null,
-                          onPickBook: () => _pickBook(view),
+                          picker: LensName.useful(view)
+                              ? LensName(
+                                  app: widget.app,
+                                  view: view,
+                                  onManage: _manage,
+                                )
+                              : null,
                           badge: _badge(),
                           writing: _writing,
-                          child: _content(view, selectedBook),
+                          child: _content(view, lens),
                         )
                       : FtGlassSource(
                           link: _behindNav,
                           child: FtNavShift(
                             index: _tab.index,
-                            child: _content(view, selectedBook),
+                            child: _content(view, lens),
                           ),
                         ),
                   bottomNavigationBar: wide || view == null
@@ -547,74 +542,80 @@ class _HomePageState extends State<HomePage> {
     },
   );
 
-  Widget _badge() => ListenableBuilder(
+  Widget _badge({bool brief = false}) => ListenableBuilder(
     listenable: widget.app.autoSync,
-    builder: (context, _) => syncBadge(context, widget.app),
+    builder: (context, _) => syncBadge(context, widget.app, brief: brief),
   );
 
-  Widget _content(LedgerView view, LedgerEntity? book) {
+  Widget _content(LedgerView view, LedgerLens? lens) {
     if (_tab == HomeTab.me) {
       return MePage(
         app: widget.app,
         space: widget.space,
         view: view,
-        book: book,
-        onSelectBook: _select,
+        book: _aboutBook(view),
+        onSelectBook: (id) => setState(() => _about = id),
         onNewBook: view.canCreate('book', widget.space.userId)
             ? _newBook
             : null,
         onManage: _manage,
         onDrafts: _drafts,
         onNotes: _notes,
-        onBudget: () => _openStats(StatsTab.budget),
+        onBudget: () => _openStats(StatsTab.budget, book: _aboutBook(view)?.id),
       );
     }
-    if (book == null) {
+    if (lens == null) {
       return FtTopPage(
         title: '流迹',
         children: [
           FtEmpty(
             actionKey: const Key('home-create-book'),
-            title: view.books.isEmpty ? '从一本账本开始' : '请选择可访问的账本',
+            title: '从一本账本开始',
             message: '先创建账本和分类，再记下第一笔收支。',
-            action: '创建或选择账本',
+            action: '创建账本',
             onAction: _manage,
           ),
         ],
       );
     }
-    _bookId = book.id;
+    final writable = _writeTo(view) != null;
     _scheduleQuickEntry(view);
     return switch (_tab) {
       HomeTab.ledger => HomeLedgerTab(
-        key: ValueKey('ledger-${book.id}'),
+        key: const ValueKey('ledger'),
         app: widget.app,
         space: widget.space,
         view: view,
-        book: book,
-        today: _today(book),
+        lens: lens,
+        today: _today(lens),
         month: _month,
         onMonthChanged: (month) => setState(() {
           _month = month;
           _explicitDateSelection = true;
         }),
         onPickPeriod: _pickPeriod,
-        onEntry: view.canCreate('bill', book.id) ? () => _entry() : null,
+        onEntry: writable ? () => _entry() : null,
         onDetail: _detail,
         onSearch: _search,
         onBillMenu: _billMenu,
         onImport: widget.app.identity == null ? null : _import,
-        syncBadge: _badge(),
+        onManage: _manage,
+        // A phone has no room for a sentence beside the names of the books.
+        syncBadge: _badge(
+          brief: !FlowLayout.isWide(context) && LensName.useful(view),
+        ),
         preview: _writing,
         freshIds: _freshBills,
       ),
       HomeTab.stats => StatisticsPage(
-        key: ValueKey('stats-${book.id}-${_statsTab.name}'),
+        key: ValueKey('stats-${_statsTab.name}-$_statsBook'),
         app: widget.app,
         space: widget.space,
-        bookId: book.id,
+        onManage: _manage,
+        writeTo: _writeTo(view),
         initialDate: isoBusinessDate(_month),
         initialTab: _statsTab,
+        initialBudget: _statsBook,
       ),
       HomeTab.assets =>
         _preferences.assetsEnabled
@@ -639,22 +640,22 @@ class _HomePageState extends State<HomePage> {
 class _Shell extends StatelessWidget {
   const _Shell({
     required this.tab,
-    required this.book,
     required this.behind,
     required this.onTab,
     required this.onEntry,
-    required this.onPickBook,
+    required this.picker,
     required this.badge,
     required this.writing,
     required this.child,
     super.key,
   });
   final HomeTab tab;
-  final LedgerEntity? book;
   final FtGlassLink behind;
   final ValueChanged<HomeTab> onTab;
   final VoidCallback? onEntry;
-  final VoidCallback onPickBook;
+
+  /// 看哪些账本；只有一本时没有。
+  final Widget? picker;
   final Widget badge, child;
 
   /// 正在记的那笔；卡片盖在上面时，下面的按钮先收起来。
@@ -717,40 +718,17 @@ class _Shell extends StatelessWidget {
     );
   }
 
-  Widget _line(BuildContext context) {
-    final t = context.ft;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        badge,
-        const SizedBox(width: FlowSpace.x2),
+  Widget _line(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.end,
+    children: [
+      badge,
+      if (picker case final picker?) ...[
+        const SizedBox(width: FlowSpace.x4),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 220),
-          child: InkWell(
-            key: const Key('shell-book'),
-            borderRadius: BorderRadius.circular(FlowRadius.segment),
-            onTap: onPickBook,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 10, 0, 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      book?.name ?? '选择账本',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: FlowText.bodySmall.copyWith(color: t.onTop),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(Icons.unfold_more_rounded, size: 16, color: t.onTop2),
-                ],
-              ),
-            ),
-          ),
+          child: picker,
         ),
       ],
-    );
-  }
+    ],
+  );
 }

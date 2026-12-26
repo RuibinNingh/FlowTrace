@@ -279,6 +279,7 @@ void main() {
     );
     // Changing a bill first takes the old amount off its old day.
     final moved = EntryPreview(
+      book: bookId,
       day: '2026-11-04',
       spent: BigInt.from(500),
       budget: BigInt.from(500),

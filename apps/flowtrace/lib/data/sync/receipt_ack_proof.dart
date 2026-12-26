@@ -199,6 +199,7 @@ bool receiptPreservesHiddenFinancials(
     'flags',
     'reimbursement_tracking',
     'preserve_hidden_financial_links',
+    'payer',
   };
   final keys = {...before.keys, ...after.keys}.difference(metadata);
   return keys.every(

@@ -72,7 +72,7 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtRiver` + `FtRiverPart` | 顶部的一股水分成几股：总数由哪些部分组成。点一股选中它；`onBack` 给出后左上角有“全部” |
 | `FtBeat` + `FtBeatRow` | 顶部的节奏图：花一次落一个点。左右拖着看某一天，点名字只看那一类 |
 | `FtStairs` + `FtStair` | 顶部的台阶：从上一段的总数一级一级走到这一段。级数不超过 `FtStairs.most`，多的由页面合成一级 |
-| `FtCups` + `FtCup` | 顶部的一排杯子：杯口是上限，水面是用了多少，虚线是按日子该到哪儿 |
+| `FtCups` + `FtCup` | 顶部的一排杯子：杯口是上限，水面是用了多少，虚线是按日子该到哪儿；几本账并排时没有总数，给 `lead: false` |
 | `FtLimit` | 正文里的上限尺子，拖着改，松手（`onDone`）才保存；`least`、`most` 是两头能到哪儿 |
 | `FtWords` + `FtWord` | 正文里的字墙：买了哪些东西，花得越多字越大；金额隐藏时给 `flat` |
 | `FtDotStrip` | 一行里的小点：这样东西都在哪天花的 |
@@ -107,7 +107,8 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtGlassHost` / `FtGlassTransitions` | 应用根部和主题里各放一个，页面不用管 |
 | `FtHeroBlock` + `FtHeroNumber` + `FtKeyValues` + `FtMeter` | 旧页面顶部的大数字区，新页面不用 |
 | `FtLabel` | 大数字上方的小标签 |
-| `FtDayBlock` + `FtBillLine` | 流水：左边几号，右边那天的几笔，每笔一行；`dense` 是电脑三栏的紧凑排法。高度用各自的 `heightOf` 算，跟着系统字号变 |
+| `FtDayBlock` + `FtBillLine` | 流水：左边几号，右边那天的几笔，每笔一行；`dense` 是电脑三栏的紧凑排法。高度用各自的 `heightOf` 算，跟着系统字号变。`faint` 写淡，只有一个意思：不算进上面那个数；`hollow` 是空心数字，只给退出的人留下的快照用 |
+| `FtAsks` + `FtAsk` | 列表最上面等人看一眼的几件事：一句话、一个数，点开就地处理或去别处。不理它也不影响别的，所以不用颜色吓人 |
 | `FtDayHeader` | 其他列表的分组头（日、月） |
 | `FtLedgerRow` + `FtGlyph` + `FtAmount` | 账单行、导入预览行、任何“左字标 / 中标题 / 右金额”的行 |
 | `FtSectionHeader` | 小节标题，右侧可放说明或“全部统计”这类文字操作 |
@@ -136,6 +137,8 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtStepBar` | 多步流程进度（导入三步） |
 | `FtProgressList` | 后台处理清单 + 细进度条 |
 | `FtSyncBadge` | 同步状态圆点 + 文字 |
+| `showFtPanel` | 从顶部某个名字下面展开的一块（看哪些账本），点外面收起；里面的内容自己监听数据 |
+| `FtBookPick` + `FtBookChoice` + `FtTick` | 勾选账本的清单：点勾是加上或去掉，点名字是只看这一本 |
 | `showFtSheet` | 选择器、表单弹层（手机底部弹出，宽屏居中对话框） |
 | `FtSheetHeader` / `FtPickItem` / `FtPickGroup` | 弹层里的标题、选项、分组 |
 | `showFtConfirm` | **只**用于删除、撤销这类破坏性操作 |

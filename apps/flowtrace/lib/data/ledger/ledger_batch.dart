@@ -317,6 +317,14 @@ final class LedgerBatchService {
             }
             target = _uuid.v4();
             after = ledgerCopy(full);
+            // A copy is paid by the same member; other people's own persons
+            // cannot be named by anyone else.
+            final payer = entity.attribution?.payer;
+            if (!after.containsKey('payer') &&
+                payer?.member != null &&
+                accountIds(after).isEmpty) {
+              after['payer'] = payer!.toJson();
+            }
             changed = {'identity'};
           } else {
             after = ledgerCopy(full ?? entity.payload);

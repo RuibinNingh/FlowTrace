@@ -10,6 +10,7 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
+| 一起记的人、选多个账本看、人物和人情、昵称头像（计划和示例已有，未实施） | [可点击示例](plans/people/prototype/index.html)、[讨论记录](plans/people/decisions.md)、[进度](plans/people/progress.md)、[总计划](plans/people/plan.md)、[后端计划](plans/people/backend-plan.md)、[前端计划](plans/people/frontend-plan.md) |
 | 功能升级：备注标签搜索、AI 接入、液态玻璃（计划已写，实施中） | [进度](plans/feature-upgrade/progress.md)、[计划](plans/feature-upgrade/plan.md)、[AI 接入设计](plans/feature-upgrade/mcp.md) |
 | 统计换新画法、玻璃“按钮不变形”，已落到 Flutter，未发布 | [落地记录](logs/2026-12-26_ui-v4-client.md)、[示例 v4](plans/ux-overhaul/prototype-v4/index.html)、[记录](logs/2026-12-26_ui-prototype-v4.md)、[进度](plans/ux-overhaul/progress.md) |
 | 其余页面重新设计，已落到 Flutter | [落地记录](logs/2026-12-26_ui-v3-client.md)、[示例 v3](plans/ux-overhaul/prototype-v3/index.html)、[记录](logs/2026-12-26_ui-prototype-v3.md)、[进度](plans/ux-overhaul/progress.md) |

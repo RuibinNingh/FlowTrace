@@ -7,6 +7,7 @@ import '../../core/money/currency_catalog.dart';
 import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
+import '../../data/people/bill_people.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/search/bill_search.dart';
@@ -69,7 +70,7 @@ class _SearchPageState extends State<SearchPage> {
   /// Words the user turned back into plain text; they stay plain while typed.
   final Set<String> _plain = {};
   final Set<String> _selected = {};
-  (LedgerView, BillFilter)? _answered;
+  (LedgerView, BillFilter, BillPeople)? _answered;
   late BillQueryResult _result;
   List<(LedgerEntity, int)> _elsewhere = const [];
 
@@ -100,6 +101,12 @@ class _SearchPageState extends State<SearchPage> {
 
   // ---------- 条件 ----------
 
+  BillPeople _people(LedgerView view) =>
+      widget.app.people.of(view, widget.space);
+
+  SearchVocabulary _vocabulary(LedgerView view) =>
+      searchVocabulary(view, _filter.bookIds, now: _now, people: _people(view));
+
   void _show(BillFilter filter) => setState(() {
     _filter = filter;
     _selected.clear();
@@ -124,7 +131,7 @@ class _SearchPageState extends State<SearchPage> {
         finished ||
         value.text.isNotEmpty &&
             splitSearchText('${value.text}x').length > words.length;
-    final vocabulary = searchVocabulary(view, _filter.bookIds, now: _now);
+    final vocabulary = _vocabulary(view);
     var conditions = _filter.conditions;
     final kept = <String>[];
     for (var i = 0; i < words.length; i++) {
@@ -164,7 +171,13 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _openBook(LedgerView view, String bookId) {
-    final next = searchInBooks(_filter, view, {bookId}, now: _now);
+    final next = searchInBooks(
+      _filter,
+      view,
+      {bookId},
+      now: _now,
+      people: _people(view),
+    );
     _plain.clear();
     _tip = null;
     _setText(next.keyword);
@@ -188,7 +201,13 @@ class _SearchPageState extends State<SearchPage> {
     final next =
         value.bookIds == null || setEquals(value.bookIds, _filter.bookIds)
         ? value
-        : searchInBooks(value, view, value.bookIds!, now: _now);
+        : searchInBooks(
+            value,
+            view,
+            value.bookIds!,
+            now: _now,
+            people: _people(view),
+          );
     _setText(next.keyword);
     _show(next);
   }
@@ -211,6 +230,8 @@ class _SearchPageState extends State<SearchPage> {
       f.hasAccount,
       f.excludeFromStatistics,
       f.excludeFromBudget,
+      f.payerIds,
+      f.recorderIds,
     ].nonNulls.length;
     if (others > 0) parts.add('${parts.isEmpty ? '' : '另有 '}$others 项筛选');
     return parts.isEmpty ? null : parts.join(' · ');
@@ -243,11 +264,11 @@ class _SearchPageState extends State<SearchPage> {
           filter: BillFilter(bookIds: _filter.bookIds),
           withinIds: widget.withinIds,
         ),
-        today: searchVocabulary(view, _filter.bookIds, now: _now).today,
+        today: _vocabulary(view).today,
       );
     }
     if (_waiting.isNotEmpty) {
-      final vocabulary = searchVocabulary(view, _filter.bookIds, now: _now);
+      final vocabulary = _vocabulary(view);
       var conditions = _filter.conditions;
       final words = <String>[];
       for (final word in _waiting) {
@@ -265,14 +286,20 @@ class _SearchPageState extends State<SearchPage> {
       );
       if (words.isNotEmpty) _keyword.text = _filter.keyword;
     }
-    if (_answered case (
-      final v,
-      final f,
-    ) when identical(v, view) && identical(f, _filter)) {
+    final people = _people(view);
+    if (_answered case (final v, final f, final p)
+        when identical(v, view) &&
+            identical(f, _filter) &&
+            identical(p, people)) {
       return;
     }
-    _answered = (view, _filter);
-    _result = queryBills(view, filter: _filter, withinIds: widget.withinIds);
+    _answered = (view, _filter, people);
+    _result = queryBills(
+      view,
+      filter: _filter,
+      withinIds: widget.withinIds,
+      people: people,
+    );
     final searched = _filter.bookIds;
     _elsewhere = [
       if (widget.withinIds == null &&
@@ -282,7 +309,14 @@ class _SearchPageState extends State<SearchPage> {
           if (!searched.contains(book.id))
             if (queryBills(
                   view,
-                  filter: searchInBooks(_filter, view, {book.id}, now: _now),
+                  filter: searchInBooks(
+                    _filter,
+                    view,
+                    {book.id},
+                    now: _now,
+                    people: people,
+                  ),
+                  people: people,
                 ).bills.length
                 case final count when count > 0)
               (book, count),
@@ -293,7 +327,7 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.app,
+    animation: Listenable.merge([widget.app, widget.app.people]),
     builder: (context, _) => !_current
         ? const FtTopPage(
             title: '搜索账单',
@@ -320,7 +354,7 @@ class _SearchPageState extends State<SearchPage> {
   Widget _page(LedgerView view) {
     final searching =
         _filter.conditions.isNotEmpty || _filter.keyword.trim().isNotEmpty;
-    final today = searchVocabulary(view, _filter.bookIds, now: _now).today;
+    final today = _vocabulary(view).today;
     final sheet = widget.withinIds == null ? _sheetLabel(today) : null;
     final idle = !searching && sheet == null && widget.withinIds == null;
     return FtTopPage(
@@ -371,7 +405,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   List<String> _tips(LedgerView view) {
-    final vocabulary = searchVocabulary(view, _filter.bookIds, now: _now);
+    final vocabulary = _vocabulary(view);
     String? first(Iterable<String> names) => names
         .where((name) => name.isNotEmpty && !name.contains(RegExp(r'[\s#]')))
         .firstOrNull;
@@ -385,15 +419,31 @@ class _SearchPageState extends State<SearchPage> {
         often.note,
       if (vocabulary.currency != null) '大于200',
       if (tag != null) '#$tag',
+      ?_paidTip(view),
       '上个月${category == null ? '' : ' $category'}',
       '本周 支出',
       '去年',
     }.toList();
   }
 
+  /// 有人一起记时，举一个“阿宁付”的例子。
+  String? _paidTip(LedgerView view) {
+    final people = _people(view);
+    final other = people
+        .everyone(_filter.bookIds)
+        .where((who) => who.id != people.me)
+        .firstOrNull;
+    return other == null || other.name.contains(' ') ? null : '${other.name}付';
+  }
+
   Widget _figure(LedgerView view, bool idle) {
     if (idle) {
-      return const FtTopFigure(lead: '想找哪笔', text: '名字、标签、账户、月份都能搜，几个词用空格隔开');
+      return FtTopFigure(
+        lead: '想找哪笔',
+        text: _paidTip(view) == null
+            ? '名字、标签、账户、月份都能搜，几个词用空格隔开'
+            : '名字、标签、谁付的、月份都能搜，几个词用空格隔开',
+      );
     }
     final count = _result.bills.length;
     if (count == 0) {
@@ -653,6 +703,7 @@ class _SearchPageState extends State<SearchPage> {
           view.find('book', bill.scopeId)?.payload['currency'] as String? ??
           'CNY',
       words: words,
+      people: widget.app.people.of(view, widget.space),
       full: true,
       dense: dense,
       fresh: widget.withinIds != null && widget.withinName == null,
@@ -776,6 +827,7 @@ class _FilterEditorState extends State<_FilterEditor> {
   late final TextEditingController _minimum, _maximum;
   late String? _from, _end, _currency;
   late Set<String> _books, _categories, _tags, _types, _sources;
+  late Set<String> _payers, _recorders;
   late bool? _pictures, _hasTags, _hasAccount, _statistics, _budget;
   late bool _allTags, _descendants;
   String? _error;
@@ -795,6 +847,8 @@ class _FilterEditorState extends State<_FilterEditor> {
     _tags = {...?f.tagIds};
     _types = {...?f.types};
     _sources = {...?f.sources};
+    _payers = {...?f.payerIds};
+    _recorders = {...?f.recorderIds};
     _pictures = f.hasAttachments;
     _hasTags = f.hasTags;
     _hasAccount = f.hasAccount;
@@ -856,6 +910,27 @@ class _FilterEditorState extends State<_FilterEditor> {
     ],
   );
 
+  /// 谁付的、谁记的；没有别人时不出现。
+  List<Widget> _whose() {
+    final people = widget.app.people.of(widget.view, widget.space);
+    final everyone = people.everyone(null);
+    if (everyone.length < 2) return const [];
+    final members = {
+      for (final book in people.info!.books.values)
+        for (final member in book.members) member.userId,
+    };
+    return [
+      _chips('谁付的', {
+        for (final who in everyone) who.id: who.name,
+        '': '没写',
+      }, _payers),
+      _chips('谁记的', {
+        for (final who in everyone)
+          if (members.contains(who.id)) who.id: who.name,
+      }, _recorders),
+    ];
+  }
+
   Future<void> _date(bool end) async {
     final current = end ? _end : _from;
     final picked = await showDatePicker(
@@ -913,6 +988,8 @@ class _FilterEditorState extends State<_FilterEditor> {
         types: _types.isEmpty ? null : _types,
         excludeFromStatistics: _statistics,
         excludeFromBudget: _budget,
+        payerIds: _payers.isEmpty ? null : _payers,
+        recorderIds: _recorders.isEmpty ? null : _recorders,
       );
       Navigator.pop(context, filter);
     } catch (_) {
@@ -988,6 +1065,7 @@ class _FilterEditorState extends State<_FilterEditor> {
                       for (final b in widget.view.books) b.id: b.name,
                     }, _books),
                     _chips('类型', billTypeNames, _types),
+                    ..._whose(),
                     _chips('分类', {
                       for (final c in widget.view.categories) c.id: c.name,
                     }, _categories),

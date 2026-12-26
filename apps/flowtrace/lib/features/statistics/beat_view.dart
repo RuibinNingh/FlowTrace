@@ -226,7 +226,7 @@ Map<int, String> _ticks(StatsScope s, {required bool wide}) {
 Widget _day(StatsScope s, String day) {
   final bills = [
     for (final bill in s.view.bills)
-      if (bill.scopeId == s.bookId && bill.brief.day == day) bill,
+      if (s.lens.covers(bill) && bill.brief.day == day) bill,
   ]..sort(latestFirst);
   return FtBlock(
     '${s.dayName(day)}　${statsWeekdays[businessDate(day).weekday - 1]}',

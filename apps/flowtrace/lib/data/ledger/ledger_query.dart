@@ -4,6 +4,7 @@ import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/postings.dart';
 import '../../domain/ledger/timezone_rules.dart';
 import '../../domain/search/bill_search.dart';
+import '../people/bill_people.dart';
 import 'ledger_models.dart';
 
 /// An immutable local query. Dates are business-date half-open bounds, and
@@ -29,7 +30,11 @@ final class BillFilter {
     Set<String>? types,
     this.excludeFromStatistics,
     this.excludeFromBudget,
-  }) : bookIds = bookIds == null ? null : Set.unmodifiable(bookIds),
+    Set<String>? payerIds,
+    Set<String>? recorderIds,
+  }) : payerIds = payerIds == null ? null : Set.unmodifiable(payerIds),
+       recorderIds = recorderIds == null ? null : Set.unmodifiable(recorderIds),
+       bookIds = bookIds == null ? null : Set.unmodifiable(bookIds),
        conditions = List.unmodifiable(conditions),
        categoryIds = categoryIds == null ? null : Set.unmodifiable(categoryIds),
        tagIds = tagIds == null ? null : Set.unmodifiable(tagIds),
@@ -94,6 +99,9 @@ final class BillFilter {
   /// Conditions recognized from typed words, applied on top of the rest.
   final List<SearchCondition> conditions;
   final Set<String>? bookIds, categoryIds, tagIds, sources, types;
+
+  /// 谁付的、谁记的；空字符串是“没写谁付”。只有给了人员信息才查得到。
+  final Set<String>? payerIds, recorderIds;
   final bool includeDescendants, allTags;
   final Money? minAmount, maxAmount;
   final bool? hasAttachments,
@@ -129,6 +137,8 @@ final class BillFilter {
     types: types,
     excludeFromStatistics: excludeFromStatistics,
     excludeFromBudget: excludeFromBudget,
+    payerIds: payerIds,
+    recorderIds: recorderIds,
   );
 }
 
@@ -285,6 +295,7 @@ BillQueryResult queryBills(
   LedgerView view, {
   BillFilter? filter,
   Set<String>? withinIds,
+  BillPeople? people,
 }) {
   final query = filter ?? BillFilter();
   final index = _BillIndex.of(view);
@@ -298,6 +309,28 @@ BillQueryResult queryBills(
     for (final condition in query.conditions)
       if (condition.kind != SearchConditionKind.category) condition,
   ];
+  final payers = [
+    ?query.payerIds,
+    for (final condition in query.conditions)
+      if (condition.kind == SearchConditionKind.payer) condition.ids,
+  ];
+  final recorders = [
+    ?query.recorderIds,
+    for (final condition in query.conditions)
+      if (condition.kind == SearchConditionKind.recorder) condition.ids,
+  ];
+  bool by(LedgerEntity bill) {
+    if (payers.isEmpty && recorders.isEmpty) return true;
+    if (people == null || !people.on) return false;
+    if (payers.isNotEmpty) {
+      if (!BillPeople.pays(bill)) return false;
+      final payer = people.payer(bill)?.id ?? '';
+      if (!payers.every((ids) => ids.contains(payer))) return false;
+    }
+    final recorder = people.of(bill)?.recordedBy;
+    return recorders.every((ids) => ids.contains(recorder));
+  }
+
   final matches = <_IndexedBill>[], issues = <String, String>{};
   bool selected(_IndexedBill indexed) {
     final bill = indexed.entity, data = indexed.data, amount = indexed.amount;
@@ -310,6 +343,7 @@ BillQueryResult queryBills(
             date.compareTo(query.endDateExclusive!) >= 0) {
       return false;
     }
+    if (!by(bill)) return false;
     if (query.types != null && !query.types!.contains(data['bill_type'])) {
       return false;
     }

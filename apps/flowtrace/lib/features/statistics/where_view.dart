@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/money/money.dart';
 import '../../domain/reporting/reporting.dart' show uncategorizedReportCategory;
 import '../../ui/ui.dart';
+import '../shared/bill_line.dart';
 import '../shared/category_sums.dart';
 import 'report_widgets.dart';
 import 'spending.dart';
@@ -66,7 +67,11 @@ Widget buildWhere(BuildContext context, StatsScope s) {
       FtSplit(
         columns: [
           [_bought(context, s, mine, things, one, bills)],
-          [_income(context, s)],
+          [
+            ?_books(s, mine, spends),
+            _income(context, s),
+            if (mine == null) ?_given(s),
+          ],
         ],
       ),
     ],
@@ -190,7 +195,7 @@ Widget _bought(
   }
   final count = [
     for (final bill in s.view.bills)
-      if (bill.scopeId == s.bookId &&
+      if (s.lens.covers(bill) &&
           bill.brief.day!.compareTo(s.query.startDate) >= 0 &&
           bill.brief.day!.compareTo(s.query.endDateExclusive) < 0)
         bill,
@@ -255,7 +260,9 @@ Widget _bought(
           text: '一共 ${bills.length} 笔',
           action: '看这些账',
           actionKey: const Key('stats-look'),
-          onPressed: () => mine.$1 == uncategorizedReportCategory
+          // A search by category would bring other people's bills along.
+          onPressed: () =>
+              mine.$1 == uncategorizedReportCategory || s.lens.counts != null
               ? s.openThese(bills, s.name(mine.$1))
               : s.openCategory(mine.$1),
         )
@@ -276,13 +283,64 @@ String _smaller(StatsScope s, String root) {
     for (final MapEntry(:key, :value)
         in (s.report.categoryExpenseMinor ?? const {}).entries)
       if (key != uncategorizedReportCategory &&
-          s.view.rootCategory(key) == root &&
+          s.lens.root(key) == root &&
           parseMinor(value) > BigInt.zero)
         (key == root ? '其他' : s.name(key), parseMinor(value)),
   ]..sort((a, b) => b.$2.compareTo(a.$2));
   return subs.length < 2
       ? ''
       : [for (final (name, sum) in subs) '$name ${s.short(sum)}'].join('　');
+}
+
+/// 几本账合成一类时，各本里有多少；点一本就只看它。
+Widget? _books(StatsScope s, (String, BigInt)? mine, List<Spend> spends) {
+  if (mine == null || s.lens.one != null) return null;
+  final sums = <String, BigInt>{};
+  for (final spend in spends) {
+    final book = s.view.find('bill', spend.bill)?.scopeId;
+    if (book == null) continue;
+    sums.update(book, (n) => n + spend.minor, ifAbsent: () => spend.minor);
+  }
+  if (sums.length < 2) return null;
+  final rows = sums.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  return FtBlock(
+    '在哪几本账里',
+    children: [
+      for (final MapEntry(:key, :value) in rows)
+        FtLine(
+          key: ValueKey('stats-in-$key'),
+          title: s.view.find('book', key)?.name ?? '',
+          amount: s.money(value),
+          yuan: s.yuan(value),
+          onTap: () => s.onlyBook(key),
+        ),
+    ],
+  );
+}
+
+/// 自己的账里别人替我付的，不算我花的，单独列出来。
+Widget? _given(StatsScope s) {
+  if (!s.people.on) return null;
+  final bills = [
+    for (final bill in s.view.bills)
+      if (bill.brief.billType == 'expense' &&
+          s.lens.adding.contains(bill.scopeId) &&
+          !s.people.shared(bill.scopeId) &&
+          (bill.payload['flags'] as Map?)?['exclude_from_statistics'] == true &&
+          bill.brief.day!.compareTo(s.query.startDate) >= 0 &&
+          bill.brief.day!.compareTo(s.query.endDateExclusive) < 0 &&
+          s.people.payer(bill)?.person != null)
+        bill,
+  ]..sort(latestFirst);
+  return bills.isEmpty
+      ? null
+      : FtBlock(
+          '别人替你付的',
+          key: const Key('stats-given'),
+          note: '不算你花的',
+          children: [for (final bill in bills) s.line(bill)],
+        );
 }
 
 Widget _income(BuildContext context, StatsScope s) {

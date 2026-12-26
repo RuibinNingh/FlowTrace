@@ -17,6 +17,29 @@ abstract final class MoneyFormat {
     'KRW': '₩',
   };
 
+  static const _names = {
+    'CNY': '人民币',
+    'JPY': '日元',
+    'USD': '美元',
+    'HKD': '港币',
+    'EUR': '欧元',
+    'GBP': '英镑',
+    'TWD': '新台币',
+    'KRW': '韩元',
+    'MOP': '澳门元',
+    'SGD': '新加坡元',
+    'THB': '泰铢',
+    'AUD': '澳元',
+    'CAD': '加元',
+    'NZD': '新西兰元',
+    'CHF': '瑞士法郎',
+    'MYR': '马来西亚林吉特',
+    'VND': '越南盾',
+  };
+
+  /// 平时怎么叫这种钱；不常见的写代码。
+  static String currencyName(String currency) => _names[currency] ?? currency;
+
   /// 大数字前的货币符号；没有常用符号的币种直接显示代码。
   static String symbol(String currency) => _symbols[currency] ?? '$currency ';
 

@@ -6,6 +6,7 @@ import '../home/month_pulse.dart';
 @immutable
 final class EntryPreview {
   const EntryPreview({
+    required this.book,
     required this.day,
     required this.spent,
     required this.budget,
@@ -16,7 +17,14 @@ final class EntryPreview {
     this.detail,
     this.replaces,
     this.before,
+    this.says,
   });
+
+  /// 不是我付的时，顶上那句话写会算到谁头上。
+  final String? says;
+
+  /// 记到哪一本。
+  final String book;
   final String day;
 
   /// 会让这段时间多花多少、多用多少预算（账本币种的最小单位）。
@@ -40,9 +48,20 @@ final class EntryPreview {
         .withDraft(day, spent, budget: budget);
   }
 
+  /// 记完这笔，[left] 还剩多少。
+  BigInt after(BigInt left, String start, String end) {
+    bool inside(String day) =>
+        day.compareTo(start) >= 0 && day.compareTo(end) < 0;
+    final old = before;
+    return left -
+        (inside(day) ? budget : BigInt.zero) +
+        (old != null && inside(old.day) ? old.budget : BigInt.zero);
+  }
+
   @override
   bool operator ==(Object other) =>
       other is EntryPreview &&
+      other.book == book &&
       other.day == day &&
       other.spent == spent &&
       other.budget == budget &&
@@ -51,7 +70,9 @@ final class EntryPreview {
       other.amount == amount &&
       other.detail == detail &&
       other.replaces == replaces &&
-      other.before == before;
+      other.before == before &&
+      other.says == says;
   @override
-  int get hashCode => Object.hash(day, spent, budget, type, title, amount);
+  int get hashCode =>
+      Object.hash(book, day, spent, budget, type, title, amount);
 }

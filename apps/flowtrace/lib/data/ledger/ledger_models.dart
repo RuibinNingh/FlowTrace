@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../core/money/money.dart';
+import '../../domain/attribution/attribution.dart';
 
 Map<String, Object?> ledgerObject(Object? value) {
   if (value is! Map<String, Object?>) {
@@ -56,6 +57,7 @@ final class LedgerEntity {
     required this.deleted,
     required this.canEdit,
     required this.effectiveArchived,
+    this.edited = false,
     this.editMode = 'full',
     this.issue,
     Map<String, Object?>? editablePayload,
@@ -74,6 +76,9 @@ final class LedgerEntity {
   final bool effectiveArchived;
   final String? issue;
   final String editMode;
+
+  /// 账单正文是这台设备写的，服务器还没回过新的归属。
+  final bool edited;
   final String _payload;
   final String _projection;
   final String? _editable;
@@ -81,6 +86,12 @@ final class LedgerEntity {
   Map<String, Object?> get projection => ledgerObject(jsonDecode(_projection));
   Map<String, Object?>? get editablePayload =>
       _editable == null ? null : ledgerObject(jsonDecode(_editable));
+
+  /// 服务器上次给的“谁付的、谁记的”；旧服务器没有。
+  late final BillAttribution? attribution = type == 'bill'
+      ? BillAttribution.tryParse(projection['attribution'])
+      : null;
+
   late final String name = switch (payload['name']) {
     final String name => name,
     _ => '',
@@ -152,6 +163,16 @@ final class LedgerView {
   final List<LedgerEntity> bills;
   List<LedgerEntity> get budgets => List.unmodifiable(
     _entities.where((entity) => entity.type == 'budget' && !entity.deleted),
+  );
+
+  /// Every live bill, whatever book the query asked for.
+  late final List<LedgerEntity> allBills = List.unmodifiable(
+    _entities.where((entity) => entity.type == 'bill' && !entity.deleted),
+  );
+
+  /// Every live category, archived ones included, whatever the query asked for.
+  List<LedgerEntity> get allCategories => List.unmodifiable(
+    _entities.where((entity) => entity.type == 'category' && !entity.deleted),
   );
 
   /// Every live tag, archived ones included, whatever the query asked for.

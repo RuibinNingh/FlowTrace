@@ -1,0 +1,207 @@
+{
+  "bill_rights": [
+    {
+      "name": "private_account",
+      "private_account_owner": "owner",
+      "payer": null,
+      "payer_confirmed": true,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false,
+        "owner": false
+      },
+      "money": [
+        "owner"
+      ],
+      "notes": [
+        "owner",
+        "recorder"
+      ]
+    },
+    {
+      "name": "private_account_open",
+      "private_account_owner": "owner",
+      "payer": null,
+      "payer_confirmed": true,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false,
+        "owner": true
+      },
+      "money": [
+        "owner"
+      ],
+      "notes": [
+        "owner",
+        "recorder"
+      ]
+    },
+    {
+      "name": "accepted",
+      "private_account_owner": null,
+      "payer": "payer",
+      "payer_confirmed": true,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false,
+        "payer": false
+      },
+      "money": [
+        "payer"
+      ],
+      "notes": [
+        "payer",
+        "recorder"
+      ]
+    },
+    {
+      "name": "accepted_open",
+      "private_account_owner": null,
+      "payer": "payer",
+      "payer_confirmed": true,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false,
+        "payer": true
+      },
+      "money": "everyone",
+      "notes": "everyone"
+    },
+    {
+      "name": "pending",
+      "private_account_owner": null,
+      "payer": "payer",
+      "payer_confirmed": false,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false,
+        "payer": false
+      },
+      "money": [
+        "payer",
+        "recorder"
+      ],
+      "notes": [
+        "payer",
+        "recorder"
+      ]
+    },
+    {
+      "name": "pending_open",
+      "private_account_owner": null,
+      "payer": "payer",
+      "payer_confirmed": false,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false,
+        "payer": true
+      },
+      "money": "everyone",
+      "notes": "everyone"
+    },
+    {
+      "name": "person",
+      "private_account_owner": null,
+      "payer": null,
+      "payer_confirmed": false,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false
+      },
+      "money": [
+        "recorder"
+      ],
+      "notes": [
+        "recorder"
+      ]
+    },
+    {
+      "name": "unknown",
+      "private_account_owner": null,
+      "payer": null,
+      "payer_confirmed": false,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false
+      },
+      "money": [
+        "recorder"
+      ],
+      "notes": [
+        "recorder"
+      ]
+    },
+    {
+      "name": "accepted_payer_left",
+      "private_account_owner": null,
+      "payer": "payer",
+      "payer_confirmed": true,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false,
+        "recorder": false
+      },
+      "money": "everyone",
+      "notes": [
+        "recorder"
+      ]
+    },
+    {
+      "name": "unknown_recorder_left",
+      "private_account_owner": null,
+      "payer": null,
+      "payer_confirmed": false,
+      "recorded_by": "recorder",
+      "members": {
+        "observer": false
+      },
+      "money": "everyone",
+      "notes": "everyone"
+    }
+  ],
+  "proxy_consent": [
+    {
+      "confirmed": true,
+      "consent": "none",
+      "cutoff": null,
+      "payer_set_at": "2026-12-26T09:00:00Z",
+      "counts": true
+    },
+    {
+      "confirmed": false,
+      "consent": "none",
+      "cutoff": null,
+      "payer_set_at": "2026-12-26T09:00:00Z",
+      "counts": false
+    },
+    {
+      "confirmed": false,
+      "consent": "on",
+      "cutoff": null,
+      "payer_set_at": "2026-12-26T09:00:00Z",
+      "counts": true
+    },
+    {
+      "confirmed": false,
+      "consent": "off",
+      "cutoff": "2026-12-26T09:00:00Z",
+      "payer_set_at": "2026-12-26T09:00:00Z",
+      "counts": true
+    },
+    {
+      "confirmed": false,
+      "consent": "off",
+      "cutoff": "2026-12-26T09:00:00Z",
+      "payer_set_at": "2026-12-26T09:01:00Z",
+      "counts": false
+    }
+  ]
+}

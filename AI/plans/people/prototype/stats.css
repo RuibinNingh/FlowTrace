@@ -1,0 +1,153 @@
+/* v4 新增：玻璃底板单独一层、“按钮不变形”，以及统计的五张图。 */
+
+/* ---- 玻璃分三层：底板、水滴、按钮 ----
+   按钮跟着变形：水滴在最上面，底板和按钮都透过它看。
+   按钮不变形：  水滴夹在底板和按钮中间，只弯背后的账单。 */
+.plate { display: none; }
+[data-glass=on] .plate { display: block; position: absolute; z-index: 3; border-radius: 30px; background: var(--plate); box-shadow: var(--rim); }
+[data-glass=on] .desk .plate { z-index: 6; border-radius: 24px; background: color-mix(in srgb, var(--ground) 74%, transparent); }
+[data-glass=on][data-theme=dark] .desk .plate { background: color-mix(in srgb, #1b212b 70%, transparent); }
+[data-glass=on] .dock, [data-glass=on] .desk .dock, [data-glass=on][data-theme=dark] .desk .dock { background: none; box-shadow: none; }
+[data-firm=on] .dock { z-index: 5; }
+[data-firm=on] .desk .dock { z-index: 8; }
+[data-firm=on] :is(.tabs, .cats, .kinds, .grid, .cal) > button { position: relative; z-index: 1; }
+.dock .add { position: relative; }
+[data-glass=off] .firm { opacity: .35; pointer-events: none; }
+
+/* ---- 统计外框 ---- */
+.phone .spans { margin-left: auto; }
+.phone .sub[data-on=统计] .switch .tabs button { padding: 0 13px; }
+.phone .sub[data-on=统计] .pic { margin-top: 16px; }
+.split.lean { grid-template-columns: 1.7fr 1fr; }
+.block h2 strong { font-weight: 600; color: var(--ink); font-feature-settings: 'tnum'; }
+.up { display: flex; align-items: center; gap: 1px; height: 36px; padding-right: 12px; font-size: 14px; font-weight: 600; color: var(--top-ink); }
+.up svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; margin-left: -4px; }
+
+/* ---- 去向：一股水 ---- */
+.river { position: relative; }
+.river > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; animation: pour .78s cubic-bezier(.3,.7,.2,1); }
+.river > svg path { fill: var(--top-ink); cursor: pointer; transition: d .46s var(--ease), opacity .2s; }
+.river path.dim { opacity: .3; }
+.river path.off { opacity: 0; pointer-events: none; }
+.river > button:not(.up) { position: absolute; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; line-height: 1; color: var(--top-ink); text-align: left; animation: seep .3s .34s backwards; transition: top .46s var(--ease), height .46s var(--ease), opacity .2s; }
+.river > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.25; }
+.river > button b { font-feature-settings: 'tnum'; }
+.river > button.dim { opacity: .55; }
+.river .up { position: absolute; left: 0; top: -6px; }
+.desk .river:has(path:hover) path:not(:hover) { opacity: .4; }
+.desk .river > button:hover span { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+@keyframes pour { from { clip-path: inset(-40px 100% -40px -50px); } to { clip-path: inset(-40px -10px -40px -50px); } }
+@keyframes seep { from { opacity: 0; } }
+
+/* ---- 买了什么：字就是图 ---- */
+.wall { padding: 8px 0 4px; line-height: 1.16; }
+.wall button { display: inline; margin-right: .26em; line-height: 1.16; text-align: left; transition: color .16s, opacity .16s; }
+.wall sup { font-size: 11px; font-weight: 500; color: var(--ink2); margin-left: 2px; vertical-align: baseline; position: relative; top: -.5em; }
+.wall .at { color: var(--blue); }
+[data-theme=dark] .wall .at { color: #8fb1ff; }
+.wall .dim { opacity: .34; }
+.desk .wall button:hover { color: var(--blue); }
+[data-theme=dark] .desk .wall button:hover { color: #8fb1ff; }
+.told { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; margin-top: 6px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink2); }
+.told span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.told button { flex: none; height: 44px; font-weight: 600; color: var(--blue); }
+[data-theme=dark] .told button { color: #8fb1ff; }
+
+/* ---- 节奏：点落在日子上 ---- */
+.beat { display: grid; grid-template-columns: var(--g) 1fr; }
+.who button { display: block; width: 100%; text-align: left; font-size: 13px; color: var(--top-ink); transition: opacity .16s; }
+.desk .who button { font-size: 14px; }
+.who .dim { opacity: .5; }
+.who [aria-pressed=true] { font-weight: 600; }
+.staff { position: relative; touch-action: none; cursor: ew-resize; }
+.staff svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.staff path { stroke: var(--top-line); stroke-width: 1; }
+.staff circle { fill: var(--top-ink); transition: opacity .16s; animation: note .34s cubic-bezier(.2,1.4,.4,1) backwards; }
+.staff circle.dim { opacity: .3; }
+.staff .at { position: absolute; top: -3px; bottom: -3px; width: 20px; margin-left: -10px; }
+.staff .at::before { content: ''; position: absolute; left: 9.25px; top: 0; bottom: 0; width: 1.5px; background: var(--top-ink); opacity: .55; }
+.axis { position: relative; grid-column: 2; height: 16px; margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--top-ink2); }
+.axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.axis span:first-child { transform: translateX(-5px); }
+@keyframes note { from { r: 0; } }
+.often { align-items: center !important; }
+.often .t { flex: 1 !important; min-width: 0; }
+.often .a { margin-left: 0; min-width: 66px; text-align: right; }
+.often .c { flex: none; min-width: 36px; text-align: right; font-feature-settings: 'tnum'; }
+.desk .often .c { min-width: 48px; }
+.strip-dots { flex: none; }
+.strip-dots path { stroke: var(--line); stroke-width: 1; }
+.strip-dots circle { fill: var(--blue); }
+[data-theme=dark] .strip-dots circle, [data-theme=dark] .weekly i { fill: #6f9bff; background: #6f9bff; }
+.weekly { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; padding: 12px 0 6px; }
+.weekly p { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 118px; font-size: 13px; color: var(--ink2); }
+.weekly i { display: block; width: 100%; max-width: 36px; min-height: 2px; margin: 5px 0 7px; border-radius: 6px 6px 2px 2px; background: var(--blue); opacity: .38; transition: height .36s var(--ease); }
+.weekly b { font-weight: 400; font-feature-settings: 'tnum'; }
+.weekly .most { color: var(--ink); }
+.weekly .most i { opacity: 1; }
+.weekly .most :is(b, span) { font-weight: 600; }
+
+/* ---- 变化：一级一级走过去 ---- */
+.stairs { position: relative; touch-action: none; }
+.stairs svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.stairs path { fill: none; stroke: var(--top-ink); stroke-linecap: round; stroke-linejoin: round; }
+.stairs .walk { stroke-width: 3.5; stroke-dasharray: 1; animation: walk .8s cubic-bezier(.4,.1,.2,1); transition: opacity .16s; }
+.stairs .walk.dim { opacity: .42; }
+.stairs .hit { stroke-width: 7; }
+.stairs .level { stroke: var(--top-prev); stroke-width: 1.5; stroke-dasharray: 1 6; }
+.stairs button { position: absolute; top: 0; bottom: 0; color: var(--top-ink); touch-action: none; border-radius: 14px; transition: opacity .16s; }
+.stairs button b { position: absolute; left: -8px; right: -8px; font-size: 13px; line-height: 18px; font-weight: 500; font-feature-settings: 'tnum'; }
+.stairs button span { position: absolute; left: -6px; right: -6px; bottom: 9px; font-size: 13px; line-height: 16px; }
+.stairs button.at { font-weight: 600; }
+.stairs button.at b { font-weight: 700; }
+.stairs button.dim { opacity: .62; }
+.stairs .tip { position: absolute; left: 0; font-size: 13px; line-height: 18px; color: var(--top-ink2); white-space: nowrap; }
+.stairs .tip b { font-size: 14px; font-weight: 600; color: var(--top-ink); font-feature-settings: 'tnum'; }
+.stairs .last { left: auto; right: 0; }
+.stairs .base { bottom: 8px; }
+.phone .stairs .base { font-size: 12px; }
+.phone .stairs button :is(b, span) { font-size: 12px; }
+.stairs > .drop { border-radius: 14px; }
+@keyframes walk { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.same { padding: 12px 0; font-size: 14px; color: var(--ink2); }
+.sheet > * { display: grid; grid-template-columns: 52px repeat(var(--n), 1fr); align-items: baseline; width: 100%; min-height: 36px; padding: 6px 0; text-align: left; font-size: 15px; }
+.sheet > button { transition: opacity .16s; }
+.sheet > .dim { opacity: .4; }
+.sheet b { text-align: right; font-feature-settings: 'tnum'; line-height: 22px; }
+.sheet p button { text-align: right; font-size: 13px; color: var(--ink2); min-height: 28px; }
+.sheet p .at { color: var(--ink); font-weight: 600; }
+.sheet .total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 10px; }
+.sheet [aria-pressed=true] > span { font-weight: 600; }
+
+/* ---- 预算：一排杯子，杯口就是上限 ---- */
+.tubes { position: relative; display: flex; gap: 12px; margin-top: 18px; touch-action: none; }
+.pace { display: flex; justify-content: flex-end; align-items: center; gap: 7px; height: 16px; font-size: 13px; line-height: 16px; color: var(--top-ink2); }
+.pace s { width: 20px; height: 2px; background: repeating-linear-gradient(90deg, var(--top-ink) 0 2px, transparent 2px 6px); }
+.phone .sub .pic:has(.tubes) { margin-top: 10px; }
+.tubes button { position: relative; flex: var(--w) 1 0; min-width: 0; height: 100%; touch-action: none; }
+.tubes button::before { content: ''; position: absolute; inset: 0; border-radius: 4px 4px 20px 20px; background: rgba(255,255,255,.18); }
+.tubes .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--top-ink); border-radius: 3px 3px 20px 20px; transition: height .4s var(--ease); animation: fill .7s cubic-bezier(.25,.9,.3,1); }
+.tubes .spill { position: absolute; left: 0; right: 0; bottom: calc(100% + 2px); border-radius: 6px 6px 3px 3px; background: #ff9d8c; transition: height .4s var(--ease); }
+.tubes em { position: absolute; left: 0; right: 0; bottom: 12px; font-style: normal; font-size: 14px; font-weight: 600; text-align: center; color: var(--top); font-feature-settings: 'tnum'; }
+.tubes .dry { color: var(--top-ink); bottom: 40%; }
+.tubes s { position: absolute; left: 0; right: 0; height: 2px; margin-bottom: -1px; background: repeating-linear-gradient(90deg, var(--top-ink) 0 2px, transparent 2px 7px); opacity: .8; }
+.tubes u { position: absolute; left: 0; right: 0; height: 2px; margin-bottom: -1px; background: var(--top); }
+.tubes > .drop { border-radius: 9px 9px 24px 24px; }
+.under { display: flex; gap: 12px; margin-top: 14px; font-size: 13px; line-height: 16px; color: var(--top-ink2); }
+.under span { flex: var(--w) 1 0; min-width: 0; text-align: center; white-space: nowrap; }
+.under .at { color: var(--top-ink); font-weight: 600; }
+.desk :is(.tubes, .under) { justify-content: space-between; gap: 0; }
+.desk :is(.tubes, .under) > [data-w] { flex: 0 0 104px; }
+.desk :is(.tubes, .under) > [data-w='2'] { flex-basis: 208px; }
+.desk .tubes em { font-size: 17px; }
+.desk .under { font-size: 14px; }
+@keyframes fill { from { height: 0; } }
+.rule { position: relative; height: 48px; margin-top: 6px; touch-action: none; cursor: ew-resize; }
+.rule i:not(.drop) { position: absolute; left: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--blue); transition: width .3s var(--ease); }
+.rule .line0 { width: 100%; background: var(--press) !important; }
+.rule .over { background: var(--bad) !important; }
+.rule .at { position: absolute; top: 8px; bottom: 8px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); }
+.rule > .drop { border-radius: 14px; background: color-mix(in srgb, var(--blue) calc(12% - 6% * var(--up)), transparent); --rim-up: 1; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 22%, transparent), 0 3px 10px rgba(16,28,54,.16); }
+.rule + .marks { margin: 0 0 8px; color: var(--ink2); }
+
+[data-hide=on] :is(.river svg, .stairs svg, .stairs b, .tubes :is(.fill, .spill, u, s), .rule .used) { visibility: hidden; }

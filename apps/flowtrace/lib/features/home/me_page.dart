@@ -707,7 +707,11 @@ class _MePageState extends State<MePage> {
 }
 
 /// 应用里统一的同步状态徽标。点按打开同步页。
-Widget syncBadge(BuildContext context, AppController app) {
+Widget syncBadge(
+  BuildContext context,
+  AppController app, {
+  bool brief = false,
+}) {
   final sync = app.autoSync;
   final state = switch (sync.phase) {
     AutoSyncPhase.syncing => FtSyncState.syncing,
@@ -720,6 +724,7 @@ Widget syncBadge(BuildContext context, AppController app) {
     key: const Key('sync-badge'),
     state: state,
     text: app.identity == null ? '仅本机' : sync.label,
+    brief: brief,
     onTap: app.identity == null
         ? null
         : () => Navigator.pushNamed(context, '/sync'),

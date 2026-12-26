@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../core/money/currency_catalog.dart';
 import '../../core/money/money.dart';
 import '../../domain/assets/asset_catalog.dart';
+import '../../domain/attribution/attribution.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/category_glyph.dart';
 import '../../domain/ledger/postings.dart';
@@ -79,6 +80,7 @@ const _billFields = {
   'fee',
   'reimbursement_tracking',
   'preserve_hidden_financial_links',
+  'payer',
 };
 const _nonFinancial = {
   'note',
@@ -87,6 +89,7 @@ const _nonFinancial = {
   'attachment_ids',
   'flags',
   'reimbursement_tracking',
+  'payer',
 };
 
 Never _fail(String code) => throw DomainError(code);
@@ -482,6 +485,18 @@ void validateLedgerWrite(
         _fail('bill.reimbursement_tracking_expense_only');
       }
       _boolean(payload['reimbursement_tracking']);
+    }
+    if (payload.containsKey('payer')) {
+      final payer = Payer.tryParse(payload['payer']);
+      if (payer == null) _fail('payer.invalid');
+      if (payer.id != null) syncIdentifier(payer.id);
+      if (!payerBillTypes.contains(kind)) _fail('payer.not_allowed');
+      final own = accountIds(
+        payload,
+      ).any((account) => p.local[account]?.scopeId == p.space.userId);
+      if (own && payer.member != p.space.userId) {
+        _fail('payer.account_mismatch');
+      }
     }
     final money = _money(payload['money'], positive: true);
     if (old?['bill_type'] == 'expense' && kind != 'expense' && used()) {

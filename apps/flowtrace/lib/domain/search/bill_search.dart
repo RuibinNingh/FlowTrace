@@ -96,15 +96,19 @@ final class SearchVocabulary {
     this.currencyScale,
     this.categories = const [],
     this.tags = const [],
+    this.people = const [],
   });
   final String today;
   final int monthStartDay;
   final String? currency;
   final int? currencyScale;
   final List<SearchName> categories, tags;
+
+  /// Who may have paid or written a bill down. Empty where nobody is recorded.
+  final List<SearchName> people;
 }
 
-enum SearchConditionKind { date, amount, tag, category, type }
+enum SearchConditionKind { date, amount, tag, category, type, payer, recorder }
 
 /// A recognized word. [word] is kept so the user can turn it back into text.
 final class SearchCondition {
@@ -166,9 +170,22 @@ SearchCondition? recognizeSearchWord(String word, SearchVocabulary vocabulary) {
     );
   }
   final type = _typeWords[folded];
-  return type == null
+  if (type != null) {
+    return SearchCondition._(SearchConditionKind.type, word, ids: {type});
+  }
+  final by = _byPattern.firstMatch(folded);
+  final who = by == null
+      ? const <String>{}
+      : named(vocabulary.people, by.group(1)!);
+  return who.isEmpty
       ? null
-      : SearchCondition._(SearchConditionKind.type, word, ids: {type});
+      : SearchCondition._(
+          by!.group(2) == '记'
+              ? SearchConditionKind.recorder
+              : SearchConditionKind.payer,
+          word,
+          ids: who,
+        );
 }
 
 /// Adds a condition. A later date, amount or type replaces the earlier one;
@@ -188,6 +205,9 @@ List<SearchCondition> addSearchCondition(
       value,
   added,
 ];
+
+/// “阿宁付”“阿宁收的”“阿宁记”。
+final _byPattern = RegExp(r'^(.+?)([付收记])的?$');
 
 final _datePattern = RegExp(
   r'^(?:([0-9]{4})年)?(?:([0-9]{1,2})月份?)?(?:([0-9]{1,2})[日号])?$',
@@ -367,6 +387,8 @@ final class SearchDocument {
         case SearchConditionKind.category:
           category =
               (category ?? false) || condition.ids.any(categoryPath.contains);
+        case SearchConditionKind.payer || SearchConditionKind.recorder:
+          break; // Not part of the document; `queryBills` asks the people.
       }
     }
     return category ?? true;

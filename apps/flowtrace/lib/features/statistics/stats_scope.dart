@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money/money.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_reporting.dart';
+import '../../data/people/bill_people.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../ui/ui.dart';
@@ -37,7 +39,8 @@ final class StatsPicks {
 final class StatsScope {
   const StatsScope({
     required this.view,
-    required this.bookId,
+    required this.lens,
+    required this.people,
     required this.prefs,
     required this.query,
     required this.report,
@@ -54,10 +57,12 @@ final class StatsScope {
     required this.openPeriod,
     required this.openCategory,
     required this.openThese,
+    required this.onlyBook,
     required this.openChart,
   });
   final LedgerView view;
-  final String bookId;
+  final LedgerLens lens;
+  final BillPeople people;
   final AppPreferences prefs;
   final ReportQuery query;
   final ReportResult report;
@@ -88,6 +93,9 @@ final class StatsScope {
   final VoidCallback openPeriod, openChart;
   final void Function(String category) openCategory;
   final void Function(Set<String> bills, String name) openThese;
+
+  /// 改成只看这一本。
+  final void Function(String book) onlyBook;
 
   /// 手指在图上拖时每一帧都会重画，一年的账不能每次从头数。
   /// [key] 要写全结果取决于什么。

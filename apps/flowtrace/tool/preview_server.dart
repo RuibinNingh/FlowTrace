@@ -23,7 +23,11 @@ final class PreviewServer {
     required this.epoch,
     required this.bookId,
     required this.web,
+    this.books,
   });
+
+  /// 编号、名字、币种、是不是一起记的；为 null 时只有一本“日常生活”。
+  final List<(String, String, String, bool)>? books;
   final String userId, epoch, bookId;
   final bool web;
   static const instance = '77777777-7777-4777-8777-000000000999';
@@ -172,13 +176,15 @@ final class PreviewServer {
       case ('GET', ['books']):
         return _json({
           'items': [
-            {
-              'id': bookId,
-              'name': '日常生活',
-              'role': 'owner',
-              'currency': 'CNY',
-              'shared': _members.length > 1,
-            },
+            for (final (id, name, currency, shared)
+                in books ?? [(bookId, '日常生活', 'CNY', _members.length > 1)])
+              {
+                'id': id,
+                'name': name,
+                'role': 'owner',
+                'currency': currency,
+                'shared': shared,
+              },
           ],
         });
       case ('GET', ['books', _, 'members']):

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../data/people/bill_people.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/search/bill_search.dart';
@@ -17,6 +18,9 @@ class BillLine extends StatelessWidget {
     required this.currency,
     this.fresh = false,
     this.dense = false,
+    this.faint = false,
+    this.place,
+    this.people,
     this.words = const [],
     this.full = false,
     this.selected,
@@ -42,6 +46,15 @@ class BillLine extends StatelessWidget {
   /// 账本的币种；别的币种会写明代码。
   final String currency;
   final bool fresh, dense;
+
+  /// 不算进上面那个数，见 [FtBillLine.faint]。
+  final bool faint;
+
+  /// 看几本账时写在小字里的账本名，代替分类。
+  final String? place;
+
+  /// 给出时，小字里写上谁付的；和平时一样的不写。
+  final BillPeople? people;
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onMenu;
 
@@ -66,6 +79,26 @@ class BillLine extends StatelessWidget {
           ? view.find('category', parentId)?.name
           : null,
     );
+  }
+
+  /// 谁付的那句小字：“阿宁付”“没写谁付”；我付而别人记的写“阿宁记”。
+  /// 自己付自己记的不用写。
+  static String? told(BillPeople people, LedgerEntity bill) {
+    if (!people.on || !BillPeople.pays(bill)) return null;
+    final who = people.of(bill), payer = who?.payer;
+    final verb = bill.brief.billType == 'expense' ? '付' : '收';
+    if (payer?.member == people.me) {
+      final by = who!.recordedBy;
+      return by == null || by == people.me
+          ? null
+          : '${people.user(by, bill.scopeId)}记';
+    }
+    final name = people.payerName(payer, bill.scopeId);
+    return name != null
+        ? '$name$verb'
+        : people.shared(bill.scopeId)
+        ? '没写谁$verb'
+        : null;
   }
 
   static String _kind(LedgerView view, LedgerEntity bill, Object? type) {
@@ -104,8 +137,12 @@ class BillLine extends StatelessWidget {
         : view.find('category', p['category_id'] as String);
     final shown = present(view, bill, preferences, words: words);
     final account = !full ? null : p['account_id'] ?? p['from_account_id'];
+    final who = [
+      place ?? shown.subtitle ?? '',
+      if (people case final people?) ?told(people, bill),
+    ].where((part) => part.isNotEmpty).join('，');
     final detail = [
-      ?shown.subtitle,
+      who,
       if (account is String) ?view.find('account', account)?.name,
     ].where((part) => part.isNotEmpty).join(' · ');
     final tone = MoneyFormat.tone(type);
@@ -160,6 +197,7 @@ class BillLine extends StatelessWidget {
       color: MoneyFormat.colorOverride(context, preferences, tone),
       fresh: fresh,
       dense: dense,
+      faint: faint,
       onTap: onTap,
       onLongPress: onLongPress,
       onSecondaryTapDown: onMenu == null

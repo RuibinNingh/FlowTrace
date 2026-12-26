@@ -10,6 +10,9 @@ import '../../data/ledger/ledger_batch.dart';
 import '../../data/local/local_repository.dart' show billUndoWindow;
 import '../shared/bill_undo.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../data/people/bill_people.dart';
+import '../../data/people/people_controller.dart' show payerWrite;
+import '../../domain/attribution/attribution.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
@@ -116,6 +119,47 @@ class _BillDetailPageState extends State<BillDetailPage> {
     }
   }
 
+  /// 别人记成我付的：没错，或者不是我付的。
+  Future<void> _claim(LedgerEntity bill, Payer payer) async {
+    if (_busy || !_current) return;
+    setState(() => _busy = true);
+    try {
+      await widget.app.ledger.saveBatch(widget.space, [
+        payerWrite(bill, payer),
+      ]);
+    } catch (_) {
+      if (mounted && _current) showFtToast(context, '没有改成，请再试一次');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 谁付的、谁记的；自己一个人记自己付的不用写。
+  List<(String, String)> _who(BillPeople people, LedgerEntity bill) {
+    final who = people.of(bill), shared = people.shared(bill.scopeId);
+    if (!people.on || who == null && !shared) return const [];
+    final payer = who?.payer,
+        verb = bill.brief.billType == 'expense' ? '付' : '收';
+    final name = people.payerName(payer, bill.scopeId);
+    return [
+      if (BillPeople.pays(bill) && (shared || payer != Payer.member(people.me)))
+        (
+          '谁$verb的',
+          name == null
+              ? '没写'
+              : people.waits(bill)
+              ? payer!.member == people.me
+                    ? '我，还没答应算进来'
+                    : '$name，等同意'
+              : name,
+        ),
+      if (shared && who?.recordedBy != null)
+        ('谁记的', people.user(who!.recordedBy, bill.scopeId)),
+      if (shared && who?.editedBy != null && who!.editedBy != who.recordedBy)
+        ('最后改的', people.user(who.editedBy, bill.scopeId)),
+    ];
+  }
+
   String _date(Map<String, Object?> payload, String? bookTimezone) {
     final iso = payload['business_date'] as String?;
     var text = iso ?? '—';
@@ -148,7 +192,7 @@ class _BillDetailPageState extends State<BillDetailPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.app,
+    animation: Listenable.merge([widget.app, widget.app.people]),
     builder: (context, _) {
       if (!_current) {
         return const FtPage(
@@ -204,6 +248,8 @@ class _BillDetailPageState extends State<BillDetailPage> {
           : null,
     );
     final book = view.find('book', bill.scopeId);
+    final people = widget.app.people.of(view, widget.space);
+    final reach = people.reach(bill);
     final ids = (payload['attachment_ids'] as List).cast<String>();
     final tagIds = (payload['tag_ids'] as List).cast<String>();
     final flags = payload['flags'] as Map;
@@ -231,6 +277,7 @@ class _BillDetailPageState extends State<BillDetailPage> {
         ('类型', _typeLabels[type]!),
       if (preferences.preferNote && note.isNotEmpty && category != null)
         ('分类', presentation.subtitle ?? category.name),
+      ..._who(people, bill),
       if (twoAccounts) ...[
         ('转出账户', account(payload['from_account_id'])),
         ('转入账户', account(payload['to_account_id'])),
@@ -265,11 +312,18 @@ class _BillDetailPageState extends State<BillDetailPage> {
       ('统计', excluded.isEmpty ? '计入收支和预算' : '不计入${excluded.join('和')}'),
       ('来源', _sourceLabels[payload['source']] ?? '其他'),
     ];
-    final editable = bill.canEdit && bill.editablePayload != null;
+    final editable =
+        bill.canEdit && bill.editablePayload != null && reach == BillReach.all;
+    // Without people the book's own rule about hidden accounts is all there is.
+    final notes = people.on && people.shared(bill.scopeId)
+        ? !editable &&
+              reach != BillReach.none &&
+              (bill.canEdit || bill.editMode == 'metadata')
+        : bill.editMode == 'metadata';
     final x = FlowSpace.page(context);
     return FtPage(
       title: '账单详情',
-      bottom: editable || bill.editMode == 'metadata'
+      bottom: editable || notes
           ? SafeArea(
               top: false,
               child: Padding(
@@ -294,7 +348,7 @@ class _BillDetailPageState extends State<BillDetailPage> {
                                 ),
                         ),
                       ),
-                    if (bill.editMode == 'metadata')
+                    if (notes)
                       Expanded(
                         child: FtButton.quiet(
                           '修改备注和分类',
@@ -484,7 +538,41 @@ class _BillDetailPageState extends State<BillDetailPage> {
             for (final (label, value) in rows) _DetailRow(label, value),
           ],
         ),
-        if (bill.editMode == 'metadata')
+        if (people.claimed(bill))
+          FtPad(
+            top: FlowSpace.x4,
+            child: Wrap(
+              spacing: FlowSpace.x2,
+              runSpacing: FlowSpace.x2,
+              children: [
+                FtAnswer(
+                  '没错',
+                  key: const Key('bill-detail-right'),
+                  onPressed: _busy
+                      ? null
+                      : () => _claim(bill, Payer.member(people.me)),
+                ),
+                FtAnswer(
+                  type == 'expense' ? '不是我付的' : '不是我收的',
+                  key: const Key('bill-detail-wrong'),
+                  onPressed: _busy
+                      ? null
+                      : () => _claim(bill, const Payer.unknown()),
+                ),
+              ],
+            ),
+          ),
+        if (reach != BillReach.all)
+          FtPad(
+            top: FlowSpace.x3,
+            child: Text(
+              '这笔归${people.keeper(bill)}管'
+              '${notes ? '，你能改备注、分类和标签' : ''}。',
+              key: const Key('bill-detail-keeper'),
+              style: FlowText.caption.copyWith(color: t.ink2),
+            ),
+          )
+        else if (notes)
           FtPad(
             top: FlowSpace.x3,
             child: Text(

@@ -5,6 +5,10 @@ import '../../data/ledger/ledger_models.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/search/bill_search.dart';
 import '../../ui/ui.dart';
+import '../../core/network/api_failure.dart';
+import '../../data/people/bill_people.dart';
+import '../../data/people/people_controller.dart';
+import '../../domain/attribution/attribution.dart';
 import 'entry_tags.dart';
 
 /// 选择板的外框：左边一句话或几个快捷项，右边“好了”，下面是可以滚动的内容。
@@ -201,6 +205,71 @@ class _EntryDateBoardState extends State<EntryDateBoard> {
   }
 }
 
+/// 选择板里的一行：名字，右边一句小字，选中的那行有底色。
+class EntryPickRow extends StatelessWidget {
+  const EntryPickRow(
+    this.title, {
+    required this.selected,
+    required this.onTap,
+    this.value,
+    this.leading,
+    super.key,
+  });
+  final Widget? leading;
+  final String title;
+  final String? value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(FlowRadius.control),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? t.pick : null,
+            borderRadius: BorderRadius.circular(FlowRadius.control),
+          ),
+          child: Row(
+            children: [
+              if (leading case final leading?) ...[
+                leading,
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: FlowText.body.copyWith(
+                    color: selected ? t.picked : t.ink,
+                    fontWeight: selected ? FontWeight.w500 : null,
+                  ),
+                ),
+              ),
+              if (value case final value?)
+                Text(
+                  value,
+                  style: FlowText.bodySmall.copyWith(
+                    color: t.ink2,
+                    fontFeatures: FlowText.tabular,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 选账户：名字和余额，点一下就选好。
 class EntryAccountBoard extends StatelessWidget {
   const EntryAccountBoard({
@@ -226,65 +295,23 @@ class EntryAccountBoard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
-    Widget row(
-      String title,
-      String? value,
-      bool on,
-      VoidCallback tap, {
-      Key? key,
-    }) => Semantics(
-      button: true,
-      selected: on,
-      child: InkWell(
-        key: key,
-        borderRadius: BorderRadius.circular(FlowRadius.control),
-        onTap: tap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: on ? t.pick : null,
-            borderRadius: BorderRadius.circular(FlowRadius.control),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: FlowText.body.copyWith(
-                    color: on ? t.picked : t.ink,
-                    fontWeight: on ? FontWeight.w500 : null,
-                  ),
-                ),
-              ),
-              if (value != null)
-                Text(
-                  value,
-                  style: FlowText.bodySmall.copyWith(
-                    color: t.ink2,
-                    fontFeatures: FlowText.tabular,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (none != null)
-          row(none!, null, selected == null, () => onPick(null)),
+          EntryPickRow(
+            none!,
+            selected: selected == null,
+            onTap: () => onPick(null),
+          ),
         for (final a in accounts)
-          row(
+          EntryPickRow(
             a.name,
-            view.balances[a.id]?.value == null
+            value: view.balances[a.id]?.value == null
                 ? null
                 : money(view.balances[a.id]!.value!),
-            a.id == selected,
-            () => onPick(a.id),
+            selected: a.id == selected,
+            onTap: () => onPick(a.id),
             key: ValueKey('entry-pick-account-${a.id}'),
           ),
         if (accounts.isEmpty)
@@ -420,6 +447,137 @@ class _EntryTagBoardState extends State<EntryTagBoard> {
           ),
         ] else if (all.isEmpty)
           Text('这个账本还没有标签。', style: FlowText.bodySmall.copyWith(color: t.ink2)),
+      ],
+    );
+  }
+}
+
+/// 选谁付的：我、一起记的人、我建的人物；没有这个人就写个名字。
+class EntryPayerBoard extends StatefulWidget {
+  const EntryPayerBoard({
+    required this.controller,
+    required this.people,
+    required this.bookId,
+    required this.selected,
+    required this.onPick,
+    super.key,
+  });
+  final PeopleController controller;
+  final BillPeople people;
+  final String bookId;
+  final Payer? selected;
+  final ValueChanged<Payer> onPick;
+
+  @override
+  State<EntryPayerBoard> createState() => _EntryPayerBoardState();
+}
+
+class _EntryPayerBoardState extends State<EntryPayerBoard> {
+  final _name = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    final name = _name.text.trim();
+    if (name.isEmpty || _busy) return;
+    final known = widget.people.persons
+        .where((person) => !person.archived && person.name == name)
+        .firstOrNull;
+    if (known != null) return widget.onPick(Payer.person(known.id));
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final id = await widget.controller.addPerson(name);
+      if (mounted) widget.onPick(Payer.person(id));
+    } on ApiFailure catch (failure) {
+      if (mounted) setState(() => _error = failure.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = '没有加上，请再试一次');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _what(Payer payer) {
+    if (payer.person != null) return '我建的人物';
+    if (payer.member == widget.people.me) return '用我的账户';
+    final member = widget.people.book(widget.bookId)?.member(payer.member);
+    return member?.consent == 'on' ? '一起记的人' : '还没同意替记';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft, people = widget.people, now = widget.selected;
+    final choices = people.choices(widget.bookId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final payer in [
+          ...choices,
+          // Someone else's person, or a member who has left, stays pickable.
+          if (now?.id != null && !choices.contains(now)) now!,
+        ])
+          EntryPickRow(
+            people.payerName(payer, widget.bookId)!,
+            key: ValueKey('entry-pick-payer-${payer.id}'),
+            leading: payer.person != null
+                ? FtFace.person(payer.id!)
+                : FtFace(payer.id!, photo: widget.controller.face(payer.id!)),
+            value: _what(payer),
+            selected: payer == now,
+            onTap: () => widget.onPick(payer),
+          ),
+        if (people.shared(widget.bookId))
+          EntryPickRow(
+            '先不写',
+            key: const ValueKey('entry-pick-payer-none'),
+            leading: const FtFace.blank(),
+            value: '想起来再补',
+            selected: now?.id == null,
+            onTap: () => widget.onPick(const Payer.unknown()),
+          ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: FtInputCell(
+                label: '新的人物',
+                aside: true,
+                fieldKey: const Key('entry-person-name'),
+                controller: _name,
+                hint: '没有这个人？写个名字，比如外婆',
+                maxLength: 40,
+                onChanged: (_) => setState(() => _error = null),
+                onSubmit: _add,
+              ),
+            ),
+            const SizedBox(width: 4),
+            FtTextAction(
+              '加上',
+              key: const Key('entry-person-create'),
+              onPressed: _busy || _name.text.trim().isEmpty ? null : _add,
+            ),
+          ],
+        ),
+        if (_error case final error?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: FlowText.caption.copyWith(color: t.danger),
+              ),
+            ),
+          ),
       ],
     );
   }

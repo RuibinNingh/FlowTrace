@@ -1,6 +1,7 @@
 import '../../core/money/currency_catalog.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
+import '../../data/people/bill_people.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/timezone_rules.dart';
 import '../../domain/search/bill_search.dart';
@@ -10,6 +11,7 @@ SearchVocabulary searchVocabulary(
   LedgerView view,
   Set<String>? bookIds, {
   required DateTime now,
+  BillPeople? people,
 }) {
   final books = [
     for (final book in view.books)
@@ -43,6 +45,9 @@ SearchVocabulary searchVocabulary(
         if (inside(tag) && tag.payload['kind'] != 'group')
           (id: tag.id, name: tag.name),
     ],
+    people: people == null || !people.on
+        ? const []
+        : [...people.everyone(bookIds), (id: '', name: '没写谁')],
   );
 }
 
@@ -53,8 +58,9 @@ BillFilter searchInBooks(
   LedgerView view,
   Set<String> bookIds, {
   required DateTime now,
+  BillPeople? people,
 }) {
-  final vocabulary = searchVocabulary(view, bookIds, now: now);
+  final vocabulary = searchVocabulary(view, bookIds, now: now, people: people);
   var conditions = const <SearchCondition>[];
   final words = <String>[];
   for (final condition in filter.conditions) {
@@ -129,7 +135,10 @@ String searchDateLabel(String? start, String? end, String today) {
       );
     case SearchConditionKind.tag:
       return ('#${condition.word.substring(1)}', null);
-    case SearchConditionKind.category || SearchConditionKind.type:
+    case SearchConditionKind.category ||
+        SearchConditionKind.type ||
+        SearchConditionKind.payer ||
+        SearchConditionKind.recorder:
       return (condition.word, null);
   }
 }

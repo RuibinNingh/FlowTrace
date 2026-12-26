@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/config/data_space.dart';
 import '../../core/money/money.dart';
+import '../../domain/attribution/attribution.dart';
 import '../../domain/ledger/postings.dart';
 import '../assets/asset_config_store.dart';
 import '../local/app_database.dart';
@@ -245,6 +246,18 @@ final class LedgerRepository {
           !input.containsKey('reimbursement_tracking') &&
           previous!.containsKey('reimbursement_tracking')) {
         payload['reimbursement_tracking'] = previous['reimbursement_tracking'];
+      }
+      // The same for who paid, while the bill still can have a payer and none
+      // of the user's own accounts says otherwise.
+      if (write.entityType == 'bill' &&
+          !input.containsKey('payer') &&
+          previous?['payer'] != null &&
+          payerBillTypes.contains(payload['bill_type']) &&
+          (Payer.tryParse(previous!['payer'])?.member == space.userId ||
+              !accountIds(
+                payload,
+              ).any((id) => projection.local[id]?.scopeId == space.userId))) {
+        payload['payer'] = previous['payer'];
       }
     }
     final ops = projection.operations(id);

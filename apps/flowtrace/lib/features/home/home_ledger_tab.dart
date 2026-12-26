@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
-import '../../core/money/currency_catalog.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_reporting.dart';
 import '../../data/preferences/app_preferences.dart';
@@ -13,8 +14,10 @@ import '../calendar/calendar_view.dart';
 import '../entry/entry_preview.dart';
 import '../shared/bill_line.dart';
 import '../shared/category_sums.dart';
+import '../shared/lens_bar.dart';
 import '../shared/period_bar.dart';
 import 'month_pulse.dart';
+import 'people_asks.dart';
 import 'pulse_builder.dart';
 import 'pulse_view.dart';
 
@@ -35,7 +38,7 @@ class HomeLedgerTab extends StatefulWidget {
     required this.app,
     required this.space,
     required this.view,
-    required this.book,
+    required this.lens,
     required this.today,
     required this.month,
     required this.onMonthChanged,
@@ -47,13 +50,14 @@ class HomeLedgerTab extends StatefulWidget {
     required this.syncBadge,
     this.preview,
     this.onImport,
+    this.onManage,
     this.freshIds = const {},
     super.key,
   });
   final AppController app;
   final DataSpace space;
   final LedgerView view;
-  final LedgerEntity book;
+  final LedgerLens lens;
 
   /// 账本时区里的今天（yyyy-MM-dd）。
   final String today;
@@ -64,7 +68,7 @@ class HomeLedgerTab extends StatefulWidget {
   final ValueChanged<LedgerEntity> onDetail;
   final void Function({String? day}) onSearch;
   final void Function(LedgerEntity bill, Offset position) onBillMenu;
-  final VoidCallback? onImport;
+  final VoidCallback? onImport, onManage;
   final Widget syncBadge;
 
   /// 桌面上正在写的那一笔。
@@ -89,6 +93,14 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   bool _calendar = false, _small = false, _steering = false, _pointing = false;
   String? _selectedDay, _filter;
 
+  /// 日子上面的那几条提醒，高度要量了才知道。
+  final _head = GlobalKey();
+  double get _above =>
+      (_head.currentContext?.findRenderObject() as RenderSliver?)
+          ?.geometry
+          ?.scrollExtent ??
+      0;
+
   // Where every block of the phone list starts, to go from the line to a day
   // and back without laying the whole month out.
   List<double> _tops = const [];
@@ -96,10 +108,8 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   MonthPulse? _pulse;
 
   AppPreferences get _prefs => widget.app.preferences.value;
-  Map<String, Object?> get _bookPayload => widget.book.payload;
-  String get _mode => _bookPayload['display_mode'] as String? ?? 'month';
-  String get _currency => _bookPayload['currency'] as String;
-  int get _scale => currencyScales[_currency]!;
+  LedgerLens get _lens => widget.lens;
+  String get _mode => _lens.displayMode;
   bool get _thirds =>
       _mode == 'month' && MediaQuery.sizeOf(context).width >= FlowLayout.thirds;
 
@@ -113,6 +123,22 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   void didUpdateWidget(HomeLedgerTab old) {
     super.didUpdateWidget(old);
     if (old.month != widget.month) _reset();
+    if (!identical(old.lens, widget.lens) &&
+        (!setEquals(old.lens.ids, widget.lens.ids) ||
+            old.lens.currency != widget.lens.currency ||
+            old.lens.who != widget.lens.who)) {
+      _reset();
+      final filter = _filter;
+      if (filter != null && filter != incomeFilter) {
+        _filter = widget.lens.carry(filter, old.lens);
+      }
+    } else if (!identical(old.lens.view, widget.lens.view)) {
+      // A sync can change which book's category stands for the others.
+      final filter = _filter;
+      if (filter != null && filter != incomeFilter) {
+        _filter = widget.lens.carry(filter, old.lens) ?? filter;
+      }
+    }
   }
 
   @override
@@ -151,10 +177,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     if (_mode == 'year') {
       return ('${widget.month.year}-01-01', '${widget.month.year + 1}-01-01');
     }
-    return periodBounds(
-      isoBusinessDate(widget.month),
-      _bookPayload['month_start_day'] as int? ?? 1,
-    );
+    return periodBounds(isoBusinessDate(widget.month), _lens.monthStart);
   }
 
   void _shiftPeriod(int delta) {
@@ -180,17 +203,18 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
 
   // ---------------------------------------------------------------- 数字
 
-  PulseWords get _words => PulseWords(_prefs, _currency, _scale);
+  PulseWords get _words => PulseWords(_prefs, _lens.currency, _lens.scale);
   String _money(BigInt minor) => _words.money(minor);
 
   // ---------------------------------------------------------------- 分类
 
   bool _fits(LedgerEntity bill) => switch (_filter) {
     null => true,
-    incomeFilter => bill.brief.billType == 'income',
+    incomeFilter => bill.brief.billType == 'income' && _lens.adds(bill),
     final root =>
       bill.brief.billType == 'expense' &&
-          widget.view.rootCategory(bill.brief.category) == root,
+          _lens.adds(bill) &&
+          _lens.root(bill.brief.category) == root,
   };
 
   String _categoryName(String id) => widget.view.categoryName(id);
@@ -243,10 +267,9 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
 
   @override
   Widget build(BuildContext context) {
-    final book = widget.book;
     final all = [
       for (final bill in widget.view.bills)
-        if (bill.brief.book == book.id) bill,
+        if (_lens.covers(bill)) bill,
     ];
     final (start, end) = _period(all);
     final bills = [
@@ -261,7 +284,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
       builder: (context, preview, _) => PulseBuilder(
         app: widget.app,
         space: widget.space,
-        book: book,
+        lens: _lens,
         start: start,
         end: end,
         today: widget.today,
@@ -270,7 +293,10 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
         filter: _filter,
         builder: (context, state) {
           var pulse = state.pulse;
-          if (preview != null && pulse != null && _filter == null) {
+          if (preview != null &&
+              pulse != null &&
+              _filter == null &&
+              _lens.adding.contains(preview.book)) {
             pulse = preview.on(pulse);
           }
           _pulse = pulse;
@@ -328,10 +354,10 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
               child: _calendar && _mode == 'month'
                   ? _plain(_calendarView(context, shown, state.report))
                   : shown.isEmpty && preview == null
-                  ? _plain([_empty()])
+                  ? _plain([?_asks(state), _empty()])
                   : _thirds
-                  ? _columns(context, shown, pulse, preview)
-                  : _days(context, shown, pulse),
+                  ? _columns(context, shown, state, pulse, preview)
+                  : _days(context, shown, state, pulse),
             ),
           ),
         ),
@@ -362,9 +388,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   }
 
   Widget _empty() {
-    final imported = widget.view.bills.any(
-      (b) => b.brief.book == widget.book.id,
-    );
+    final imported = widget.view.bills.any(_lens.covers);
     if (_filter != null) {
       return FtEmpty(
         title:
@@ -387,7 +411,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
 
   // ---------------------------------------------------------------- 顶部
 
-  Widget _periodBar() {
+  Widget _periodBar({bool tight = false}) {
     final canMove = _mode != 'all';
     final atEnd =
         _mode == 'month' &&
@@ -403,6 +427,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
       note: otherYear ? '${widget.month.year}' : null,
       pickKey: const Key('home-period'),
       arrows: canMove,
+      tight: tight,
       back: _mode == 'year' ? '上一年' : '上个月',
       next: _mode == 'year' ? '下一年' : '下个月',
       onPick: widget.onPickPeriod,
@@ -488,6 +513,9 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                   },
                 ),
               );
+        final choices = LensChoices.useful(_lens) && _prefs.showHomeSummary
+            ? LensChoices(app: widget.app, lens: _lens)
+            : null;
         final trace = !showTrace
             ? null
             : KeyedSubtree(
@@ -553,7 +581,19 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                   if (figure != null)
                     Padding(
                       padding: EdgeInsets.fromLTRB(x, 2, x, 0),
-                      child: figure,
+                      child: choices == null
+                          ? figure
+                          : Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(child: figure),
+                                const SizedBox(width: FlowSpace.x5),
+                                Transform.translate(
+                                  offset: const Offset(11, 0),
+                                  child: choices,
+                                ),
+                              ],
+                            ),
                     ),
                 ],
               ),
@@ -570,12 +610,25 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                 height: 48,
                 child: Row(
                   children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _periodBar(),
+                    if (LensName.useful(widget.view)) ...[
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: LensName(
+                            app: widget.app,
+                            view: widget.view,
+                            onManage: widget.onManage,
+                          ),
+                        ),
                       ),
-                    ),
+                      _periodBar(tight: true),
+                    ] else
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _periodBar(),
+                        ),
+                      ),
                     widget.syncBadge,
                     ..._actions(),
                   ],
@@ -592,6 +645,17 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                   Padding(
                     padding: EdgeInsets.fromLTRB(x, mix(6, 0), x, 0),
                     child: figure,
+                  ),
+                if (choices != null)
+                  ClipRect(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: 1 - small,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: x - 11),
+                        child: choices,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -631,7 +695,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
           id: state.id ?? '',
           pulse: pulse,
           words: _words,
-          budget: _prefs.showHomeBudget && _filter == null,
+          budget: _prefs.showHomeBudget && _filter == null && _lens.plain,
           yearly: _mode != 'month',
           before: _beforeTitle,
           height: height,
@@ -686,7 +750,13 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
       );
     }
     if (preview != null) {
-      return (spent, _money(pulse.sum), _words.draft(pulse, preview));
+      return (
+        spent,
+        _money(pulse.sum),
+        _lens.adding.contains(preview.book)
+            ? _words.draft(pulse, preview, rooms: state.rooms)
+            : '记到「${widget.view.find('book', preview.book)?.name ?? ''}」',
+      );
     }
     final left = _prefs.showHomeBudget ? pulse.left : null;
     final parts = <String>[];
@@ -741,7 +811,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     if (index < 0) index = _dates.length - 1;
     final position = _scroll.position, max = position.maxScrollExtent;
     if (max <= 0) return;
-    final middle = (_tops[index] + _tops[index + 1]) / 2;
+    final middle = _above + (_tops[index] + _tops[index + 1]) / 2;
     _steering = true;
     _scroll.jumpTo(
       (middle / (1 + position.viewportDimension / max)).clamp(0.0, max),
@@ -767,7 +837,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     }
     // The reading point moves from the top of the screen to the bottom, so the
     // first and the last day can both be reached.
-    final probe = top + top / max * position.viewportDimension;
+    final probe = top + top / max * position.viewportDimension - _above;
     String? day;
     for (var i = 0; i < _dates.length && _tops[i] <= probe; i++) {
       day = _dates[i] ?? day;
@@ -791,20 +861,41 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   }
 
   /// 月底之前剩下的日子。
-  Widget? _ahead(MonthPulse? pulse, {bool dense = false}) {
+  Widget? _ahead(PulseState state, MonthPulse? pulse, {bool dense = false}) {
     if (pulse == null ||
         !_prefs.showHomeBudget ||
         _filter != null ||
         _mode != 'month' ||
         !pulse.running ||
         pulse.upto >= pulse.slots ||
-        pulse.left == null) {
+        (pulse.left == null && state.rooms.isEmpty)) {
       return null;
     }
     final t = context.ft;
+    String rest() {
+      if (_prefs.hideAmounts) return '预算金额已隐藏';
+      final rooms = state.rooms;
+      if (rooms.length > 1) {
+        // Budgets of different books are never added together.
+        return [
+          '还能花',
+          for (final room in rooms)
+            '${room.book.name} '
+                '${room.left > BigInt.zero ? _words.short(room.left) : '用完了'}',
+        ].join('　');
+      }
+      final left = rooms.isEmpty ? pulse.left! : rooms.single.left;
+      final of = rooms.isEmpty || _lens.one != null
+          ? ''
+          : rooms.single.book.name;
+      final days = BigInt.from(pulse.slots - pulse.upto);
+      return left <= BigInt.zero
+          ? '$of预算已经用完了'
+          : '$of还能花 ${_money(left)}，每天 ${_words.short(left ~/ days)} 左右';
+    }
+
     final from = businessDate(pulse.starts[pulse.upto]).day;
     final to = businessDate(pulse.starts.last).day;
-    final daily = pulse.daily;
     return FtDayBlock(
       key: const Key('home-budget-card'),
       day: from == to ? '$to' : '$from–$to',
@@ -816,11 +907,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              _prefs.hideAmounts
-                  ? '预算金额已隐藏'
-                  : daily == null
-                  ? '预算已经用完了'
-                  : '还能花 ${_money(pulse.left!)}，每天 ${_words.short(daily)} 左右',
+              rest(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: FlowText.bodySmall.copyWith(color: t.ink2),
@@ -834,10 +921,12 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   Widget _days(
     BuildContext context,
     List<LedgerEntity> bills,
+    PulseState state,
     MonthPulse? pulse,
   ) {
     final days = _group(bills);
-    final ahead = _ahead(pulse);
+    final ahead = _ahead(state, pulse);
+    final asks = _asks(state);
     final heights = [
       if (ahead != null) FtDayBlock.heightOf(context, 1),
       for (final day in days) FtDayBlock.heightOf(context, day.bills.length),
@@ -846,21 +935,48 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     _tops = [0, for (final height in heights) at += height];
     _dates = [if (ahead != null) null, for (final day in days) day.date];
     final first = ahead == null ? 0 : 1;
-    return ListView.builder(
+    return CustomScrollView(
       key: const Key('home-transactions-list'),
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: _listPadding,
-      itemCount: heights.length,
-      itemExtentBuilder: (index, _) =>
-          index < heights.length ? heights[index] : null,
-      itemBuilder: (context, index) {
-        if (index < first) return ahead;
-        final day = days[index - first];
-        return _day(day, last: index == heights.length - 1);
-      },
+      slivers: [
+        SliverToBoxAdapter(key: _head, child: asks),
+        SliverPadding(
+          padding: _listPadding,
+          sliver: SliverVariedExtentList.builder(
+            itemCount: heights.length,
+            itemExtentBuilder: (index, _) =>
+                index < heights.length ? heights[index] : null,
+            itemBuilder: (context, index) {
+              if (index < first) return ahead;
+              final day = days[index - first];
+              return _day(day, last: index == heights.length - 1);
+            },
+          ),
+        ),
+      ],
     );
   }
+
+  /// 列表最上面的提醒：哪几本账没算进来，别人替我记了什么。
+  Widget? _asks(PulseState state) => _filter != null
+      ? null
+      : PeopleAsks(
+          app: widget.app,
+          space: widget.space,
+          view: widget.view,
+          lens: _lens,
+          first: [
+            if (state.missing.isNotEmpty)
+              FtAsk(
+                key: const Key('home-missing'),
+                text:
+                    '${state.missing.map((book) => book.name).join('、')}'
+                    '还没核对完，没算进来',
+                onTap: () => Navigator.pushNamed(context, '/sync'),
+              ),
+          ],
+        );
 
   Widget _day(_Day day, {bool last = false}) {
     final open = day.date == _openEnd;
@@ -887,6 +1003,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
   Widget _columns(
     BuildContext context,
     List<LedgerEntity> bills,
+    PulseState state,
     MonthPulse? pulse,
     EntryPreview? preview,
   ) {
@@ -894,7 +1011,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     final t = context.ft;
     final (start, end) = periodBounds(
       isoBusinessDate(widget.month),
-      _bookPayload['month_start_day'] as int? ?? 1,
+      _lens.monthStart,
     );
     final first = businessDate(start);
     String after(int days) => isoBusinessDate(
@@ -944,7 +1061,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
           pulse == null || pulse.starts[pulse.upto - 1].compareTo(from) >= 0;
       final ends =
           pulse != null && pulse.starts[pulse.upto - 1].compareTo(to) < 0;
-      final ahead = reached && ends ? _ahead(pulse, dense: true) : null;
+      final ahead = reached && ends ? _ahead(state, pulse, dense: true) : null;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1017,24 +1134,23 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
       key: const Key('home-transactions-list'),
       controller: _scroll,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        FlowSpace.page(context),
-        0,
-        FlowSpace.page(context),
-        FlowSpace.x12,
-      ),
+      padding: const EdgeInsets.only(bottom: FlowSpace.x12),
       children: [
-        ValueListenableBuilder<int?>(
-          valueListenable: _mark,
-          builder: (context, mark, _) => Row(
-            key: const Key('home-desktop-panes'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var i = 0; i < 3; i++) ...[
-                if (i > 0) const SizedBox(width: 44),
-                Expanded(child: column(i, mark)),
+        ?_asks(state),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: FlowSpace.page(context)),
+          child: ValueListenableBuilder<int?>(
+            valueListenable: _mark,
+            builder: (context, mark, _) => Row(
+              key: const Key('home-desktop-panes'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < 3; i++) ...[
+                  if (i > 0) const SizedBox(width: 44),
+                  Expanded(child: column(i, mark)),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -1046,7 +1162,10 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     view: widget.view,
     bill: bill,
     preferences: _prefs,
-    currency: _currency,
+    currency: _lens.currency,
+    faint: _lens.faint(bill),
+    place: _lens.place(bill),
+    people: widget.app.people.of(widget.view, widget.space),
     fresh: widget.freshIds.contains(bill.id),
     dense: dense,
     onTap: () => widget.onDetail(bill),
@@ -1061,7 +1180,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     ReportResult? report,
   ) {
     final t = context.ft;
-    final monthStart = _bookPayload['month_start_day'] as int? ?? 1;
+    final monthStart = _lens.monthStart;
     final (start, end) = periodBounds(
       isoBusinessDate(widget.month),
       monthStart,

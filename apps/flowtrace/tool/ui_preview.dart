@@ -13,6 +13,8 @@ import 'package:flowtrace/data/local/local_repository.dart';
 import 'package:flowtrace/data/sync/sync_store.dart';
 import 'package:flowtrace/features/identity/identity_controller.dart';
 
+import 'made_up_people.dart';
+import 'made_up_world.dart';
 import 'preview_host_native.dart'
     if (dart.library.js_interop) 'preview_host_web.dart';
 import 'preview_server.dart';
@@ -173,7 +175,18 @@ Future<void> main(List<String> args) async {
   }
   final database = AppDatabase(await openPreviewDatabase(run));
   // who=in: signed in to a made-up server; who=out: the sign-in page.
+  // people=on (with who=in): five books kept with made-up people.
   final who = options['who'];
+  final world = who == 'in' && options['people'] == 'on'
+      ? MadeUpWorld(
+          database,
+          DataSpace(
+            server: ServerAddress.parse('https://flowtrace.example.test'),
+            serverInstanceId: PreviewServer.instance,
+            userId: MadeUp.me,
+          ),
+        )
+      : null;
   final AppController app;
   if (who == 'in' || who == 'out') {
     final address = ServerAddress.parse('https://flowtrace.example.test');
@@ -182,6 +195,15 @@ Future<void> main(List<String> args) async {
       epoch: _id(3),
       bookId: _id(10),
       web: kIsWeb,
+      books: world == null
+          ? null
+          : [
+              (MadeUp.home, '日常', 'CNY', false),
+              (MadeUp.deco, '装修', 'CNY', true),
+              (MadeUp.flat, '合租', 'CNY', true),
+              (MadeUp.trip, '国庆旅行', 'CNY', true),
+              (MadeUp.kyoto, '京都旅行', 'JPY', false),
+            ],
     );
     final identity = IdentityController(
       repository: LocalRepository(database),
@@ -189,7 +211,13 @@ Future<void> main(List<String> args) async {
       vault: PreviewVault(),
       csrfReader: () => 'synthetic-preview-csrf',
     );
-    app = AppController(database, identity: identity);
+    app = AppController(
+      database,
+      identity: identity,
+      peopleSource: world == null
+          ? null
+          : MadeUpPeople(world, pause: const Duration(milliseconds: 1600)),
+    );
     await app.setServerAddress(address.toString());
     await identity.configure(address);
     if (who == 'in') {
@@ -230,6 +258,9 @@ Future<void> main(List<String> args) async {
   await app.labs.setGlass(options['glass'] != 'off');
   await app.labs.setSteady(options['steady'] != 'off');
   await app.protection.initialize();
+  if (world != null && (await app.ledger.read(space)).books.isEmpty) {
+    await world.seed();
+  }
   if (space.verified && (await app.ledger.read(space)).books.isEmpty) {
     final now = DateTime.now();
     String day(int n) =>
@@ -324,10 +355,10 @@ Future<void> main(List<String> args) async {
       );
     }
     // 另外三本，书架上才看得出厚薄。
-    for (final (b, (name, count)) in [
-      ('装修', 61),
-      ('旅行', 38),
-      ('爸妈家', 19),
+    for (final (b, (name, count, currency)) in [
+      ('装修', 61, 'CNY'),
+      ('京都旅行', 38, 'JPY'),
+      ('爸妈家', 19, 'CNY'),
     ].indexed) {
       await app.ledger.save(
         space,
@@ -336,7 +367,7 @@ Future<void> main(List<String> args) async {
         scopeId: space.userId,
         payload: {
           'name': name,
-          'currency': 'CNY',
+          'currency': currency,
           'timezone': 'Asia/Shanghai',
           'month_start_day': 1,
           'show_assets': true,
@@ -352,7 +383,11 @@ Future<void> main(List<String> args) async {
           payload: {
             'book_id': _id(130 + b),
             'bill_type': 'expense',
-            'money': money('${1200 + (i * 7919) % 90000}'),
+            'money': {
+              'currency': currency,
+              'currency_scale': currency == 'JPY' ? 0 : 2,
+              'amount_minor': '${1200 + (i * 7919) % 90000}',
+            },
             'business_date': on.toIso8601String().substring(0, 10),
             'business_timezone': 'Asia/Shanghai',
             'note': name,
@@ -389,6 +424,20 @@ Future<void> main(List<String> args) async {
         );
       }
     }
+    await app.ledger.save(
+      space,
+      entityType: 'budget',
+      entityId: _id(121),
+      scopeId: _id(130),
+      payload: {
+        'period_start': day(1),
+        'period_end_exclusive':
+            '${DateTime(now.year, now.month + 1).year}-${DateTime(now.year, now.month + 1).month.toString().padLeft(2, '0')}-01',
+        'total': money('900000'),
+        'categories': const [],
+        'carry_forward': false,
+      },
+    );
     await app.ledger.save(
       space,
       entityType: 'budget',

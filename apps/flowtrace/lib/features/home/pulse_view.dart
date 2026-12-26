@@ -7,6 +7,7 @@ import '../../ui/ui.dart';
 import '../entry/entry_preview.dart';
 import '../shared/money_format.dart';
 import 'month_pulse.dart';
+import 'pulse_builder.dart';
 
 /// 顶部那句话里的数怎么写。流水页和记一笔用同一套。
 final class PulseWords {
@@ -31,16 +32,29 @@ final class PulseWords {
       left >= BigInt.zero ? '预算还剩 ${money(left)}' : '超出预算 ${money(-left)}';
 
   /// 正在记的这笔会让这个月变成什么样。[pulse] 已经把它算进去了。
-  String draft(MonthPulse pulse, EntryPreview draft) {
-    final left = preferences.showHomeBudget ? pulse.left : null;
+  ///
+  /// 看几本账时用 [rooms] 里那一本的预算，并写出是哪一本。
+  String draft(
+    MonthPulse pulse,
+    EntryPreview draft, {
+    List<PulseRoom> rooms = const [],
+  }) {
+    if (draft.says case final says?) return says;
+    final room = rooms.where((room) => room.book.id == draft.book).firstOrNull;
+    final left = !preferences.showHomeBudget
+        ? null
+        : room == null
+        ? pulse.left
+        : draft.after(room.left, room.start, room.end);
+    final of = rooms.length > 1 && room != null ? room.book.name : '';
     return switch (draft.type) {
       'income' => '收入不算在花销里',
       'expense' =>
         left == null
             ? ''
             : draft.spent > BigInt.zero
-            ? '记完这笔，${remains(left)}'
-            : remains(left),
+            ? '记完这笔，$of${remains(left)}'
+            : '$of${remains(left)}',
       _ => '转账不算在花销里',
     };
   }

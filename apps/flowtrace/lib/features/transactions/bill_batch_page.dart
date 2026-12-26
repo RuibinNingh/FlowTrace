@@ -7,6 +7,7 @@ import '../../core/config/data_space.dart';
 import '../../core/money/money.dart';
 import '../../data/ledger/ledger_batch.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../data/people/bill_people.dart';
 import '../../domain/search/note_text.dart';
 
 class BillBatchPage extends StatefulWidget {
@@ -54,6 +55,36 @@ class _BillBatchPageState extends State<BillBatchPage> {
     super.dispose();
   }
 
+  /// 所选的都归别人管时，日期和统计这些不出现。
+  bool _notesOnly(LedgerView view) {
+    final people = widget.app.people.of(view, widget.space);
+    return widget.ids.every((id) {
+      final bill = view.find('bill', id);
+      return bill != null && people.reach(bill) != BillReach.all;
+    });
+  }
+
+  /// 这次真的能改的几笔；归别人管的先挑出去。
+  Set<String> _within(LedgerView view) {
+    final people = widget.app.people.of(view, widget.space);
+    final all =
+        _action == BillBatchAction.delete ||
+        _timeMode != 'unchanged' ||
+        _statistics != null ||
+        _budget != null;
+    return {
+      for (final id in widget.ids)
+        if (view.find('bill', id) case final bill?)
+          if (_action == BillBatchAction.copy ||
+              switch (people.reach(bill)) {
+                BillReach.all => true,
+                BillReach.notes => !all,
+                BillReach.none => false,
+              })
+            id,
+    };
+  }
+
   BillBatchPatch _patch() => BillBatchPatch(
     removeAttachments: _removeAttachments,
     categoryId: _category == 'unchanged'
@@ -89,7 +120,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
         : BillChange.set(_budget!),
   );
 
-  Future<void> _preview() async {
+  Future<void> _preview(Set<String> ids) async {
     if (_busy || !_current) return;
     FocusScope.of(context).unfocus();
     setState(() {
@@ -100,7 +131,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
       final service = LedgerBatchService(widget.app.ledger);
       final preview = await service.preview(
         widget.space,
-        ids: widget.ids,
+        ids: ids,
         action: _action,
         patch: _patch(),
       );
@@ -120,7 +151,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
               final visible =
                   _current &&
                   view != null &&
-                  widget.ids.every((id) => view.find('bill', id) != null);
+                  ids.every((id) => view.find('bill', id) != null);
               return AlertDialog(
                 title: Text('核对${preview.items.length}笔账单'),
                 content: SizedBox(
@@ -289,7 +320,7 @@ class _BillBatchPageState extends State<BillBatchPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.app,
+    animation: Listenable.merge([widget.app, widget.app.people]),
     builder: (context, _) => Scaffold(
       appBar: FtTopBar(title: '批量维护 · ${widget.ids.length} 笔'),
       body: !_current
@@ -304,6 +335,8 @@ class _BillBatchPageState extends State<BillBatchPage> {
                 if (widget.ids.any((id) => view.find('bill', id) == null)) {
                   return const Center(child: Text('选择中有记录已删除或无权访问，请返回重新选择。'));
                 }
+                final ids = _within(view), notesOnly = _notesOnly(view);
+                final skipped = widget.ids.length - ids.length;
                 return AbsorbPointer(
                   absorbing: _busy,
                   child: Align(
@@ -403,30 +436,36 @@ class _BillBatchPageState extends State<BillBatchPage> {
                                     ),
                                 ],
                               ),
-                            const SizedBox(height: 16),
-                            _mode('日期与时间', _timeMode, (v) => _timeMode = v),
-                            if (_timeMode == 'set') ...[
-                              const SizedBox(height: 12),
-                              TextField(
-                                controller: _date,
-                                decoration: const InputDecoration(
-                                  labelText: '业务日期',
-                                  hintText: 'YYYY-MM-DD，留空保留原日期',
+                            if (!notesOnly) ...[
+                              const SizedBox(height: 16),
+                              _mode('日期与时间', _timeMode, (v) => _timeMode = v),
+                              if (_timeMode == 'set') ...[
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _date,
+                                  decoration: const InputDecoration(
+                                    labelText: '业务日期',
+                                    hintText: 'YYYY-MM-DD，留空保留原日期',
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 12),
-                              TextField(
-                                controller: _time,
-                                decoration: const InputDecoration(
-                                  labelText: '当地时间',
-                                  hintText: 'HH:mm:ss，留空保留原时间',
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _time,
+                                  decoration: const InputDecoration(
+                                    labelText: '当地时间',
+                                    hintText: 'HH:mm:ss，留空保留原时间',
+                                  ),
                                 ),
+                              ],
+                              const SizedBox(height: 16),
+                              _flag(
+                                '收支统计',
+                                _statistics,
+                                (v) => _statistics = v,
                               ),
+                              const SizedBox(height: 16),
+                              _flag('预算', _budget, (v) => _budget = v),
                             ],
-                            const SizedBox(height: 16),
-                            _flag('收支统计', _statistics, (v) => _statistics = v),
-                            const SizedBox(height: 16),
-                            _flag('预算', _budget, (v) => _budget = v),
                             FtSwitchItem(
                               title: '移除所选账单的图片',
                               subtitle: '保留本机原图',
@@ -436,12 +475,29 @@ class _BillBatchPageState extends State<BillBatchPage> {
                             ),
                           ],
                           const SizedBox(height: 24),
+                          if (skipped > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: FlowSpace.x3,
+                              ),
+                              child: Text(
+                                ids.isEmpty
+                                    ? '这些都归别人管，不能这样改。'
+                                    : '有 $skipped 笔归别人管，会跳过。',
+                                key: const Key('batch-skipped'),
+                                style: FlowText.caption.copyWith(
+                                  color: context.ft.ink2,
+                                ),
+                              ),
+                            ),
                           if (_error != null)
                             FtBanner(message: _error!, danger: true),
                           FtButton(
                             '预览作用范围',
                             key: const Key('preview-bill-batch'),
-                            onPressed: _busy ? null : _preview,
+                            onPressed: _busy || ids.isEmpty
+                                ? null
+                                : () => _preview(ids),
                             expand: true,
                           ),
                         ],

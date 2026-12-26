@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'flow_tokens.dart';
+import 'ft_drop.dart';
 import 'ft_glass.dart';
 
 /// 表单里的一格：上面是名字，下面是现在的值。没填时显示浅色的 [empty]。
@@ -13,6 +14,7 @@ class FtCell extends StatelessWidget {
     this.empty = '',
     this.active = false,
     this.trailing,
+    this.locked = false,
     super.key,
   });
   final String label, empty;
@@ -22,6 +24,9 @@ class FtCell extends StatelessWidget {
   final bool active;
   final Widget? trailing;
   final VoidCallback? onTap;
+
+  /// 这次用不着填，只剩一个框；[empty] 写明为什么。
+  final bool locked;
 
   /// 一格的高度，跟着系统字号变。
   static double heightOf(BuildContext context) =>
@@ -38,6 +43,7 @@ class FtCell extends StatelessWidget {
       onTap: onTap,
       child: _Plot(
         focused: active,
+        hollow: locked,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(FlowRadius.control + 2),
@@ -267,27 +273,138 @@ class _FtInputCellState extends State<FtInputCell> {
 
 /// 格子的底：淡墨色，正在用的那格有一圈强调色。
 class _Plot extends StatelessWidget {
-  const _Plot({required this.focused, required this.child});
-  final bool focused;
+  const _Plot({
+    required this.focused,
+    required this.child,
+    this.hollow = false,
+  });
+  final bool focused, hollow;
   final Widget child;
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
     final shape = BorderRadius.circular(FlowRadius.control + 2);
     return Material(
-      color: _cellOf(context),
-      borderRadius: shape,
-      clipBehavior: Clip.antiAlias,
+      type: hollow ? MaterialType.transparency : MaterialType.canvas,
+      color: hollow ? null : _cellOf(context),
+      borderRadius: hollow ? null : shape,
+      clipBehavior: hollow ? Clip.none : Clip.antiAlias,
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: shape,
           border: Border.all(
-            color: focused ? t.accent : t.accent.withValues(alpha: 0),
-            width: 1.5,
+            color: focused
+                ? t.accent
+                : hollow
+                ? t.line
+                : t.accent.withValues(alpha: 0),
+            width: hollow && !focused ? 1 : 1.5,
           ),
         ),
         child: child,
+      ),
+    );
+  }
+}
+
+/// 占满一行的格子：名字在左，右边几个常用的直接点，其余的点 [more] 去选。
+/// 用于“谁付的”。
+class FtChoiceCell<T extends Object> extends StatelessWidget {
+  const FtChoiceCell({
+    required this.label,
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    this.more,
+    this.onMore,
+    this.moreKey,
+    this.active = false,
+    super.key,
+  });
+  final String label;
+  final List<FtOption<T>> options;
+  final T? selected;
+  final ValueChanged<T>? onSelected;
+  final String? more;
+  final VoidCallback? onMore;
+  final Key? moreKey;
+
+  /// 这一格的选择板正打开着。
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.ft;
+    Widget chip(String text, bool on, VoidCallback? tap, {Key? key}) =>
+        Semantics(
+          button: true,
+          selected: on,
+          child: Material(
+            key: key,
+            type: on ? MaterialType.canvas : MaterialType.transparency,
+            color: on ? t.pick : null,
+            borderRadius: on ? BorderRadius.circular(FlowRadius.pill) : null,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(FlowRadius.pill),
+              onTap: tap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 38, minWidth: 42),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 13),
+                  child: Center(
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: FlowText.body.copyWith(
+                        color: on ? t.picked : t.ink,
+                        fontWeight: on ? FontWeight.w600 : null,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    return _Plot(
+      focused: active,
+      child: SizedBox(
+        height: FtCell.heightOf(context),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 6, 0),
+          child: Row(
+            children: [
+              Text(label, style: FlowText.captionSmall.copyWith(color: t.ink2)),
+              const SizedBox(width: FlowSpace.x2),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  spacing: 2,
+                  children: [
+                    for (final option in options)
+                      Flexible(
+                        child: chip(
+                          option.label,
+                          option.value == selected,
+                          onSelected == null
+                              ? null
+                              : () => onSelected!(option.value),
+                          key: option.key,
+                        ),
+                      ),
+                    if (more case final more?)
+                      chip(more, false, onMore, key: moreKey),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

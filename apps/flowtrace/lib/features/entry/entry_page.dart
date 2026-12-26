@@ -10,6 +10,7 @@ import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
 import '../../core/money/currency_catalog.dart';
 import '../../core/money/money.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_batch.dart';
 import '../shared/bill_undo.dart';
@@ -18,6 +19,9 @@ import '../../data/assets/asset_config_store.dart';
 import '../../data/ledger/ledger_validation.dart' show ordinaryFundAccountKinds;
 import '../../data/attachments/attachment_transfer.dart';
 import '../../data/sync/snapshot_protocol.dart' show canonicalSyncJson;
+import '../../data/people/bill_people.dart';
+import '../../data/people/people_source.dart';
+import '../../domain/attribution/attribution.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/ledger/postings.dart';
 import '../../domain/assets/asset_config.dart';
@@ -76,7 +80,10 @@ class EntryPage extends StatefulWidget {
 }
 
 class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
-  late final Stream<LedgerView> _stream;
+  late Stream<LedgerView> _stream;
+
+  /// 记到哪一本。
+  late String _bookId = widget.bookId;
   late final TextEditingController _note,
       _fee,
       _discount,
@@ -101,6 +108,23 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       _dirty = false,
       _allowPop = false;
   String? _error;
+
+  /// 谁付的；改一笔没写付款人的旧账时是 null。[_payerWas] 是打开时的样子，没变就
+  /// 不提交。
+  Payer? _payer, _payerWas;
+  bool _payerRead = false;
+
+  /// “不计入”是因为别人替我付才打开的，换回我付时一起关掉。
+  bool _gift = false;
+
+  /// 换成别人付以前选的账户，换回来时放回去。
+  String? _accountKept;
+
+  /// 要还给某人的账户，还没有这个账户时和账单一起写进去。
+  ({String id, String name})? _owed;
+
+  /// 换账本以后，没能带过去的分类和标签；改了别的就不再提。
+  String? _lost;
   late String _entityId;
   String? _editingBaseRevision;
   late bool _isEditing;
@@ -151,12 +175,11 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       !widget.app.switchingSpace;
   String get _timezone =>
       _entryTimezone ??
-      _latest?.find('book', widget.bookId)?.payload['timezone'] as String? ??
+      _latest?.find('book', _bookId)?.payload['timezone'] as String? ??
       'Asia/Shanghai';
   bool get _showAssets =>
       (_preferences.assetsEnabled &&
-          _latest?.find('book', widget.bookId)?.payload['show_assets'] ==
-              true) ||
+          _latest?.find('book', _bookId)?.payload['show_assets'] == true) ||
       _retainedFields.contains('assets') ||
       _account != null ||
       _from != null ||
@@ -190,22 +213,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     widget.app.preferences.addListener(_privacyChanged);
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
-    _stream = widget.app.ledger
-        .watch(widget.space, query: LedgerQuery(bookId: widget.bookId))
-        .asyncMap((view) async {
-          try {
-            final snapshot = await AssetConfigStore(
-              widget.app.repository,
-            ).readSection(widget.space, AssetConfigSection.preferences);
-            _preferredCurrencies =
-                snapshot?.preferences?.enabledCodes ?? const ['CNY'];
-          } on DomainError {
-            // A new local-only or recovering space still retains its original
-            // currency choices. Preferences never authorize or reinterpret money.
-            _preferredCurrencies = const ['CNY'];
-          }
-          return view;
-        });
+    _stream = _watch();
     final payload =
         widget.draft?.payload ??
         widget.existing?.editablePayload ??
@@ -381,8 +389,26 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     }
   }
 
+  Stream<LedgerView> _watch() => widget.app.ledger
+      .watch(widget.space, query: LedgerQuery(bookId: _bookId))
+      .asyncMap((view) async {
+        try {
+          final snapshot = await AssetConfigStore(
+            widget.app.repository,
+          ).readSection(widget.space, AssetConfigSection.preferences);
+          _preferredCurrencies =
+              snapshot?.preferences?.enabledCodes ?? const ['CNY'];
+        } on DomainError {
+          // A new local-only or recovering space still retains its original
+          // currency choices. Preferences never authorize or reinterpret money.
+          _preferredCurrencies = const ['CNY'];
+        }
+        return view;
+      });
+
   void _changed() {
     _dirty = true;
+    _lost = null;
     ++_editVersion;
     _draftTimer?.cancel();
     _draftTimer = Timer(const Duration(milliseconds: 350), _autoSave);
@@ -469,7 +495,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       if (validate) rethrow;
       amount = Money(_currency, currencyScales[_currency]!, BigInt.one);
     }
-    final book = _latest?.find('book', widget.bookId);
+    final book = _latest?.find('book', _bookId);
     if (validate && (book == null || !_latest!.writable)) {
       throw const DomainError('ledger.read_only');
     }
@@ -507,7 +533,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     final result = <String, Object?>{
       'bill_type': _type,
       'money': amount.toJson(),
-      'book_id': widget.bookId,
+      'book_id': _bookId,
       'business_date': _day,
       'business_timezone': _timezone,
       'occurred_at': null,
@@ -540,6 +566,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       result['business_date'] = isoBusinessDate(resolved);
     }
     if (!validate) {
+      if (_payer case final payer?) result['payer'] = payer.toJson();
       result['account_id'] = _account;
       result['from_account_id'] = _from;
       result['to_account_id'] = _to;
@@ -660,6 +687,10 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     if (validate && _note.text.length > 2000) {
       throw const DomainError('bill.note_too_long');
     }
+    if (_payer case final payer?
+        when _asksPayer && (!_isEditing || payer != _payerWas)) {
+      result['payer'] = payer.toJson();
+    }
     return result;
   }
 
@@ -677,7 +708,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     try {
       _draftId = await widget.app.ledger.saveDraft(
         widget.space,
-        bookId: widget.bookId,
+        bookId: _bookId,
         draftId: _draftId,
         payload: _payload(validate: false),
         ui: {
@@ -698,6 +729,10 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
           if (_editingBaseRevision != null)
             'editing_base_revision': _editingBaseRevision,
           'entry_entity_id': _entityId,
+          if (_payerWas case final was?) 'payer_was': was.toJson(),
+          if (_gift) 'gift': true,
+          if (_owed case final owed?)
+            'owed': {'id': owed.id, 'name': owed.name},
           if (_createdTags.isNotEmpty)
             'new_tags': {
               for (final MapEntry(:key, :value) in _createdTags.entries)
@@ -797,9 +832,10 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       payload['tag_ids'] = tagIds;
       final operation = (await app.ledger.saveBatch(space, [
         ...tagWrites,
+        ?_owedWrite(),
         LedgerWrite(
           entityType: 'bill',
-          scopeId: widget.bookId,
+          scopeId: _bookId,
           entityId: _entityId,
           baseRevision: _editingBaseRevision,
           payload: payload,
@@ -811,6 +847,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       }
       if (!mounted || !_current) return;
       _dirty = false;
+      if (!_isEditing) unawaited(app.lens.wrote(_bookId));
       if (!_isEditing) {
         showBillUndo(
           context,
@@ -839,6 +876,8 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
           _attachments = [];
           _tags = tagIds.toSet();
           _createdTags.clear();
+          _owed = null;
+          _paidBy(Payer.member(widget.space.userId));
           _dirty = false;
         });
         if (FlowLayout.isWide(context)) _amountFocus.requestFocus();
@@ -871,6 +910,193 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     }
   }
 
+  // ---------- 谁付的 ----------
+
+  /// 服务器会记谁付的，而且这种账有付款人。
+  bool get _asksPayer =>
+      payerBillTypes.contains(_type) &&
+      widget.app.people.has(PeopleFeature.attribution);
+
+  BillPeople _peopleOf(LedgerView view) =>
+      widget.app.people.of(view, widget.space);
+
+  Payer get _me => Payer.member(widget.space.userId);
+
+  /// 明确写了不是我付的（包括“先不写”）。
+  bool get _othersPaid => _asksPayer && _payer != null && _payer != _me;
+
+  bool _giftBy(Payer? payer) =>
+      payer?.person != null &&
+      _type == 'expense' &&
+      _latest != null &&
+      !_peopleOf(_latest!).shared(_bookId);
+
+  void _readPayer(LedgerView view) {
+    if (_payerRead) return;
+    _payerRead = true;
+    final draft = widget.draft, existing = widget.existing;
+    _payerWas = draft == null
+        ? existing == null
+              ? null
+              : _peopleOf(view).payer(existing)
+        : Payer.tryParse(draft.ui['payer_was']);
+    _payer =
+        Payer.tryParse(draft?.payload['payer']) ??
+        (_isEditing ? _payerWas : _me);
+    _gift = draft == null
+        ? _isEditing && _giftBy(_payer) && _excludeStats && _excludeBudget
+        : draft.ui['gift'] == true;
+    if (draft?.ui['owed'] case {
+      'id': final String id,
+      'name': final String name,
+    }) {
+      _owed = (id: id, name: name);
+    }
+  }
+
+  /// 不是我付的，就不动我的账户；自己的账本里别人替我付，默认不算我花的。
+  void _paidBy(Payer payer) {
+    if (_asksPayer && payer != _me) {
+      _accountKept ??= _account;
+      _account = null;
+    } else {
+      _account ??= _accountKept;
+      _accountKept = null;
+    }
+    _payer = payer;
+    final gift = _giftBy(payer);
+    if (gift != _gift) _excludeStats = _excludeBudget = gift;
+    _gift = gift;
+  }
+
+  void _pickPayer(Payer payer) => setState(() {
+    _paidBy(payer);
+    _board = null;
+    _changed();
+  });
+
+  /// 要还的钱：付款人还是我，从“欠妈妈”这个账户出，还钱时再记归还借款。
+  void _owe() {
+    final view = _latest!;
+    final name = _peopleOf(view).payerName(_payer, _bookId);
+    if (name == null || _busy) return;
+    final known = view.accounts
+        .where(
+          (account) =>
+              account.name == '欠$name' &&
+              account.payload['kind'] == 'loan_payable' &&
+              account.payload['archived'] != true &&
+              _accountCurrency(account.id) == _currency,
+        )
+        .firstOrNull;
+    setState(() {
+      _paidBy(_me);
+      if (known == null) _owed = (id: const Uuid().v4(), name: '欠$name');
+      _account = known?.id ?? _owed!.id;
+      _board = null;
+      _changed();
+    });
+  }
+
+  LedgerWrite? _owedWrite() {
+    final owed = _owed;
+    if (owed == null ||
+        _account != owed.id ||
+        _latest!.find('account', owed.id) != null) {
+      return null;
+    }
+    return LedgerWrite(
+      entityType: 'account',
+      scopeId: widget.space.userId,
+      entityId: owed.id,
+      payload: {
+        'name': owed.name,
+        'kind': 'loan_payable',
+        'opening': Money(
+          _currency,
+          currencyScales[_currency]!,
+          BigInt.zero,
+        ).toJson(),
+        'include_in_net_assets': true,
+        'hidden': false,
+      },
+    );
+  }
+
+  /// 不是我付的，顶上那句话就说清会算到谁头上。
+  String? _toWhom(LedgerView view) {
+    final people = _peopleOf(view), payer = _payer;
+    if (!people.on || !_othersPaid || payer == null) return null;
+    final verb = _type == 'income' ? '收' : '付';
+    final name = people.payerName(payer, _bookId);
+    if (name == null) return '没写谁$verb的，只算进大家一起花的';
+    if (payer.person != null) {
+      return people.shared(_bookId)
+          ? '$name$verb的，只算进大家一起花的'
+          : _excludeStats
+          ? '$name替你$verb的，不算你花的'
+          : '$name$verb的，也算进你的合计';
+    }
+    return people.book(_bookId)?.member(payer.member)?.consent == 'on'
+        ? '$name$verb的，算到$name名下'
+        : '$name$verb的，等同意了才算到$name名下';
+  }
+
+  Widget? _payerCell(LedgerView view) {
+    final people = _peopleOf(view);
+    if (!_asksPayer || !people.on) return null;
+    final all = people.choices(_bookId);
+    final now = _payer?.id == null ? null : _payer;
+    if (all.length < 2 && (now == null || now == _me)) return null;
+    final few = all.take(3).toList();
+    if (now != null && !few.contains(now)) {
+      few.length < 3 ? few.add(now) : few[2] = now;
+    }
+    return FtChoiceCell<Payer>(
+      key: const Key('entry-payer'),
+      label: _type == 'income' ? '谁收的' : '谁付的',
+      options: [
+        for (final payer in few)
+          FtOption(
+            payer,
+            people.payerName(payer, _bookId)!,
+            key: ValueKey('entry-payer-${payer.id}'),
+          ),
+      ],
+      selected: now,
+      onSelected: _busy ? null : _pickPayer,
+      more: now == null ? '先不写' : '更多',
+      moreKey: const Key('entry-payer-more'),
+      active: _board == 'payer',
+      onMore: _busy ? null : () => _open('payer'),
+    );
+  }
+
+  Widget _accountCell(LedgerView view) {
+    if (_othersPaid && _type != 'balance_adjustment') {
+      final payer = _payer!, people = _peopleOf(view);
+      final owes = payer.person != null && _type == 'expense';
+      return FtCell(
+        key: const Key('entry-account'),
+        label: '账户',
+        empty: owes
+            ? '以后要还？'
+            : payer.member != null
+            ? '${people.payerName(payer, _bookId)}自己补'
+            : '不用填',
+        locked: !owes,
+        onTap: owes && !_busy ? _owe : null,
+      );
+    }
+    return _boardCell(
+      'account',
+      'entry-account',
+      _type == 'balance_adjustment' ? '调整哪个账户' : '账户',
+      _accountName(_account),
+      _type == 'balance_adjustment' ? '选账户' : '不关联',
+    );
+  }
+
   // ---------- 标签 ----------
 
   /// What has to be written before the bill, and the bill's final tag ids. A
@@ -883,16 +1109,14 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       final created = _createdTags[id];
       final tag =
           view.find('tag', id) ??
-          (created == null
-              ? null
-              : tagNamed(view, widget.bookId, created.name));
+          (created == null ? null : tagNamed(view, _bookId, created.name));
       if (tag == null) {
         ids.add(id);
         if (created == null) continue;
         writes.add(
           LedgerWrite(
             entityType: 'tag',
-            scopeId: widget.bookId,
+            scopeId: _bookId,
             entityId: id,
             payload: {
               'name': created.name,
@@ -900,7 +1124,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
               'kind': 'tag',
               'group_id': null,
               'archived': false,
-              'sort_order': entryTags(view, widget.bookId).length,
+              'sort_order': entryTags(view, _bookId).length,
             },
           ),
         );
@@ -915,7 +1139,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       writes.add(
         LedgerWrite(
           entityType: 'tag',
-          scopeId: widget.bookId,
+          scopeId: _bookId,
           entityId: tag.id,
           baseRevision: tag.revision,
           payload: {
@@ -949,7 +1173,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
   void _createTag(String name) {
     if (_busy || _latest == null) return;
     final trimmed = name.trim();
-    final existing = tagNamed(_latest!, widget.bookId, trimmed);
+    final existing = tagNamed(_latest!, _bookId, trimmed);
     if (existing != null) {
       if (!_tags.contains(existing.id)) _useTag(existing.id);
       return;
@@ -961,7 +1185,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     }
     setState(() {
       final id = const Uuid().v4();
-      final used = entryTags(_latest!, widget.bookId).length;
+      final used = entryTags(_latest!, _bookId).length;
       _createdTags[id] = (
         name: trimmed,
         color:
@@ -970,6 +1194,98 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       );
       _tags.add(id);
       _changed();
+    });
+  }
+
+  // ---------- 记到哪一本 ----------
+
+  /// 能记账的账本。改已有的账不在这里换账本，用“移到别的账本”。
+  List<LedgerEntity> _booksFor(LedgerView view) => _isEditing
+      ? const []
+      : [
+          for (final book in view.books)
+            if (book.id == _bookId ||
+                !book.effectiveArchived && view.canCreate('bill', book.id))
+              book,
+        ];
+
+  /// 换一本：同名的分类和标签带过去，那本没有的放下并说一声。
+  void _setBook(LedgerView view, String id) {
+    if (_busy || id == _bookId) return setState(() => _board = null);
+    if (_attachments.isNotEmpty) {
+      showFtToast(context, '图片已经放进原来的账本，先去掉图片再换');
+      return;
+    }
+    final from = view.find('book', _bookId), to = view.find('book', id);
+    if (to == null) return;
+    String? pathOf(LedgerEntity category) {
+      final parent = category.brief.parent;
+      final above = parent == null ? null : view.find('category', parent)?.name;
+      return '${category.payload['kind']}\n${above ?? ''}\n${category.name}';
+    }
+
+    final lost = <String>[];
+    var category = _category;
+    if (category != null) {
+      final old = view.find('category', category);
+      category = old == null
+          ? null
+          : view.allCategories
+                .where(
+                  (c) =>
+                      c.scopeId == id &&
+                      !c.effectiveArchived &&
+                      pathOf(c) == pathOf(old),
+                )
+                .firstOrNull
+                ?.id;
+      if (category == null && old != null) lost.add(old.name);
+    }
+    final tags = <String>{};
+    for (final tag in _tags) {
+      final created = _createdTags[tag];
+      final name = created?.name ?? view.find('tag', tag)?.name;
+      final same = name == null ? null : tagNamed(view, id, name);
+      if (same != null && !same.effectiveArchived) {
+        tags.add(same.id);
+      } else if (created != null) {
+        tags.add(tag);
+      } else if (name != null) {
+        lost.add('#$name');
+      }
+    }
+    setState(() {
+      final currency = to.payload['currency'] as String;
+      if (_currency == from?.payload['currency'] && _currency != currency) {
+        _setCurrency(currency);
+      }
+      bool stays(String? account) =>
+          account == null ||
+          to.payload['show_assets'] == true &&
+              view.find('account', account)?.scopeId == widget.space.userId;
+      if (!stays(_account)) _account = null;
+      if (!stays(_from)) _from = null;
+      if (!stays(_to)) _to = null;
+      if (!stays(_feeAccount)) _feeAccount = null;
+      _bookId = id;
+      if (_payer case final payer?) {
+        // Someone who does not keep that book cannot have paid in it.
+        final stays = _peopleOf(view).choices(id).contains(payer);
+        _paidBy(stays || payer.kind == PayerKind.unknown ? payer : _me);
+      }
+      _stream = _watch();
+      _entryTimezone = to.payload['timezone'] as String?;
+      _category = category;
+      _categoryPicked = category != null;
+      _tags = tags;
+      _createdTags.removeWhere((tag, _) => !tags.contains(tag));
+      _allCategories = false;
+      _board = null;
+      _changed();
+      // Not a toast: that would lie on top of the save key.
+      if (lost.isNotEmpty) {
+        _lost = '「${to.name}」里没有${lost.join('、')}，请重新选';
+      }
     });
   }
 
@@ -992,6 +1308,8 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       _target.clear();
       _transferRate.clear();
       _adjustmentTarget.clear();
+      _accountKept = null;
+      if (_payer case final payer?) _paidBy(payer);
       _changed();
     });
   }
@@ -1012,7 +1330,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       initial: typed,
     );
     _syncAmount();
-    _account = _from = _to = _feeAccount = null;
+    _account = _from = _to = _feeAccount = _accountKept = null;
     _fee.clear();
     _feeCurrency = _currency;
     _discount.clear();
@@ -1063,10 +1381,10 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
   bool get _canSave =>
       !_busy &&
       !_attachmentBusy &&
-      (_latest?.canCreate('bill', widget.bookId) ?? false);
+      (_latest?.canCreate('bill', _bookId) ?? false);
 
   String? get _bookCurrency =>
-      _latest?.find('book', widget.bookId)?.payload['currency'] as String?;
+      _latest?.find('book', _bookId)?.payload['currency'] as String?;
 
   Set<String> get _fromKinds => switch (_type) {
     'loan_borrow' => {'loan_payable'},
@@ -1090,8 +1408,10 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         : Money.fromJson(account.payload['opening']).currency;
   }
 
-  String? _accountName(String? id) =>
-      id == null ? null : _latest?.find('account', id)?.name ?? '原有账户';
+  String? _accountName(String? id) => id == null
+      ? null
+      : _latest?.find('account', id)?.name ??
+            (_owed?.id == id ? _owed!.name : '原有账户');
 
   List<LedgerEntity> _accountChoices(
     String? value, {
@@ -1156,6 +1476,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       _category = usual.category;
       _categoryPicked = usual.category != null;
       if (_showAssets &&
+          !_othersPaid &&
           _accountChoices(null).any((a) => a.id == usual.account)) {
         _account = usual.account;
       }
@@ -1486,6 +1807,10 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 看“我付的”时，这笔算不算进顶上那个数。
+  bool _countsForMe(LedgerView view, Payer? payer) =>
+      !_asksPayer || payer == _me || !_peopleOf(view).shared(_bookId);
+
   EntryPreview _draft(LedgerView view) {
     final scale = currencyScales[_currency]!;
     var money = Money(_currency, scale, BigInt.zero);
@@ -1524,6 +1849,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         : view.find('category', chosen)?.name;
     final note = noteLine(_note.text), kind = _typeLabels[_type] ?? '';
     final old = _isEditing ? _originalPayload : null;
+    final mineOnly = widget.app.lens.of(view)?.who != null;
     ({String day, BigInt spent, BigInt budget})? before;
     if (old != null && old['money'] != null && old['business_date'] is String) {
       final flags = old['flags'] as Map? ?? const {};
@@ -1543,13 +1869,19 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       );
       before = (
         day: old['business_date']! as String,
-        spent: was.spent,
+        spent: mineOnly && !_countsForMe(view, _payerWas)
+            ? BigInt.zero
+            : was.spent,
         budget: was.budget,
       );
     }
     return EntryPreview(
+      book: _bookId,
       day: _day,
-      spent: counted.spent,
+      spent: mineOnly && !_countsForMe(view, _payer)
+          ? BigInt.zero
+          : counted.spent,
+      says: _toWhom(view),
       budget: counted.budget,
       type: _type,
       title: note.isNotEmpty ? note : category ?? kind,
@@ -2159,16 +2491,17 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       if (_hasCurrency) '币种',
       if (_hasFlags) '不计入',
     ];
+    final many = _booksFor(view).length > 1;
     final cells = [
-      _boardCell('date', 'entry-date', '日期', _dayLabel()),
-      if (_showAssets && !_twoAccounts)
+      if (many)
         _boardCell(
-          'account',
-          'entry-account',
-          _type == 'balance_adjustment' ? '调整哪个账户' : '账户',
-          _accountName(_account),
-          _type == 'balance_adjustment' ? '选账户' : '不关联',
+          'book',
+          'entry-book',
+          '记到',
+          view.find('book', _bookId)?.name,
         ),
+      _boardCell('date', 'entry-date', '日期', _dayLabel()),
+      if (_showAssets && !_twoAccounts) _accountCell(view),
       if (_showField('tags', _preferences.tagsEnabled, _tags.isNotEmpty))
         _boardCell(
           'tags',
@@ -2202,8 +2535,16 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         offers.isEmpty ? '其他' : offers.take(2).join('、'),
       ),
     ];
-    if (_wide || cells.length <= 3) return [_row(cells)];
-    return [_row(cells.sublist(0, 2)), _row(cells.sublist(2))];
+    final payer = switch (_payerCell(view)) {
+      final cell? => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: cell,
+      ),
+      _ => null,
+    };
+    if (_wide || cells.length <= 3) return [?payer, _row(cells)];
+    final first = many && cells.length > 5 ? 3 : 2;
+    return [_row(cells.sublist(0, first)), ?payer, _row(cells.sublist(first))];
   }
 
   Widget _noteCell() => FtInputCell(
@@ -2223,6 +2564,26 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
   // ---------- 选择板 ----------
 
   Widget? _boardOf(LedgerView view) => switch (_board) {
+    'book' => EntryBoard(
+      onDone: () => _open(null),
+      title: const Text('记到哪本账'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final book in _booksFor(view))
+            EntryPickRow(
+              book.name,
+              key: ValueKey('entry-pick-book-${book.id}'),
+              value: switch (book.payload['currency'] as String) {
+                'CNY' => null,
+                final currency => MoneyFormat.currencyName(currency),
+              },
+              selected: book.id == _bookId,
+              onTap: () => _setBook(view, book.id),
+            ),
+        ],
+      ),
+    ),
     'date' => EntryBoard(
       onDone: () => _open(null),
       title: Row(
@@ -2255,6 +2616,8 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       _account,
       (v) {
         _account = v;
+        // Money from an account of mine is money I paid.
+        if (v != null && _payer == null && _asksPayer) _payer = _me;
         if (_type != 'balance_adjustment' || v == null) return;
         final currency = Money.fromJson(
           view.find('account', v)!.payload['opening'],
@@ -2303,15 +2666,26 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       matching: false,
       then: 'more',
     ),
+    'payer' => EntryBoard(
+      onDone: () => _open(null),
+      title: Text(_type == 'income' ? '谁收的' : '谁付的'),
+      child: EntryPayerBoard(
+        controller: widget.app.people,
+        people: _peopleOf(view),
+        bookId: _bookId,
+        selected: _payer,
+        onPick: _pickPayer,
+      ),
+    ),
     'tags' => EntryBoard(
       onDone: () => _open(null),
       title: const Text('可以选几个'),
       child: EntryTagBoard(
         view: view,
-        bookId: widget.bookId,
+        bookId: _bookId,
         selected: _tags,
         created: _createdTags,
-        canCreate: view.canCreate('tag', widget.bookId),
+        canCreate: view.canCreate('tag', _bookId),
         onToggle: _useTag,
         onCreate: _createTag,
       ),
@@ -2526,7 +2900,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
               false,
           repository: widget.app.ledger,
           space: widget.space,
-          initialBookId: widget.bookId,
+          initialBookId: _bookId,
           isCurrent: () => _current,
           sessionChanges: widget.app,
         ),
@@ -2556,7 +2930,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         repository: transfer.repository,
         space: widget.space,
         epoch: view.epoch!,
-        scopeId: widget.bookId,
+        scopeId: _bookId,
         transfer: transfer,
         lease: widget.app.identity == null
             ? null
@@ -2596,7 +2970,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
   );
 
   bool get _bookShowsAssets =>
-      _latest?.find('book', widget.bookId)?.payload['show_assets'] == true;
+      _latest?.find('book', _bookId)?.payload['show_assets'] == true;
 
   List<Widget> _messages(LedgerView view) {
     final t = context.ft;
@@ -2607,6 +2981,18 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
           child: Text(
             '同步完成前只能存为草稿。',
             style: FlowText.caption.copyWith(color: t.ink2),
+          ),
+        ),
+      if (_lost case final lost? when _error == null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 4),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              lost,
+              key: const Key('entry-lost'),
+              style: FlowText.caption.copyWith(color: t.ink2),
+            ),
           ),
         ),
       if (_error != null)
@@ -2651,7 +3037,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     final typing = MediaQuery.viewInsetsOf(context).bottom > 80;
     final bottom = MediaQuery.paddingOf(context).bottom;
     final adjusting = _type == 'balance_adjustment';
-    final board = typing && _board != 'tags' && _board != 'more'
+    final board = typing && !const {'tags', 'more', 'payer'}.contains(_board)
         ? null
         : _boardOf(view);
     final hand = board != null
@@ -2778,7 +3164,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
   Widget _header(LedgerView? view, EntryPreview? draft, {bool typing = false}) {
     final t = context.ft;
     final height = MediaQuery.sizeOf(context).height;
-    final book = view?.find('book', widget.bookId);
+    final book = view?.find('book', _bookId);
     final figure = _preferences.showHomeSummary && height > 580 && !typing;
     final trace =
         _preferences.showHomeTrend &&
@@ -2787,15 +3173,16 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         !typing;
     Widget? month;
     if (book != null && draft != null && (figure || trace)) {
-      final (start, end) = periodBounds(
-        _day,
-        book.payload['month_start_day'] as int? ?? 1,
-      );
+      final looking = widget.app.lens.of(view!);
+      final lens = looking != null && looking.adding.contains(_bookId)
+          ? looking
+          : LedgerLens.single(view, book);
+      final (start, end) = periodBounds(_day, lens.monthStart);
       final before = businessDate(start).subtract(const Duration(days: 1));
       month = PulseBuilder(
         app: widget.app,
         space: widget.space,
-        book: book,
+        lens: lens,
         start: start,
         end: end,
         today: _today(),
@@ -2817,7 +3204,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
                           words: _words,
                           height: 48,
                           labels: false,
-                          budget: _preferences.showHomeBudget,
+                          budget: _preferences.showHomeBudget && lens.plain,
                           before: '${before.month}月',
                           semanticLabel: '这个月的花销走势',
                         ),
@@ -2828,7 +3215,9 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
                   child: FtTopFigure(
                     lead: '花了',
                     value: pulse == null ? '待核对' : _words.money(pulse.sum),
-                    text: pulse == null ? ' ' : _words.draft(pulse, draft),
+                    text: pulse == null
+                        ? ' '
+                        : _words.draft(pulse, draft, rooms: state.rooms),
                     size: 32,
                   ),
                 ),
@@ -2895,6 +3284,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     final adjusting = _type == 'balance_adjustment';
     final board = _boardOf(view);
     final cells = [
+      if (_booksFor(view).length > 1) 'book',
       'date',
       if (_showAssets && !_twoAccounts) 'account',
       'tags',
@@ -2902,7 +3292,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       'more',
     ];
     // The board hangs below the cell it belongs to.
-    final spot = _board == 'feeAccount'
+    final spot = _board == 'feeAccount' || _board == 'payer'
         ? 'more'
         : _board == 'from'
         ? 'date'
@@ -3017,7 +3407,8 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
             ),
           ),
           ..._messages(view),
-          if (_error != null || !view.writable) const SizedBox(height: 10),
+          if (_error != null || _lost != null || !view.writable)
+            const SizedBox(height: 10),
         ],
       ),
       board: board,
@@ -3113,8 +3504,8 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
     }
     _latest = view;
     _entryTimezone ??=
-        view.find('book', widget.bookId)?.payload['timezone'] as String?;
-    final book = view.find('book', widget.bookId);
+        view.find('book', _bookId)?.payload['timezone'] as String?;
+    final book = view.find('book', _bookId);
     if (book == null) return _message('暂时打不开这个账本，没记完的内容已存为草稿。');
     if (_day.isEmpty) {
       _day = _today();
@@ -3135,6 +3526,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
         _isEditing && view.find('bill', _entityId)?.editablePayload == null) {
       return _message('这笔账单关联了你无法查看的账户，或是暂不支持编辑的类型，请保留原记录。');
     }
+    _readPayer(view);
     final draft = _draft(view);
     _publish(draft);
     return AbsorbPointer(
@@ -3150,7 +3542,7 @@ class _EntryPageState extends State<EntryPage> with WidgetsBindingObserver {
       if (!didPop) _stepBack();
     },
     child: AnimatedBuilder(
-      animation: widget.app,
+      animation: Listenable.merge([widget.app, widget.app.people]),
       builder: (context, _) {
         final body = _finished
             ? const SizedBox.shrink()

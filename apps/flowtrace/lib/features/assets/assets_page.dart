@@ -265,6 +265,7 @@ class _AssetsPageState extends State<AssetsPage> {
     bill: bill,
     preferences: widget.app.preferences.value,
     currency: base,
+    people: widget.app.people.of(view, widget.space),
     onTap: () => _push(
       BillDetailPage(app: widget.app, space: widget.space, entityId: bill.id),
     ),

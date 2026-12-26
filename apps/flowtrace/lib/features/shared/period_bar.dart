@@ -15,6 +15,7 @@ class PeriodBar extends StatelessWidget {
     this.next = '下个月',
     this.pickKey,
     this.titleKey,
+    this.tight = false,
     super.key,
   });
   final String title, back, next;
@@ -25,15 +26,20 @@ class PeriodBar extends StatelessWidget {
 
   /// 看全部账单时没有前后可翻。
   final bool arrows;
+
+  /// 左边还有账本名，箭头靠紧一些。
+  final bool tight;
   final Key? pickKey, titleKey;
 
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
-    final density = FlowLayout.isWide(context) ? VisualDensity.compact : null;
+    final density = tight || FlowLayout.isWide(context)
+        ? VisualDensity.compact
+        : null;
     return Transform.translate(
       // The arrow itself, not the room around it, lines up with the figure.
-      offset: Offset(arrows ? -13 : 0, 0),
+      offset: Offset(arrows && !tight ? -13 : 0, 0),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/config/data_space.dart';
-import '../../core/money/currency_catalog.dart';
+import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_reporting.dart';
 import '../../domain/ledger/calendar_rules.dart';
@@ -13,10 +13,25 @@ import 'month_pulse.dart';
 /// 只看收入。
 const incomeFilter = 'income';
 
+/// 一本账这个月的预算还剩多少。
+typedef PulseRoom = ({
+  LedgerEntity book,
+  String start,
+  String end,
+  BigInt left,
+});
+
 /// 流水页和记一笔顶部共用的取数。
 @immutable
 final class PulseState {
-  const PulseState({this.id, this.query, this.report, this.pulse});
+  const PulseState({
+    this.id,
+    this.query,
+    this.report,
+    this.pulse,
+    this.rooms = const [],
+    this.missing = const [],
+  });
 
   /// 换了时间才会变，换分类不变；走势线据此决定是重新走一遍还是变形过去。
   final Object? id;
@@ -25,6 +40,13 @@ final class PulseState {
   /// 整段时间、不分类的报表；还没核对完时为 null 或不可用。
   final ReportResult? report;
   final MonthPulse? pulse;
+
+  /// 合计不能直接和预算比时（看几本账，或只看一个人付的），每本账各剩多少。
+  /// 今天不在这段时间里、或者只看一本账时是空的。
+  final List<PulseRoom> rooms;
+
+  /// 还没核对完、合计里没有的账本。
+  final List<LedgerEntity> missing;
 }
 
 /// 订阅一段时间和它上一段时间的报表，拼成 [MonthPulse]。
@@ -32,7 +54,7 @@ class PulseBuilder extends StatefulWidget {
   const PulseBuilder({
     required this.app,
     required this.space,
-    required this.book,
+    required this.lens,
     required this.start,
     required this.end,
     required this.today,
@@ -44,7 +66,7 @@ class PulseBuilder extends StatefulWidget {
   });
   final AppController app;
   final DataSpace space;
-  final LedgerEntity book;
+  final LedgerLens lens;
   final String start;
 
   /// 不含这一天；为 null 时没有可汇总的范围。
@@ -116,21 +138,17 @@ class _PulseBuilderState extends State<PulseBuilder> {
   /// What is asked for now. Another category or month is worked out from the
   /// reading at hand, so everything on the page changes in the same frame.
   void _work() {
-    final payload = widget.book.payload;
-    final currency = payload['currency'] as String;
-    final scale = currencyScales[currency]!;
+    final lens = widget.lens;
     final end = widget.end;
     final period = (
       widget.space.id,
-      widget.book.id,
-      currency,
+      lens.look,
       widget.start,
       end,
       widget.monthly,
       widget.compare,
-      payload['month_start_day'],
     );
-    final key = (_reading, period, widget.filter, widget.today);
+    final key = (_reading, lens.key, period, widget.filter, widget.today);
     if (key == _key) return;
     _key = key;
     if (end == null) {
@@ -138,21 +156,14 @@ class _PulseBuilderState extends State<PulseBuilder> {
       _state = const PulseState();
       return;
     }
-    ReportQuery make(String start, String end) => ReportQuery(
-      bookId: widget.book.id,
-      reportCurrency: currency,
-      reportScale: scale,
-      startDate: start,
-      endDateExclusive: end,
-    );
-    final query = _query = make(widget.start, end);
-    final reading = _reading;
-    if (reading == null) return;
+    final query = _query = lens.query(widget.start, end);
+    if (_reading == null) return;
+    final reading = LensReading(_reading!, lens);
     ReportQuery? before;
     if (widget.compare && widget.start.compareTo('0002') > 0) {
       if (widget.monthly) {
         final year = businessDate(widget.start).year;
-        before = make(
+        before = lens.query(
           isoBusinessDate(DateTime.utc(year - 1)),
           isoBusinessDate(DateTime.utc(year)),
         );
@@ -161,9 +172,9 @@ class _PulseBuilderState extends State<PulseBuilder> {
           isoBusinessDate(
             businessDate(widget.start).subtract(const Duration(days: 1)),
           ),
-          payload['month_start_day'] as int? ?? 1,
+          lens.monthStart,
         );
-        before = make(start, stop);
+        before = lens.query(start, stop);
       }
     }
     final income = widget.filter == incomeFilter;
@@ -184,12 +195,26 @@ class _PulseBuilderState extends State<PulseBuilder> {
         today: widget.today,
         previous: before == null ? null : reports.last,
         previousQuery: before,
-        budget: widget.filter == null && report.available
+        budget: widget.filter == null && lens.plain && report.available
             ? report.budget
             : null,
         income: income,
         monthly: widget.monthly,
       ),
+      rooms: [
+        if (!lens.plain &&
+            !widget.monthly &&
+            widget.today.compareTo(query.startDate) >= 0 &&
+            widget.today.compareTo(end) < 0)
+          for (final (book, report) in reading.budgets(widget.today))
+            (
+              book: book,
+              start: lens.monthOf(book, widget.today).startDate,
+              end: lens.monthOf(book, widget.today).endDateExclusive,
+              left: BigInt.parse(report.budget!['remaining_minor']! as String),
+            ),
+      ],
+      missing: reading.missing(query),
     );
   }
 

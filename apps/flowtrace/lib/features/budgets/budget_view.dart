@@ -33,6 +33,7 @@ class BudgetView extends StatefulWidget {
     required this.report,
     required this.today,
     this.page,
+    this.named = false,
     super.key,
   });
   final AppController app;
@@ -45,6 +46,9 @@ class BudgetView extends StatefulWidget {
 
   /// 为 null 时自成一页。
   final StatisticsFrame? page;
+
+  /// 正在看好几本账，要写清楚说的是哪一本。
+  final bool named;
   @override
   State<BudgetView> createState() => _BudgetViewState();
 }
@@ -375,8 +379,11 @@ class _BudgetViewState extends State<BudgetView> {
         parseMinor((id == _all ? data : categories[id]!)['limit_minor']);
     BigInt usedOf(String id) =>
         parseMinor((id == _all ? data : categories[id]!)['spent_minor']);
-    String nameOf(String id) =>
-        id == _all ? '全部' : widget.view.find('category', id)?.name ?? '已删除的分类';
+    String nameOf(String id) => id == _all
+        ? widget.named
+              ? widget.book.name
+              : '全部'
+        : widget.view.find('category', id)?.name ?? '已删除的分类';
     final ids = categories.keys.toList()
       ..sort((a, b) {
         final order = limitOf(b).compareTo(limitOf(a));
@@ -424,7 +431,8 @@ class _BudgetViewState extends State<BudgetView> {
     return _page(
       figure: FtTopFigure(
         valueKey: const Key('budget-left'),
-        lead: '${whole ? '' : nameOf(at)}${left.isNegative ? '超出' : '还剩'}',
+        lead:
+            '${whole && !widget.named ? '' : nameOf(at)}${left.isNegative ? '超出' : '还剩'}',
         value: _money(left.abs()),
         text: text,
         turn: (q.startDate, at),

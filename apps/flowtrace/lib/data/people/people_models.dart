@@ -1,0 +1,355 @@
+/// 一起记的人和我的人物。字段和 `GET /people`、`GET /persons` 一致。
+library;
+
+String _text(Map<String, Object?> json, String key) => json[key]! as String;
+DateTime? _time(Object? raw) => raw is String ? DateTime.tryParse(raw) : null;
+List<T> _list<T>(Object? raw, T Function(Map<String, Object?>) read) =>
+    List.unmodifiable([
+      for (final item in raw as List? ?? const [])
+        read((item as Map).cast<String, Object?>()),
+    ]);
+
+enum MemberState { inside, left, closed }
+
+final class PeopleMember {
+  const PeopleMember({
+    required this.userId,
+    this.name,
+    this.username,
+    this.avatarVersion,
+    this.state = MemberState.inside,
+    this.canEdit = true,
+    this.openEdits = false,
+    this.consent = 'none',
+    this.consentUntil,
+  });
+  PeopleMember.fromJson(Map<String, Object?> json)
+    : this(
+        userId: _text(json, 'user_id'),
+        name: json['name'] as String?,
+        username: json['username'] as String?,
+        avatarVersion: json['avatar_version'] as String?,
+        state: switch (json['state']) {
+          'in' => MemberState.inside,
+          'closed' => MemberState.closed,
+          _ => MemberState.left,
+        },
+        canEdit: json['can_edit'] == true,
+        openEdits: json['open_edits'] == true,
+        consent: json['proxy_consent'] as String? ?? 'none',
+        consentUntil: _time(json['proxy_until']),
+      );
+  final String userId;
+  final String? name, username, avatarVersion;
+  final MemberState state;
+
+  /// 旧账本里“只能看”的人是 false。
+  final bool canEdit;
+
+  /// “大家都能改归我管的账”。
+  final bool openEdits;
+
+  /// 让不让别人替自己记账：`none` 还没说过，`on` 同意，`off` 收回了。
+  final String consent;
+  final DateTime? consentUntil;
+  bool get inside => state == MemberState.inside;
+
+  Map<String, Object?> toJson() => {
+    'user_id': userId,
+    'name': name,
+    'username': username,
+    'avatar_version': avatarVersion,
+    'state': switch (state) {
+      MemberState.inside => 'in',
+      MemberState.left => 'left',
+      MemberState.closed => 'closed',
+    },
+    'can_edit': canEdit,
+    'open_edits': openEdits,
+    'proxy_consent': consent,
+    'proxy_until': consentUntil?.toUtc().toIso8601String(),
+  };
+}
+
+/// 账本里用到的人物：谁建的写在 [of]。
+typedef BookPerson = ({String id, String name, String of});
+
+/// 等另一个人点头的事：拉人或请人离开。
+final class PeopleRequest {
+  const PeopleRequest({
+    required this.id,
+    required this.kind,
+    required this.by,
+    this.subject,
+    this.inviteId,
+    this.expiresAt,
+  });
+  PeopleRequest.fromJson(Map<String, Object?> json)
+    : this(
+        id: _text(json, 'id'),
+        kind: _text(json, 'kind'),
+        by: _text(json, 'created_by'),
+        subject: json['subject_user_id'] as String?,
+        inviteId: json['invite_id'] as String?,
+        expiresAt: _time(json['expires_at']),
+      );
+  final String id, by;
+
+  /// `invite` 或 `remove`。
+  final String kind;
+  final String? subject, inviteId;
+  final DateTime? expiresAt;
+  bool get removes => kind == 'remove';
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'kind': kind,
+    'created_by': by,
+    'subject_user_id': subject,
+    'invite_id': inviteId,
+    'expires_at': expiresAt?.toUtc().toIso8601String(),
+  };
+}
+
+/// 谁退出过；账搬完以后留下几笔快照。
+final class PeopleDeparture {
+  const PeopleDeparture({
+    required this.id,
+    required this.userId,
+    required this.count,
+    this.done = true,
+    this.finishedAt,
+  });
+  PeopleDeparture.fromJson(Map<String, Object?> json)
+    : this(
+        id: _text(json, 'id'),
+        userId: _text(json, 'user_id'),
+        count: json['bill_count'] as int? ?? 0,
+        done: json['state'] == 'done',
+        finishedAt: _time(json['finished_at']),
+      );
+  final String id, userId;
+  final int count;
+  final bool done;
+  final DateTime? finishedAt;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'user_id': userId,
+    'bill_count': count,
+    'state': done ? 'done' : 'running',
+    'finished_at': finishedAt?.toUtc().toIso8601String(),
+  };
+}
+
+final class BookPeople {
+  const BookPeople({
+    required this.bookId,
+    this.members = const [],
+    this.persons = const [],
+    this.requests = const [],
+    this.departures = const [],
+  });
+  BookPeople.fromJson(Map<String, Object?> json)
+    : this(
+        bookId: _text(json, 'book_id'),
+        members: _list(json['members'], PeopleMember.fromJson),
+        persons: _list(
+          json['persons'],
+          (row) => (
+            id: _text(row, 'id'),
+            name: _text(row, 'name'),
+            of: _text(row, 'of_user_id'),
+          ),
+        ),
+        requests: _list(json['requests'], PeopleRequest.fromJson),
+        departures: _list(json['departures'], PeopleDeparture.fromJson),
+      );
+  final String bookId;
+  final List<PeopleMember> members;
+  final List<BookPerson> persons;
+  final List<PeopleRequest> requests;
+  final List<PeopleDeparture> departures;
+
+  /// 现在一起记的人。
+  List<PeopleMember> get inside => [
+    for (final member in members)
+      if (member.inside) member,
+  ];
+  PeopleMember? member(String? userId) =>
+      members.where((member) => member.userId == userId).firstOrNull;
+
+  Map<String, Object?> toJson() => {
+    'book_id': bookId,
+    'members': [for (final member in members) member.toJson()],
+    'persons': [
+      for (final person in persons)
+        {'id': person.id, 'name': person.name, 'of_user_id': person.of},
+    ],
+    'requests': [for (final request in requests) request.toJson()],
+    'departures': [for (final gone in departures) gone.toJson()],
+  };
+}
+
+/// 一次取回的所有人员信息。[version] 没变时服务器只说一声“没变”。
+final class PeopleSnapshot {
+  PeopleSnapshot({required this.version, required Iterable<BookPeople> books})
+    : books = Map.unmodifiable({for (final book in books) book.bookId: book});
+  PeopleSnapshot.fromJson(Map<String, Object?> json)
+    : this(
+        version: _text(json, 'version'),
+        books: _list(json['books'], BookPeople.fromJson),
+      );
+  final String version;
+  final Map<String, BookPeople> books;
+
+  Map<String, Object?> toJson() => {
+    'version': version,
+    'books': [for (final book in books.values) book.toJson()],
+  };
+}
+
+/// 我自己建的人物，只有我看得到全部。
+final class MyPerson {
+  const MyPerson({
+    required this.id,
+    required this.name,
+    this.linkedUserId,
+    this.archived = false,
+  });
+  MyPerson.fromJson(Map<String, Object?> json)
+    : this(
+        id: _text(json, 'id'),
+        name: _text(json, 'name'),
+        linkedUserId: json['linked_user_id'] as String?,
+        archived: json['archived_at'] != null,
+      );
+  final String id, name;
+
+  /// “这是阿宁”，对方不会知道。
+  final String? linkedUserId;
+  final bool archived;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'linked_user_id': linkedUserId,
+    'archived_at': archived ? '' : null,
+  };
+}
+
+final class MyProfile {
+  const MyProfile({
+    required this.userId,
+    required this.username,
+    this.displayName,
+    this.avatarVersion,
+  });
+  MyProfile.fromJson(Map<String, Object?> json)
+    : this(
+        userId: _text(json, 'id'),
+        username: _text(json, 'username'),
+        displayName: json['display_name'] as String?,
+        avatarVersion: json['avatar_version'] as String?,
+      );
+  final String userId, username;
+  final String? displayName, avatarVersion;
+  String get name => displayName ?? username;
+
+  Map<String, Object?> toJson() => {
+    'id': userId,
+    'username': username,
+    'display_name': displayName,
+    'avatar_version': avatarVersion,
+  };
+}
+
+/// 退出的人留下的一笔。它不是账单：不算进任何合计，也不能改。
+final class DepartedBill {
+  const DepartedBill({
+    required this.id,
+    required this.day,
+    required this.type,
+    required this.minor,
+    required this.currency,
+    required this.scale,
+    this.note = '',
+    this.category,
+    this.tags = const [],
+    this.images = 0,
+  });
+  DepartedBill.fromJson(Map<String, Object?> json)
+    : this(
+        id: _text(json, 'bill_id'),
+        day: _text(json, 'business_date'),
+        type: _text(json, 'bill_type'),
+        minor: BigInt.parse(_text(json, 'amount_minor')),
+        currency: _text(json, 'currency'),
+        scale: json['currency_scale']! as int,
+        note: json['note'] as String? ?? '',
+        category: json['category'] as String?,
+        tags: List.unmodifiable(
+          (json['tags'] as List? ?? const []).cast<String>(),
+        ),
+        images: json['image_count'] as int? ?? 0,
+      );
+  final String id, day, type, currency, note;
+  final BigInt minor;
+  final int scale, images;
+  final String? category;
+  final List<String> tags;
+
+  Map<String, Object?> toJson() => {
+    'bill_id': id,
+    'business_date': day,
+    'bill_type': type,
+    'amount_minor': '$minor',
+    'currency': currency,
+    'currency_scale': scale,
+    'note': note,
+    'category': category,
+    'tags': tags,
+    'image_count': images,
+  };
+}
+
+/// 一次性的邀请。码只在这次回答里有，不写到设备上。
+typedef PeopleInvite = ({
+  String id,
+  String code,
+  String link,
+  DateTime expiresAt,
+  bool waiting,
+});
+
+/// 还没用掉的邀请，不含码。
+typedef OpenInvite = ({String id, String by, DateTime expiresAt, bool waiting});
+
+/// 打开别人的邀请看到的。
+typedef InvitePreview = ({
+  String bookName,
+  String? bookId,
+  String inviter,
+  String inviterId,
+  DateTime expiresAt,
+  bool waiting,
+  bool already,
+});
+
+/// 退出时账怎么办。
+sealed class LeaveChoice {
+  const LeaveChoice();
+}
+
+/// 回到自己的账本；[bookId] 为 null 时新建一本叫 [name] 的。
+final class LeaveReturn extends LeaveChoice {
+  const LeaveReturn({this.bookId, required this.name});
+  final String? bookId;
+  final String name;
+}
+
+/// 一笔勾销，不能找回。
+final class LeaveWipe extends LeaveChoice {
+  const LeaveWipe(this.password);
+  final String password;
+}

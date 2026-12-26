@@ -23,6 +23,8 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
   }
 
   bool _busy = false;
+  bool _asking = false;
+  final _unseen = <String>{};
   int? _mark;
   Object? _part, _cup = 'all', _word;
   int? _beat;
@@ -159,7 +161,54 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
               yuan: 200,
               tone: FtTone.income,
             ),
+            FtBillLine(
+              title: '开关面板',
+              detail: '装修，没写谁付',
+              amount: '215.00',
+              yuan: 215,
+              faint: true,
+            ),
+            FtBillLine(
+              title: '定制柜尾款',
+              detail: '阿宁的快照',
+              amount: '3,200.00',
+              yuan: 3200,
+              hollow: true,
+            ),
           ],
+        ),
+        const FtSectionHeader('等你看一眼', caption: 'FtAsks / FtAsk'),
+        FtAsks(
+          children: [
+            FtAsk(
+              text: '3 笔记成你付的',
+              value: '978.00',
+              open: _asking,
+              onTap: () => setState(() => _asking = !_asking),
+              children: const [Text('点开后就地处理。')],
+            ),
+            FtAsk(text: '合租还没核对完，没算进来', onTap: () {}),
+          ],
+        ),
+        const FtSectionHeader('看哪些账本', caption: 'showFtPanel / FtBookPick'),
+        FtBookPick(
+          books: [
+            for (final (id, name, note) in const [
+              ('home', '日常', null),
+              ('deco', '装修', '和阿宁一起'),
+              ('trip', '国庆旅行', '已归档'),
+            ])
+              FtBookChoice(id, name, note: note, on: !_unseen.contains(id)),
+          ],
+          onToggle: (id) => setState(
+            () => _unseen.remove(id) || _unseen.length == 2 || _unseen.add(id),
+          ),
+          onOnly: (id) => setState(
+            () => _unseen
+              ..clear()
+              ..addAll({'home', 'deco', 'trip'}.difference({id})),
+          ),
+          onAll: () => setState(_unseen.clear),
         ),
         const FtSectionHeader(
           '记账表单',

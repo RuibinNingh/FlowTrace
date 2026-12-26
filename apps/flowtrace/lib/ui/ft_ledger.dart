@@ -24,6 +24,8 @@ class FtBillLine extends StatefulWidget {
     this.fresh = false,
     this.draft = false,
     this.dense = false,
+    this.faint = false,
+    this.hollow = false,
     this.tags = const [],
     this.titleMarks = const [],
     this.detailMarks = const [],
@@ -65,6 +67,12 @@ class FtBillLine extends StatefulWidget {
 
   /// 桌面三栏里的紧凑行。
   final bool dense;
+
+  /// 不算进上面那个数：别的币种、别人付的、不计入收支的。字浅一些，不分轻重。
+  final bool faint;
+
+  /// 退出的人留下的快照：金额只有轮廓，不算数。
+  final bool hollow;
   final VoidCallback? onTap;
   final GestureTapDownCallback? onSecondaryTapDown;
 
@@ -109,10 +117,28 @@ class _FtBillLineState extends State<FtBillLine>
     super.dispose();
   }
 
+  /// A style with a paint of its own must not carry a colour as well.
+  TextStyle _outline(Color ink) => TextStyle(
+    inherit: false,
+    fontFamily: FlowText.figureRow.fontFamily,
+    fontFamilyFallback: FlowText.figureRow.fontFamilyFallback,
+    fontFeatures: FlowText.figureRow.fontFeatures,
+    fontSize: widget.dense ? 16 : FlowText.figureRow.fontSize,
+    height: FlowText.figureRow.height,
+    letterSpacing: .4,
+    fontWeight: FontWeight.w700,
+    foreground: Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .8
+      ..color = ink,
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
-    final amountInk = widget.color ?? widget.tone.color(t);
+    final light = widget.faint || widget.hollow;
+    final yuan = light ? 0.0 : widget.yuan;
+    final amountInk = light ? t.ink2 : widget.color ?? widget.tone.color(t);
     return GestureDetector(
       onSecondaryTapDown: widget.onSecondaryTapDown,
       child: InkWell(
@@ -139,50 +165,58 @@ class _FtBillLineState extends State<FtBillLine>
                       const SizedBox(width: FlowSpace.x3),
                     ],
                     Expanded(
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Text.rich(
-                              ftMarked(
-                                context,
-                                widget.title,
-                                widget.titleMarks,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  (widget.dense ? FlowText.body : FlowText.bill)
-                                      .copyWith(
-                                        color: ink(t.ink),
-                                        fontWeight: FlowHeft.title(widget.yuan),
-                                      ),
-                            ),
-                          ),
-                          if (widget.detail case final detail?) ...[
-                            const SizedBox(width: FlowSpace.x2),
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: box.maxWidth * .3,
-                              ),
+                      child: LayoutBuilder(
+                        builder: (context, words) => Row(
+                          children: [
+                            Flexible(
                               child: Text.rich(
-                                ftMarked(context, detail, widget.detailMarks),
+                                ftMarked(
+                                  context,
+                                  widget.title,
+                                  widget.titleMarks,
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: FlowText.caption.copyWith(
-                                  color: ink(t.ink2),
-                                ),
+                                style:
+                                    (widget.dense
+                                            ? FlowText.body
+                                            : FlowText.bill)
+                                        .copyWith(
+                                          color: ink(light ? t.ink2 : t.ink),
+                                          fontWeight: FlowHeft.title(yuan),
+                                        ),
                               ),
                             ),
+                            if (widget.detail case final detail?) ...[
+                              const SizedBox(width: FlowSpace.x2),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  // A long amount leaves the words less room.
+                                  maxWidth: math.min(
+                                    box.maxWidth * .42,
+                                    words.maxWidth * .6,
+                                  ),
+                                ),
+                                child: Text.rich(
+                                  ftMarked(context, detail, widget.detailMarks),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: FlowText.caption.copyWith(
+                                    color: ink(t.ink2),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            for (final tag in widget.tags) ...[
+                              const SizedBox(width: 6),
+                              Flexible(child: FtTag('#$tag')),
+                            ],
+                            if (widget.tag case final tag?) ...[
+                              const SizedBox(width: 6),
+                              FtTag(tag),
+                            ],
                           ],
-                          for (final tag in widget.tags) ...[
-                            const SizedBox(width: 6),
-                            Flexible(child: FtTag('#$tag')),
-                          ],
-                          if (widget.tag case final tag?) ...[
-                            const SizedBox(width: 6),
-                            FtTag(tag),
-                          ],
-                        ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: FlowSpace.x3),
@@ -194,11 +228,13 @@ class _FtBillLineState extends State<FtBillLine>
                         child: Text(
                           widget.amount,
                           maxLines: 1,
-                          style: FlowText.figureRow.copyWith(
-                            fontSize: widget.dense ? 16 : null,
-                            color: ink(amountInk),
-                            fontWeight: FlowHeft.amount(widget.yuan),
-                          ),
+                          style: widget.hollow
+                              ? _outline(ink(amountInk))
+                              : FlowText.figureRow.copyWith(
+                                  fontSize: widget.dense ? 16 : null,
+                                  color: ink(amountInk),
+                                  fontWeight: FlowHeft.amount(yuan),
+                                ),
                         ),
                       ),
                     ),

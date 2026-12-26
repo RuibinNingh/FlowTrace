@@ -9,6 +9,7 @@ import '../../core/network/api_failure.dart';
 import '../../data/attachments/attachment_transfer.dart';
 import '../../data/ledger/ledger_book_move.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../data/people/bill_people.dart';
 import '../../domain/search/note_text.dart';
 
 class BillBookMovePage extends StatefulWidget {
@@ -33,7 +34,10 @@ final class _Mapping {
 }
 
 class _BillBookMovePageState extends State<BillBookMovePage> {
-  late final Set<String> _ids = Set.unmodifiable(widget.ids);
+  late Set<String> _ids = Set.unmodifiable(widget.ids);
+
+  /// 归别人管、没有一起移的有几笔；打开时挑一次，之后不变。
+  int? _skipped;
   late final _stream = widget.app.ledger.watch(
     widget.space,
     query: const LedgerQuery(includeArchived: true),
@@ -484,6 +488,20 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                   if (view == null) {
                     return const Center(child: CircularProgressIndicator());
                   }
+                  if (_skipped == null) {
+                    final people = widget.app.people.of(view, widget.space);
+                    _ids = Set.unmodifiable({
+                      for (final id in widget.ids)
+                        if (view.find('bill', id) case final bill
+                            when bill == null ||
+                                people.reach(bill) == BillReach.all)
+                          id,
+                    });
+                    _skipped = widget.ids.length - _ids.length;
+                  }
+                  if (_ids.isEmpty && _skipped! > 0) {
+                    return const Center(child: Text('这些账都归别人管，不能移走。'));
+                  }
                   final bills = _ids
                       .map((id) => view.find('bill', id))
                       .whereType<LedgerEntity>()
@@ -525,6 +543,14 @@ class _BillBookMovePageState extends State<BillBookMovePage> {
                             '将${bills.length}笔账单移入另一个账本',
                             style: FlowText.leadSmall,
                           ),
+                          if (_skipped! > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                '有 $_skipped 笔归别人管，会跳过。',
+                                key: const Key('move-skipped'),
+                              ),
+                            ),
                           const SizedBox(height: 12),
                           const Text('金额、账户和日期保持不变。请逐笔选择新分类和标签，或清空它们。'),
                           const SizedBox(height: 20),
