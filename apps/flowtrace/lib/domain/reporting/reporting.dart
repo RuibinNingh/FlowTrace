@@ -76,6 +76,16 @@ final class ReportQuery {
   final int reportScale;
 }
 
+/// What one bill adds to the expense of a report, after refunds and
+/// reimbursements; a fee counts by itself. Together they are `totals.expense`.
+typedef ReportExpense = ({
+  String bill,
+  String day,
+  String category,
+  BigInt minor,
+  bool fee,
+});
+
 final class ReportBudget {
   ReportBudget({
     required this.startDate,
@@ -426,15 +436,26 @@ final class _Allocation {
 /// No partial numbers are published when an amount or its provenance is missing.
 /// An authoritative remaining value must already reflect any local allocation
 /// edits/deletions. An old server projection is not such evidence.
+///
+/// [expenses] receives what the expense is made of; it only means something
+/// when the report is available.
 ReportResult buildReport(
   Iterable<ReportBill> bills,
   ReportQuery query, {
   Map<String, String?> categoryParents = const {},
   ReportBudget? budget,
+  List<ReportExpense>? expenses,
 }) {
   final result = _emptyReport(query);
   try {
-    _build(bills.toList(), query, Map.of(categoryParents), budget, result);
+    _build(
+      bills.toList(),
+      query,
+      Map.of(categoryParents),
+      budget,
+      result,
+      expenses,
+    );
   } on DomainError catch (error) {
     result['issues'] = [error.code];
   } on TypeError {
@@ -472,6 +493,7 @@ void _build(
   Map<String, String?> parents,
   ReportBudget? budget,
   Map<String, Object?> result,
+  List<ReportExpense>? expenses,
 ) {
   final rows = <String, ReportBill>{};
   for (final row in bills) {
@@ -561,6 +583,18 @@ void _build(
     final (statisticsExcluded, budgetExcluded) = _flags(payload);
     final contributions = _totals(),
         category = _category(payload['category_id']);
+    void spend(String category, BigInt minor, {bool fee = false}) {
+      _add(expenseCategories, category, minor);
+      if (minor == BigInt.zero) return;
+      expenses?.add((
+        bill: row.id,
+        day: day,
+        category: category,
+        minor: minor,
+        fee: fee,
+      ));
+    }
+
     if (kind == 'income' && !statisticsExcluded) {
       contributions['income_minor'] = _amount(payload, query);
     } else if (kind == 'refund' && !statisticsExcluded) {
@@ -628,7 +662,7 @@ void _build(
           'refund_minor': refund,
           'reimbursement_minor': reimbursement,
         });
-        _add(expenseCategories, category, net);
+        spend(category, net);
       }
       if (!budgetExcluded) {
         contributions['budget_eligible_minor'] = net;
@@ -653,7 +687,7 @@ void _build(
               contributions['expense_minor']! + amount;
           contributions['gross_expense_minor'] =
               contributions['gross_expense_minor']! + amount;
-          _add(expenseCategories, feeCategory, amount);
+          spend(feeCategory, amount, fee: true);
         }
         if (!feeBudget) {
           contributions['budget_eligible_minor'] =

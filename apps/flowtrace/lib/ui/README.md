@@ -61,7 +61,7 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 
 | 组件 | 什么时候用 |
 |---|---|
-| `FtTopPage` | **新页面都用它**：顶部的蓝里依次是标题、`FtTopFigure`、一张图、一排选项，下面是正文，底部可放 `FtActionBar`。往下滚时数字和图先退走。长列表用 `slivers` |
+| `FtTopPage` | **新页面都用它**：顶部的蓝里依次是标题、`FtTopFigure`、一张图、一排选项，下面是正文，底部可放 `FtActionBar`。往下滚时数字和图先退走。长列表用 `slivers`。在正文里点了一项而变化在图里时，调 `FtTopPage.toTop` |
 | `FtBlock` / `FtRuled` | 正文里的一段：名字、右边一句说明或操作、细线、内容；`FtRuled` 只有标题那一行 |
 | `FtSplit` | 宽屏并排几栏，手机依次往下 |
 | `FtPad` | 正文里按页面边距留白；放进 `FtSplit` 里是 0。不要用页面自己的 context 去取 `ftPagePadding` |
@@ -69,7 +69,15 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtMore` + `FtBoard` + `FtDoing` | 就地展开的一块、浅底的板、一排操作 |
 | `FtTiles` + `FtTile` | 两格一行的入口，写着现在的样子；`lead` 占一整行 |
 | `FtBand` + `FtBandPart` | 顶部的占比带，点一段看一类 |
-| `FtPlanBand` | 顶部的预算带，按住尽头拖着改 |
+| `FtRiver` + `FtRiverPart` | 顶部的一股水分成几股：总数由哪些部分组成。点一股选中它；`onBack` 给出后左上角有“全部” |
+| `FtBeat` + `FtBeatRow` | 顶部的节奏图：花一次落一个点。左右拖着看某一天，点名字只看那一类 |
+| `FtStairs` + `FtStair` | 顶部的台阶：从上一段的总数一级一级走到这一段。级数不超过 `FtStairs.most`，多的由页面合成一级 |
+| `FtCups` + `FtCup` | 顶部的一排杯子：杯口是上限，水面是用了多少，虚线是按日子该到哪儿 |
+| `FtLimit` | 正文里的上限尺子，拖着改，松手（`onDone`）才保存；`least`、`most` 是两头能到哪儿 |
+| `FtWords` + `FtWord` | 正文里的字墙：买了哪些东西，花得越多字越大；金额隐藏时给 `flat` |
+| `FtDotStrip` | 一行里的小点：这样东西都在哪天花的 |
+| `FtWeekBars` | 正文里的七根柱子：周几花得多 |
+| `FtMonthTable` | 正文里几个月并排的表，点月份或分类 |
 | `FtMiniBand` | 正文里的细占比带 |
 | `FtStems` | 顶部的细柱：账都在哪些日子；给出 `range` 后拖两头选一段时间 |
 | `FtWave` | 顶部有涨有落的线（余额），拖到哪天停在哪天；累计用 `FtTrace` |
@@ -257,6 +265,7 @@ FtGroup(children: [
 - 只有浮起来的层可以是玻璃；账单、金额、正文和顶部的蓝始终是实的。宽屏的弹窗和提示也保持纸面。
 - `context.glass` 是当前模式：`off` 关闭、`frost` 磨砂退路、`liquid` 折射。着色器加载失败或发布版连续掉帧时自动退回磨砂；系统开启高对比度时用实色。
 - 玻璃不能放在它自己折射的 `FtGlassSource` 里面。
+- `context.glassSteady` 是设置里的“滑过时按钮不变形”，默认开：导航和各种选项的水滴从按钮底下过去，字和加号一个像素都不变；关掉后水滴在按钮上面，经过时会折射。图上的水滴不受它影响：`FtDrop` 里放的是图而不是按钮时写 `picture: true`。
 - 可能被悬浮导航盖住的主列表，要把 `MediaQuery.paddingOf(context)` 的下边距加进列表边距。列表里再放 `GridView` 时写 `padding: EdgeInsets.zero`，不然它会把这段边距再加一次。
 
 ## 五、禁止事项

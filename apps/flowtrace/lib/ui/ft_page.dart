@@ -178,6 +178,14 @@ class FtTopPage extends StatefulWidget {
   final double maxWidth;
   final RefreshCallback? onRefresh;
 
+  /// 滚回顶部：在正文里点了一项，变化却在上面的图里时用。[context] 是正文里的。
+  static void toTop(BuildContext context) {
+    final at = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+    if (at == null || at.pixels <= 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) return at.jumpTo(0);
+    at.animateTo(0, duration: FlowMotion.turn, curve: FlowMotion.ease);
+  }
+
   /// 内容最宽 [maxWidth] 时左右该留多少。
   static double sideFor(BuildContext context, double maxWidth) {
     final width = MediaQuery.sizeOf(context).width;

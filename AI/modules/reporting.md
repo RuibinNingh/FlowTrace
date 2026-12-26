@@ -3,12 +3,22 @@
 > - 职责：按当前账本权限读取一致快照，并对完整可见账单集进行精确期间、分类、日历与预算汇总。
 > - 入口：`server/src/flowtrace_server/reports/`、`domain/reporting.py`；客户端`lib/domain/reporting/`、`data/ledger/ledger_reporting.dart`及`features/statistics/`、`calendar/`、`budgets/`。
 > - 不变量：不授予权限、不查询汇率/时钟、不使用 double；缺少金额或归属证据不显示部分汇总冒充完整值。
-> - 必跑测试：`python -m pytest server/tests/domain/test_reporting.py server/tests/test_reports.py`（HTTP 需隔离 PG）；Flutter工程内`test/domain/reporting_test.dart`、`test/entry/home_page_test.dart`、`statistics_page_test.dart`和`budget_preferences_test.dart`。
+> - 必跑测试：`python -m pytest server/tests/domain/test_reporting.py server/tests/test_reports.py`（HTTP 需隔离 PG）；Flutter工程内`test/domain/reporting_test.dart`、`test/entry/home_page_test.dart`、`statistics_page_test.dart`、`spending_test.dart`和`budget_preferences_test.dart`，以及`test/ledger/reporting_adapter_test.dart`。
 > - 相关：[投影契约](../../contracts/reporting-v1.md)、[账务](../../contracts/ledger-rules.md)、[金额时间](../../contracts/money-time.md)、[本地账务](ledger-data.md)、[同步](sync.md)。
 
 2026-12-26 `watchAll` 改为 `watchReading`：发出一次账本读取 `LedgerReading`，换分类或月份从中计算，退款和报销的分摊每段时间只算一次；口径不变，见[记录](../logs/2026-12-26_ui-v3-client.md)。
 
-2026-12-26 统计页分「去向 / 日历 / 预算」。去向顶部是分类占比带，点一段看这一类在各月花了多少；`report_chart_page.dart` 放逐日明细。日历顶部仍是同一份日合计。预算可以在顶部的带子上拖着改，松手才保存。
+2026-12-26 统计页改为「去向 / 节奏 / 变化 / 日历 / 预算」五页，`StatsTab` 指定打开哪一页，见[记录](../logs/2026-12-26_ui-v4-client.md)。
+
+- `LedgerReading.expenses(query)` 给出每一笔算进支出的部分（已减退款和报销，手续费单列），加起来等于同一期间的 `totals.expense`、各分类和各日合计；报表不可用时为 null。图上的数都从它来，不另算金额。
+- 纯计算在 `features/statistics/spending.dart`：同一大类里备注第一行相同的合成一样东西；每月固定的一笔指同名同价、每月只有一次且不止一个月有，不算进“周几花得多”。
+- 三页视图是 `where_view.dart`、`beat_view.dart`、`change_view.dart`，共用 `stats_scope.dart`。拖动时每帧都会重画，与期间有关的结果放进 `StatsScope.keep`，账本、期间变化时清空。
+- 「变化」和「预算」只按月。这个月没过完时，两边都只算到同一天；再往前没有账单时写明没法比，不拿零去比。
+- 隐藏金额时，去向、变化、预算不画图，节奏的点一样大，所有列表改按次数、日期或名字排，顺序也不透露大小。
+- 预算的每个上限是一只杯子，点中后在正文里拖着改，松手才保存，可以撤销；总数不能低于各类之和，一类不能超过总数剩下的。
+- 「看这几笔」打开 `SearchPage(withinIds, withinName)`，只含那几笔，那里显示的是账单原额，不减退款。
+
+此前的快照：2026-12-26 统计页分「去向 / 日历 / 预算」。去向顶部是分类占比带，点一段看这一类在各月花了多少；`report_chart_page.dart` 放逐日明细。日历顶部仍是同一份日合计。预算可以在顶部的带子上拖着改，松手才保存。
 
 2026-12-26 `LedgerReportingService` 增加 `readAll` / `watchAll`，一次快照算出多个期间，并可按一个分类（含子分类）筛选；流水顶部的走势、比较、预算线都用它，原来首页右侧的概览卡片已移除。分类筛选的结果与分类 rollup 一致由 `test/entry/home_line_test.dart` 核对。统计页的宽屏悬浮工具条已移除，排行改为名称和金额同一行、横条等长起止。账务口径没有变化，见[本次记录](../logs/2026-12-26_ui-v2-client.md)。
 

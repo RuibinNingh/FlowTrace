@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:drift/native.dart';
 import 'package:flowtrace/app/app_theme.dart';
 import 'package:flowtrace/data/local/app_database.dart';
@@ -5,6 +8,7 @@ import 'package:flowtrace/data/local/local_repository.dart';
 import 'package:flowtrace/data/preferences/labs_controller.dart';
 import 'package:flowtrace/ui/ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _items = [
@@ -72,8 +76,11 @@ Future<_ShellState> _pump(
   bool still = false,
   bool contrast = false,
   double width = 390,
+  ValueNotifier<bool>? steady,
   VoidCallback? onAdd,
 }) async {
+  final keep = steady ?? ValueNotifier(true);
+  if (steady == null) addTearDown(keep.dispose);
   tester.view.physicalSize = Size(width, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -85,7 +92,14 @@ Future<_ShellState> _pump(
           data: MediaQuery.of(
             context,
           ).copyWith(disableAnimations: still, highContrast: contrast),
-          child: FtGlassHost(enabled: glass, child: child!),
+          child: ValueListenableBuilder(
+            valueListenable: keep,
+            builder: (_, steady, page) => RepaintBoundary(
+              key: _screen,
+              child: FtGlassHost(enabled: glass, steady: steady, child: page!),
+            ),
+            child: child,
+          ),
         ),
         home: _Shell(onAdd: onAdd ?? () {}),
       ),
@@ -97,7 +111,70 @@ Future<_ShellState> _pump(
   return tester.state(find.byType(_Shell));
 }
 
+const _screen = ValueKey('screen');
+
+/// The pixels of [area] as they are on the screen now.
+Future<List<int>> _pixels(WidgetTester tester, Rect area) async {
+  final box = tester.renderObject<RenderRepaintBoundary>(find.byKey(_screen));
+  return (await tester.runAsync(() async {
+    final image = await box.toImage();
+    final ByteData bytes = (await image.toByteData(
+      format: ui.ImageByteFormat.rawRgba,
+    ))!;
+    final width = image.width;
+    image.dispose();
+    return [
+      for (var y = area.top.ceil(); y < area.bottom.floor(); y++)
+        for (var x = area.left.ceil(); x < area.right.floor(); x++)
+          bytes.getUint32((y * width + x) * 4),
+    ];
+  }))!;
+}
+
 void main() {
+  for (final steady in [true, false]) {
+    testWidgets(
+      'the drop ${steady ? 'leaves the add button alone' : 'bends the add button'}',
+      (tester) async {
+        final keep = ValueNotifier(steady);
+        addTearDown(keep.dispose);
+        await _pump(tester, steady: keep);
+        // The square that fits into the round button.
+        final plus = tester.getRect(find.byIcon(Icons.add_rounded)).deflate(9);
+        final before = await _pixels(tester, plus);
+        expect(before.toSet().length, greaterThan(2), reason: 'a real picture');
+
+        // Held next to the button, the drop reaches over its half.
+        final hold = await tester.startGesture(
+          tester.getCenter(find.text('统计')),
+        );
+        await hold.moveTo(plus.center - const Offset(14, 0));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(find.byType(FtGlass), findsNWidgets(2));
+        final during = await _pixels(tester, plus);
+        expect(during, steady ? equals(before) : isNot(equals(before)));
+        await hold.cancel();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('changing how the drop passes shows it once', (tester) async {
+    final keep = ValueNotifier(true);
+    addTearDown(keep.dispose);
+    final shell = await _pump(tester, steady: keep);
+    keep.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(FtGlass), findsNWidgets(2), reason: 'on its way');
+    await tester.pumpAndSettle();
+    expect(find.byType(FtGlass), findsOneWidget);
+    expect(shell.selected, 0, reason: 'nothing is chosen by it');
+  });
+
   testWidgets('switched off, navigation is paper and nothing is captured', (
     tester,
   ) async {
@@ -313,12 +390,27 @@ void main() {
     final labs = LabsController(repository);
     await labs.initialize();
     expect(labs.glass, isTrue);
+    expect(labs.steady, isTrue);
     await labs.setGlass(false);
     expect(await repository.readSetting('app.preferences.v1'), isNull);
 
     final again = LabsController(repository);
     await again.initialize();
     expect(again.glass, isFalse);
+    expect(again.steady, isTrue);
+
+    // Either switch keeps what the other one says.
+    await again.setSteady(false);
+    await again.setGlass(true);
+    final both = LabsController(repository);
+    await both.initialize();
+    expect((both.glass, both.steady), (true, false));
+
+    // Saved by a version that only knew the first one.
+    await repository.writeSetting(LabsController.settingKey, '{"glass":true}');
+    final older = LabsController(repository);
+    await older.initialize();
+    expect((older.glass, older.steady), (true, true));
 
     await repository.writeSetting(LabsController.settingKey, '{broken');
     final broken = LabsController(repository);

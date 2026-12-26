@@ -13,7 +13,7 @@ import 'ledger_models.dart';
 import 'ledger_projection.dart';
 
 export '../../domain/reporting/reporting.dart'
-    show ReportQuery, ReportResult, ReportTotals;
+    show ReportExpense, ReportQuery, ReportResult, ReportTotals;
 
 const _receiptTypes = {'refund', 'reimbursement'};
 
@@ -132,6 +132,21 @@ final class LedgerReading {
     query.endDateExclusive,
   ), () => _LocalReport(this, query, null));
 
+  /// What the expense of this period is made of, bill by bill; it adds up to
+  /// the report of the same period. Null when that report is not available.
+  List<ReportExpense>? expenses(ReportQuery query) {
+    final parts = <ReportExpense>[];
+    try {
+      return _period(query).build(null, parts).available ? parts : null;
+    } on DomainError {
+      return null;
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
   /// The reports in the order asked.
   List<ReportResult> reports(List<ReportRequest> requests) => [
     for (final (:query, :category) in requests)
@@ -177,7 +192,7 @@ final class _LocalReport {
 
   late final _ready = _prepare();
 
-  ReportResult build([String? category]) {
+  ReportResult build([String? category, List<ReportExpense>? expenses]) {
     final (bills: all, :parents) = _ready;
     return buildReport(
       category == null
@@ -194,6 +209,7 @@ final class _LocalReport {
       query,
       categoryParents: parents,
       budget: category == null ? _budget() : null,
+      expenses: expenses,
     );
   }
 

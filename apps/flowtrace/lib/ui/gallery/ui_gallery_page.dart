@@ -24,7 +24,8 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
 
   bool _busy = false;
   int? _mark;
-  Object? _part;
+  Object? _part, _cup = 'all', _word;
+  int? _beat;
   double _limit = 80;
   (int, int) _range = (4, 22);
   int _at = 6, _day = 15;
@@ -391,7 +392,7 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
         const FtSectionHeader(
           '一页的顶部',
           caption:
-              'FtTopPage 里放一张图：FtBand / FtPlanBand / FtStems / FtWave / FtLamps',
+              'FtTopPage 里放一张图：FtBand / FtRiver / FtBeat / FtStairs / FtCups / FtStems / FtWave / FtLamps',
         ),
         FtTopArea(
           child: Padding(
@@ -411,16 +412,73 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
                   onSelected: (value) => setState(() => _part = value),
                 ),
                 const SizedBox(height: FlowSpace.x5),
-                FtPlanBand(
-                  used: 54,
-                  limit: _limit,
-                  scale: 100,
-                  due: 50,
-                  label: '预算',
-                  value: '${_limit.round()}',
-                  usedText: '花了 54',
-                  limitText: '预算 ${_limit.round()}',
-                  onChanged: (value) => setState(() => _limit = value),
+                FtRiver(
+                  parts: const [
+                    FtRiverPart('home', '居住', 28, amount: '2,800', yuan: 2800),
+                    FtRiverPart('food', '餐饮', 10, amount: '1,038', yuan: 1038),
+                    FtRiverPart('buy', '购物', 9, amount: '917', yuan: 917),
+                    FtRiverPart('go', '交通', 1, amount: '106', yuan: 106),
+                  ],
+                  selected: _part,
+                  onTap: (value) =>
+                      setState(() => _part = value == _part ? null : value),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtBeat(
+                  rows: const [
+                    FtBeatRow('food', '餐饮', {
+                      0: .2,
+                      2: .3,
+                      5: .6,
+                      9: .3,
+                      13: .7,
+                    }),
+                    FtBeatRow('buy', '购物', {4: .8, 11: .7}),
+                    FtBeatRow('home', '居住', {0: 1}),
+                  ],
+                  slots: 20,
+                  upto: 15,
+                  at: _beat,
+                  selected: _part,
+                  ticks: const {0: '1日', 9: '10日'},
+                  label: '看哪一天',
+                  describe: (at) => at == null ? '整段时间' : '${at + 1}日',
+                  onAt: (at) => setState(() => _beat = at),
+                  onRow: (value) =>
+                      setState(() => _part = value == _part ? null : value),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtStairs(
+                  from: 4872,
+                  fromText: '4,872',
+                  toText: '5,484',
+                  fromName: '11月',
+                  toName: '12月',
+                  steps: const [
+                    FtStair('food', '餐饮', 611, text: '+611'),
+                    FtStair('buy', '购物', 99, text: '+99'),
+                    FtStair('go', '交通', -98, text: '−98'),
+                  ],
+                  selected: _part,
+                  onSelected: (value) => setState(() => _part = value),
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                FtCups(
+                  cups: [
+                    FtCup(
+                      'all',
+                      '全部',
+                      54 / _limit,
+                      text: '${(5400 / _limit).round()}%',
+                    ),
+                    const FtCup('food', '餐饮', .87, text: '87%'),
+                    const FtCup('buy', '购物', 1.1, text: '110%'),
+                    const FtCup('go', '交通', .1, text: '10%'),
+                  ],
+                  due: .8,
+                  dueText: '今天该到 80%',
+                  selected: _cup,
+                  onSelected: (value) => setState(() => _cup = value),
                 ),
                 const SizedBox(height: FlowSpace.x5),
                 FtStems(
@@ -524,6 +582,55 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
                       parts: [(part: .4, tone: FtBandTone.plain, faded: false)],
                       track: true,
                     ),
+                  ),
+                  FtLimit(
+                    used: 54,
+                    limit: _limit,
+                    scale: 100,
+                    least: 30,
+                    label: '每月最多',
+                    value: '${_limit.round()}',
+                    usedText: '已经花了 54',
+                    onChanged: (value) => setState(() => _limit = value),
+                  ),
+                  FtWords(
+                    words: const [
+                      FtWord('rent', '房租', yuan: 2800),
+                      FtWord('lunch', '午饭', yuan: 185, count: 7),
+                      FtWord('metro', '地铁', yuan: 24, count: 6),
+                    ],
+                    selected: _word,
+                    onTap: (value) =>
+                        setState(() => _word = value == _word ? null : value),
+                  ),
+                  const FtDotStrip(at: {0, 4, 9, 12}, slots: 20, upto: 15),
+                  const FtWeekBars(
+                    days: [
+                      (name: '一', text: '85', value: 85),
+                      (name: '六', text: '244', value: 244),
+                      (name: '日', text: '120', value: 120),
+                    ],
+                  ),
+                  FtMonthTable(
+                    months: const [
+                      (value: '11', name: '11月', here: false),
+                      (value: '12', name: '12月', here: true),
+                    ],
+                    rows: const [
+                      (
+                        value: 'food',
+                        name: '餐饮',
+                        cells: [
+                          (text: '893', yuan: 893),
+                          (text: '1,038', yuan: 1038),
+                        ],
+                      ),
+                    ],
+                    total: const [
+                      (text: '893', yuan: 893),
+                      (text: '1,038', yuan: 1038),
+                    ],
+                    onMonth: (_) {},
                   ),
                   FtTiles(
                     children: [

@@ -24,6 +24,9 @@ import 'entry_page_test.dart' show setupApp, bookId, categoryId;
 const _client = 'fa000000-0000-4000-8000-000000000080';
 const _epoch = 'fa000000-0000-4000-8000-000000000081';
 
+String _bill(int n) =>
+    'bb000000-0000-4000-8000-0000000001${n.toString().padLeft(2, '0')}';
+
 Map<String, Object?> _money(String amount) => {
   'currency': 'CNY',
   'currency_scale': 2,
@@ -51,6 +54,8 @@ Future<void> _expense(
   String minor, {
   bool noStatistics = false,
   bool noBudget = false,
+  String note = '隔离统计样本',
+  String category = categoryId,
 }) => app.ledger.save(
   app.space!,
   entityType: 'bill',
@@ -62,8 +67,8 @@ Future<void> _expense(
     'money': _money(minor),
     'business_date': day,
     'business_timezone': 'Asia/Shanghai',
-    'category_id': categoryId,
-    'note': '隔离统计样本',
+    'category_id': category,
+    'note': note,
     'flags': {
       'exclude_from_statistics': noStatistics,
       'exclude_from_budget': noBudget,
@@ -140,8 +145,9 @@ Future<void> _prepareAttachments(WidgetTester tester, AppController app) async {
 Future<void> _mount(
   WidgetTester tester,
   AppController app, {
-  int tab = 0,
+  StatsTab tab = StatsTab.where,
   String date = '2026-11-01',
+  DateTime? now,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -155,6 +161,7 @@ Future<void> _mount(
         bookId: bookId,
         initialDate: date,
         initialTab: tab,
+        clock: now == null ? null : () => now,
       ),
     ),
   );
@@ -254,7 +261,7 @@ void main() {
         '9.70',
       );
       expect(
-        tester.widget<FtPlanBand>(find.byType(FtPlanBand)).value,
+        tester.widget<FtLimit>(find.byType(FtLimit)).value,
         '预算 10.00，用了 0.30',
       );
     },
@@ -263,7 +270,7 @@ void main() {
   _case(
     'budget create edit and previous-period copy retain exact large minor units',
     (tester, app) async {
-      await _mount(tester, app, tab: 2);
+      await _mount(tester, app, tab: StatsTab.budget);
       await _tap(tester, find.byKey(const Key('create-budget')));
       await tester.enterText(
         find.byKey(const Key('budget-total')),
@@ -322,7 +329,7 @@ void main() {
     'calendar selection opens an entry and saves to that exact business day',
     (tester, app) async {
       await _prepareAttachments(tester, app);
-      await _mount(tester, app, tab: 1);
+      await _mount(tester, app, tab: StatsTab.calendar);
       // The 31st-start period is one calendar, from October 31 on.
       expect(find.byKey(const ValueKey('calendar-2026-10-31')), findsOneWidget);
       await _tap(tester, find.byKey(const ValueKey('calendar-2026-11-15')));
@@ -366,6 +373,7 @@ void main() {
         );
         await _mount(tester, app);
         expect(_heroExpense(tester), '123.45');
+        await _tap(tester, find.text('节奏'));
         await _tap(tester, find.text('按天看'));
         expect(find.text('收支趋势'), findsOneWidget);
         expect(find.byType(ReportDailyChart), findsOneWidget);
@@ -470,6 +478,7 @@ void main() {
         );
         await _mount(tester, app);
         expect(_heroExpense(tester), '1234.56');
+        await _tap(tester, find.text('节奏'));
         await _tap(tester, find.text('按天看'));
         final point = find.byWidgetPredicate(
           (widget) =>
@@ -500,8 +509,17 @@ void main() {
         expect(find.textContaining('数值趋势图暂不展示'), findsOneWidget);
         Navigator.of(tester.element(find.byType(ReportDailyChart))).pop();
         await _flush(tester);
+        // How often is no secret; how much is, and so is what comes first.
+        expect(find.byType(FtBeat), findsOneWidget);
+        expect(find.byType(FtWeekBars), findsNothing);
+        expect(find.text('只花了一次'), findsNothing);
+        for (final tab in ['变化', '去向']) {
+          await _tap(tester, find.text(tab));
+          expect(find.textContaining('1,234'), findsNothing);
+          expect(find.textContaining('100%'), findsNothing);
+        }
+        expect(find.byType(FtRiver), findsNothing);
         expect(_heroExpense(tester), '••••');
-        expect(find.text('100.0%'), findsNothing);
         await _tap(tester, find.text('日历'));
         await _tap(tester, find.byKey(const ValueKey('calendar-2026-11-15')));
         expect(find.textContaining('1,234.56'), findsNothing);
@@ -528,6 +546,207 @@ void main() {
     },
   );
 
+  _case('去向：点一类再点一样东西，看到的正好是那几笔', (tester, app) async {
+    await tester.runAsync(() async {
+      for (final (i, (day, note, minor)) in const [
+        ('2026-11-02', '午饭', '2500'),
+        ('2026-11-03', '午饭', '2700'),
+        ('2026-11-03', '火锅', '18000'),
+        ('2026-12-05', '午饭', '9900'),
+      ].indexed) {
+        await _expense(app, _bill(i), day, minor, note: note);
+      }
+    });
+    await _mount(tester, app);
+    expect(_heroExpense(tester), '232.00');
+    await _tap(tester, find.byKey(const ValueKey('river-$categoryId')));
+    expect(find.text('餐饮，买了什么'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('river-($categoryId, 午饭)')));
+    expect(_heroExpense(tester), '52.00');
+    expect(find.textContaining('2 次，每次 26 左右'), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('stats-look')));
+    expect(find.text('午饭 2 笔'), findsOneWidget);
+    expect(find.byKey(ValueKey('search-bill-${_bill(0)}')), findsOneWidget);
+    expect(find.byKey(ValueKey('search-bill-${_bill(1)}')), findsOneWidget);
+    // Neither the other dish nor the same one of another month.
+    expect(find.byKey(ValueKey('search-bill-${_bill(2)}')), findsNothing);
+    expect(find.byKey(ValueKey('search-bill-${_bill(3)}')), findsNothing);
+    Navigator.of(tester.element(find.text('午饭 2 笔'))).pop();
+    await _flush(tester);
+    await _tap(tester, find.byKey(const Key('stats-river-back')));
+    expect(_heroExpense(tester), '232.00');
+    // The category stays when the month changes; the thing in it does not.
+    await _tap(tester, find.byKey(const ValueKey('river-$categoryId')));
+    await _tap(tester, find.byTooltip('下一期'));
+    expect(_heroExpense(tester), '99.00');
+  });
+
+  _case('分类很多时，点中的小类在每张图里都看得见', (tester, app) async {
+    await tester.runAsync(() async {
+      for (var i = 0; i < 18; i++) {
+        final id = 'fa000000-0000-4000-8000-0000000003${i + 10}';
+        await app.ledger.save(
+          app.space!,
+          entityType: 'category',
+          scopeId: bookId,
+          entityId: id,
+          payload: {
+            'name': '类$i',
+            'kind': 'expense',
+            'parent_id': null,
+            'icon': 'food',
+            'sort_order': i + 1,
+          },
+        );
+        await _expense(
+          app,
+          _bill(i),
+          '2026-11-0${1 + i % 9}',
+          '${90000 - i * 4000}',
+          category: id,
+        );
+      }
+      await _expense(app, _bill(18), '2026-10-01', '100');
+    });
+    const small = 'fa000000-0000-4000-8000-000000000327';
+    await _mount(tester, app, tab: StatsTab.change);
+    await _tap(tester, find.byKey(const ValueKey('gap-$small')));
+    final stairs = tester.widget<FtStairs>(find.byType(FtStairs));
+    expect(stairs.selected, small);
+    expect([for (final step in stairs.steps) step.value], contains(small));
+    expect(stairs.steps, hasLength(14));
+    expect(
+      stairs.steps.fold(0.0, (sum, step) => sum + step.gap),
+      closeTo(10079, .01),
+    );
+    await _tap(tester, find.text('节奏'));
+    final beat = tester.widget<FtBeat>(find.byType(FtBeat));
+    expect(beat.selected, small);
+    expect([for (final row in beat.rows) row.value], contains(small));
+    expect(beat.rows, hasLength(14));
+    await _tap(tester, find.text('去向'));
+    expect(find.text('类17，买了什么'), findsOneWidget);
+  });
+
+  _case('节奏：停在一天就列出那天的账', (tester, app) async {
+    await tester.runAsync(() async {
+      await _expense(app, _bill(0), '2026-11-02', '2500', note: '午饭');
+      await _expense(app, _bill(1), '2026-11-10', '2700', note: '晚饭');
+    });
+    await _mount(tester, app, tab: StatsTab.beat);
+    String hero() =>
+        tester.widget<Text>(find.byKey(const Key('stats-beat'))).data!;
+    expect(hero(), '2');
+    // The period starts on October 31, so November 10 is its eleventh day.
+    tester.widget<FtBeat>(find.byType(FtBeat)).onAt!(10);
+    await _flush(tester);
+    expect(hero(), '27.00');
+    expect(find.byKey(ValueKey('stats-bill-${_bill(1)}')), findsOneWidget);
+    expect(find.byKey(ValueKey('stats-bill-${_bill(0)}')), findsNothing);
+    await _tap(tester, find.byKey(const Key('stats-beat-all')));
+    expect(hero(), '2');
+  });
+
+  _case('变化：没过完的月份只和上个月的同一天比', (tester, app) async {
+    await tester.runAsync(() async {
+      final book = (await app.ledger.read(app.space!)).find('book', bookId)!;
+      await app.ledger.save(
+        app.space!,
+        entityType: 'book',
+        entityId: bookId,
+        scopeId: bookId,
+        payload: {...book.editablePayload!, 'month_start_day': 1},
+      );
+      await _expense(app, _bill(0), '2026-10-04', '10000', note: '超市');
+      await _expense(app, _bill(1), '2026-10-28', '50000', note: '外套');
+      await _expense(app, _bill(2), '2026-11-06', '13000', note: '超市');
+    });
+    String hero() =>
+        tester.widget<Text>(find.byKey(const Key('stats-change'))).data!;
+    await _mount(
+      tester,
+      app,
+      tab: StatsTab.change,
+      date: '2026-11-10',
+      now: DateTime.utc(2026, 11, 10, 4),
+    );
+    expect(hero(), '30.00');
+    expect(find.text('10月同期花了 100.00，主要多在餐饮'), findsOneWidget);
+    // The month before has nothing before it to be compared with.
+    await _tap(tester, find.byTooltip('上一期'));
+    expect(find.text('再往前没有账单，没法比'), findsOneWidget);
+    expect(find.byType(FtStairs), findsNothing);
+    // Once the month is over it is the whole of both.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _mount(
+      tester,
+      app,
+      tab: StatsTab.change,
+      date: '2026-11-10',
+      now: DateTime.utc(2026, 12, 20, 4),
+    );
+    expect(hero(), '470.00');
+    expect(find.text('10月花了 600.00，主要少在餐饮'), findsOneWidget);
+  });
+
+  _case('预算：拖上限松手才保存，能撤销，不会超过总数', (tester, app) async {
+    const id = 'bd000000-0000-4000-8000-000000000070';
+    await tester.runAsync(() async {
+      await _expense(app, _bill(0), '2026-11-02', '30000');
+      await app.ledger.save(
+        app.space!,
+        entityType: 'budget',
+        entityId: id,
+        scopeId: bookId,
+        payload: {
+          'period_start': '2026-10-31',
+          'period_end_exclusive': '2026-11-30',
+          'total': _money('100000'),
+          'categories': [
+            {'category_id': categoryId, 'limit': _money('80000')},
+          ],
+          'carry_forward': false,
+        },
+      );
+    });
+    Future<Map<String, Object?>> saved() async =>
+        (await app.ledger.read(app.space!)).find('budget', id)!.payload;
+    FtLimit rule() => tester.widget<FtLimit>(find.byType(FtLimit));
+    await _mount(tester, app, tab: StatsTab.budget);
+    expect(rule().least, 80000, reason: '总数不能低于各类加起来');
+    await _tap(tester, find.byKey(const ValueKey('cup-$categoryId')));
+    expect(find.text('餐饮，每月最多 800'), findsOneWidget);
+    expect(rule().most, 100000, reason: '一类不能超过总数剩下的');
+    rule().onChanged!(50000);
+    await _flush(tester);
+    expect(find.text('餐饮，每月最多 500'), findsOneWidget);
+    expect((await saved())['categories'], [
+      {'category_id': categoryId, 'limit': _money('80000')},
+    ]);
+    rule().onDone!();
+    await _flush(tester);
+    expect((await saved())['categories'], [
+      {'category_id': categoryId, 'limit': _money('50000')},
+    ]);
+    expect((await saved())['total'], _money('100000'));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('budget-left'))).data,
+      '200.00',
+    );
+    await _tap(tester, find.text('撤销'));
+    expect((await saved())['categories'], [
+      {'category_id': categoryId, 'limit': _money('80000')},
+    ]);
+    await _tap(tester, find.byKey(const Key('budget-no-limit')));
+    expect((await saved())['categories'], isEmpty);
+    expect(find.text('全部，每月最多 1,000'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('budget-free-$categoryId')));
+    expect((await saved())['categories'], [
+      {'category_id': categoryId, 'limit': _money('30000')},
+    ]);
+    expect(find.text('餐饮，每月最多 300'), findsOneWidget);
+  });
+
   _case(
     'calendar follows the persisted device week start as soon as it changes',
     (tester, app) async {
@@ -535,7 +754,7 @@ void main() {
       await app.preferences.update(
         app.preferences.value.copyWith(weekStartsMonday: false),
       );
-      await _mount(tester, app, tab: 1);
+      await _mount(tester, app, tab: StatsTab.calendar);
       List<String?> labels() => tester
           .widgetList<Text>(
             find.descendant(
@@ -566,7 +785,7 @@ void main() {
         'calendar.week-start.${app.space!.id}',
         'sunday',
       );
-      await _mount(tester, app, tab: 1);
+      await _mount(tester, app, tab: StatsTab.calendar);
       expect(app.preferences.value.weekStartsMonday, isFalse);
       expect(
         await app.repository.readSetting(
@@ -581,7 +800,7 @@ void main() {
       await app.preferences.update(
         app.preferences.value.copyWith(weekStartsMonday: true),
       );
-      await _mount(tester, app, tab: 1);
+      await _mount(tester, app, tab: StatsTab.calendar);
       expect(app.preferences.value.weekStartsMonday, isTrue);
     },
   );

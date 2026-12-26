@@ -228,6 +228,7 @@ Future<void> main(List<String> args) async {
     ),
   );
   await app.labs.setGlass(options['glass'] != 'off');
+  await app.labs.setSteady(options['steady'] != 'off');
   await app.protection.initialize();
   if (space.verified && (await app.ledger.read(space)).books.isEmpty) {
     final now = DateTime.now();
@@ -398,7 +399,16 @@ Future<void> main(List<String> args) async {
         'period_end_exclusive':
             '${DateTime(now.year, now.month + 1).year}-${DateTime(now.year, now.month + 1).month.toString().padLeft(2, '0')}-01',
         'total': money('600000'),
-        'categories': [],
+        'categories': [
+          for (final (category, limit) in const [
+            (4, '280000'),
+            (0, '120000'),
+            (2, '90000'),
+            (1, '20000'),
+            (5, '20000'),
+          ])
+            {'category_id': _id(11 + category), 'limit': money(limit)},
+        ],
         'carry_forward': false,
       },
     );

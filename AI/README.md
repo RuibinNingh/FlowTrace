@@ -11,6 +11,7 @@
 | 当前任务 | 阅读入口 |
 |---|---|
 | 功能升级：备注标签搜索、AI 接入、液态玻璃（计划已写，实施中） | [进度](plans/feature-upgrade/progress.md)、[计划](plans/feature-upgrade/plan.md)、[AI 接入设计](plans/feature-upgrade/mcp.md) |
+| 统计换新画法、玻璃“按钮不变形”，已落到 Flutter，未发布 | [落地记录](logs/2026-12-26_ui-v4-client.md)、[示例 v4](plans/ux-overhaul/prototype-v4/index.html)、[记录](logs/2026-12-26_ui-prototype-v4.md)、[进度](plans/ux-overhaul/progress.md) |
 | 其余页面重新设计，已落到 Flutter | [落地记录](logs/2026-12-26_ui-v3-client.md)、[示例 v3](plans/ux-overhaul/prototype-v3/index.html)、[记录](logs/2026-12-26_ui-prototype-v3.md)、[进度](plans/ux-overhaul/progress.md) |
 | 界面第二版，三端 0.3.0+9 已上线 | [落地与发布记录](logs/2026-12-26_ui-v2-client.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[示例 v2](plans/ux-overhaul/prototype-v2/index.html)、[进度](plans/ux-overhaul/progress.md) |
 | 三端 0.2.1+8 已上线，含 Windows 安装程序 | [本次上线记录](logs/2026-12-25_update-check-after-sync.md)、[安装和发布手册](../deployment/updates/README.md) |

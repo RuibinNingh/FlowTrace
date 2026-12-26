@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'flow_tokens.dart';
 import 'ft_glass.dart';
+import 'ft_top.dart';
 import 'spring.dart';
 
 /// 可以按住左右拖的图：资产的线、预算的带子、导出的范围。
@@ -234,7 +235,12 @@ class _SlideControlState extends State<SlideControl>
                           _focus.hasFocus &&
                               FocusManager.instance.highlightMode ==
                                   FocusHighlightMode.traditional
-                          ? Border.all(color: context.ft.onTop, width: 2)
+                          ? Border.all(
+                              color: FtTopArea.covers(context)
+                                  ? context.ft.onTop
+                                  : context.ft.accent,
+                              width: 2,
+                            )
                           : null,
                     ),
                     child: picture,

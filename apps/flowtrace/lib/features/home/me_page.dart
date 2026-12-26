@@ -517,20 +517,35 @@ class _MePageState extends State<MePage> {
           ),
           ListenableBuilder(
             listenable: _app.labs,
-            builder: (context, _) => FtSwitchItem(
-              key: const Key('me-glass'),
-              title: '液态玻璃',
-              value: _app.labs.glass,
-              onChanged: (on) async {
-                try {
-                  await _app.labs.setGlass(on);
-                } catch (_) {
-                  if (context.mounted) {
-                    showFtToast(context, '没能保存，请再试一次。');
+            builder: (context, _) {
+              Widget flip(
+                String key,
+                String title,
+                bool value,
+                Future<void> Function(bool on) save,
+              ) => FtSwitchItem(
+                key: Key(key),
+                title: title,
+                value: value,
+                onChanged: (on) async {
+                  try {
+                    await save(on);
+                  } catch (_) {
+                    if (context.mounted) {
+                      showFtToast(context, '没能保存，请再试一次。');
+                    }
                   }
-                }
-              },
-            ),
+                },
+              );
+              final labs = _app.labs;
+              return Column(
+                children: [
+                  flip('me-glass', '液态玻璃', labs.glass, labs.setGlass),
+                  if (labs.glass)
+                    flip('me-steady', '滑过时按钮不变形', labs.steady, labs.setSteady),
+                ],
+              );
+            },
           ),
           FtListItem(
             key: const Key('open-settings'),

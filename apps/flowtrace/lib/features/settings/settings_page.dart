@@ -111,6 +111,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 }
               },
             ),
+            if (widget.controller.labs.glass)
+              FtSwitchItem(
+                key: const Key('labs-steady'),
+                title: '滑过时按钮不变形',
+                subtitle: '水滴从按钮底下过去，字和加号保持原样',
+                value: widget.controller.labs.steady,
+                onChanged: (value) async {
+                  try {
+                    await widget.controller.labs.setSteady(value);
+                  } catch (_) {
+                    if (context.mounted) showFtToast(context, '没能保存，请再试一次。');
+                  }
+                },
+              ),
           ],
         ),
         const FtSectionHeader('安全与账号'),

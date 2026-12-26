@@ -10,6 +10,8 @@
 
 **2026-12-20 续作** queryBills 的可选 withinIds 按已授权本地账单的 ID 限定范围，先取交集再筛选和汇总，空集合不会放大为全账本。
 
+2026-12-26 `LedgerReading.expenses(query)` 给出支出由哪几笔组成，与同一期间的报表合计一致，见[报表模块](reporting.md)。
+
 ## 读取与角色
 
 2026-12-20 本地分类校验复用 `validCategoryGlyph`，可省略字标或显式清空。

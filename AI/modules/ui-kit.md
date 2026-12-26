@@ -8,6 +8,10 @@
 
 ## 当前行为
 
+2026-12-26 新增统计用的五张顶部图：`FtRiver`（总数分成几股）、`FtBeat`（花一次落一个点）、`FtStairs`（从上个月走到这个月）、`FtCups`（一排上限），以及正文里的 `FtWords`、`FtLimit`、`FtDotStrip`、`FtWeekBars`、`FtMonthTable`。`FtPlanBand` 已移除，由 `FtCups` 加 `FtLimit` 代替。`FtTopPage.toTop` 用于在正文里点了一项、变化却在顶部图里的情况。选新图前先问这页回答什么问题，不要每页重复同一种画法。
+
+`FtGlassHost.steady`（页面里读 `context.glassSteady`）对应设置里的“滑过时按钮不变形”，默认开：水滴从按钮底下过去，只折射背后的内容；关掉后水滴在按钮上面。图上的水滴（`FtDrop.picture`）不受影响。切换选项时 `FtDock` 和 `FtNavBar` 会自己滑一遍给人看。见[记录](../logs/2026-12-26_ui-v4-client.md)。
+
 2026-12-26 所有主要页面改用 `FtTopPage`：顶部的蓝里是标题、一个数字、一张图和一排选项，正文用 `FtBlock` / `FtSplit`。新增占比带、预算带、细柱、余额线、权限灯、书架、搜索框和密钥等组件，用法见 [组件库 README](../../apps/flowtrace/lib/ui/README.md) §三，样例在 `/ui-gallery`。`FtCopyField` 由 `FtSecret` 代替。正文里取边距用 `FtPad`，不要用页面自己的 context。带底部按钮的页面会把轻提示抬到按钮上方。见[记录](../logs/2026-12-26_ui-v3-client.md)。
 
 2026-12-26 换分类的过渡：`FtTopFigure.turn` 换了，数字就从旧的数过去；`FtTrace` 的 `id` 不变时线变形到新的数，换了才从头走一遍；`FtSwap` 让旧内容淡下去再换成新的。三者共用 `FlowMotion.turn` / `leave` / `base`。`FtOptions` 按选中时的粗细留宽度，选中项会自动滚进可见范围；键盘焦点的底色只在真用键盘时出现。
@@ -40,6 +44,7 @@
 
 ## 已知缺口
 
+- 玻璃在连续很久的拖动中可能退回磨砂（`FtGlassHost` 发现一成以上的画面慢于 16.7 毫秒，连着两次就退回，重开应用才恢复）。2026-12-26 在无界面 Chrome 里连续拖约 8 秒能复现，`0.4.0+10` 和本次的表现相同；真机上是否发生没有测。
 - 中文 Medium/SemiBold 只含常用字，少见字回落常规体；Web 首屏字体体积未优化。
 - `FtBarChart` 只支持单系列柱状图，累计走势用 `FtTrace`；其他多系列或折线仍用统计页原有实现（迁移中）。
 - 自定义分类字标需要后端契约 `category-glyph-v1`（见[后端计划](../plans/ux-overhaul/backend-plan.md) C1）。

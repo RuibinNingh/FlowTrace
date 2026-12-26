@@ -134,9 +134,8 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
     ],
   );
 
-  /// 顶部带子上超出预算的那一段，两种颜色相间。
+  /// 顶部的图上超出预算的那一段。
   static const overBand = Color(0xFFFFB3A6);
-  static const overBandDeep = Color(0xFFFF8069);
 
   /// 表单格子的底：比页面深一点点，放在玻璃上也成立。
   Color get cell => ink.withValues(alpha: .06);

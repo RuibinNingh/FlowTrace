@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
@@ -22,7 +20,9 @@ typedef StatisticsFrame =
       required List<Widget> children,
     });
 
-/// 「预算」：带子的尽头就是预算，按住尽头可以拖；下面是各分类的上限。
+const _all = 'all';
+
+/// 「预算」：每个上限是一只杯子，水面是用了多少。点一只，下面就能拖着改它。
 class BudgetView extends StatefulWidget {
   const BudgetView({
     required this.app,
@@ -52,11 +52,12 @@ class BudgetView extends StatefulWidget {
 class _BudgetViewState extends State<BudgetView> {
   bool _busy = false;
 
-  /// 正在拖的预算，松手才保存。
+  /// 拖到了哪儿。松手才保存，保存后留到账本里也是这个数为止。
   BigInt? _drag;
+  bool _held = false;
 
-  /// 点开在调的那一类。
-  String? _open;
+  /// 点中的那只杯子：[_all] 或者一个分类。
+  String _cup = _all;
 
   bool get _current =>
       mounted &&
@@ -85,7 +86,9 @@ class _BudgetViewState extends State<BudgetView> {
     super.didUpdateWidget(old);
     if (old.query.startDate != widget.query.startDate) {
       _drag = null;
-      _open = null;
+      _held = false;
+    } else if (!identical(old.report, widget.report) && !_held) {
+      _drag = null;
     }
   }
 
@@ -141,6 +144,7 @@ class _BudgetViewState extends State<BudgetView> {
     bool undo = true,
   }) async {
     if (_busy || !_current) return;
+    var saved = false;
     setState(() => _busy = true);
     try {
       final latest = (await widget.app.ledger.read(
@@ -158,6 +162,7 @@ class _BudgetViewState extends State<BudgetView> {
         baseRevision: latest.revision,
         payload: next,
       );
+      saved = true;
       if (!mounted || !_current) return;
       showFtToast(
         context,
@@ -189,7 +194,7 @@ class _BudgetViewState extends State<BudgetView> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _drag = null;
+          if (!saved) _drag = null;
         });
       }
     }
@@ -362,94 +367,105 @@ class _BudgetViewState extends State<BudgetView> {
       );
     }
     final q = widget.query;
-    final saved = parseMinor(data['limit_minor']);
-    final used = parseMinor(data['spent_minor']);
-    final limit = _drag ?? saved;
-    final left = limit - used;
+    final categories = {
+      for (final MapEntry(:key, :value) in (data['categories'] as Map).entries)
+        key as String: value as Map,
+    };
+    BigInt limitOf(String id) =>
+        parseMinor((id == _all ? data : categories[id]!)['limit_minor']);
+    BigInt usedOf(String id) =>
+        parseMinor((id == _all ? data : categories[id]!)['spent_minor']);
+    String nameOf(String id) =>
+        id == _all ? '全部' : widget.view.find('category', id)?.name ?? '已删除的分类';
+    final ids = categories.keys.toList()
+      ..sort((a, b) {
+        final order = limitOf(b).compareTo(limitOf(a));
+        return order != 0 ? order : a.compareTo(b);
+      });
+    final at = categories.containsKey(_cup) ? _cup : _all, whole = at == _all;
+    final saved = limitOf(at), used = usedOf(at);
+    final limit = _drag ?? saved, left = limit - used;
+
     final start = businessDate(q.startDate);
-    final whole = businessDate(q.endDateExclusive).difference(start).inDays;
+    final days = businessDate(q.endDateExclusive).difference(start).inDays;
     final today = widget.today;
     final passed = today.compareTo(q.startDate) < 0
         ? 0
         : today.compareTo(q.endDateExclusive) >= 0
-        ? whole
+        ? days
         : businessDate(today).difference(start).inDays + 1;
-    final rest = whole - passed;
+    final rest = days - passed;
     final String text;
     if (rest == 0) {
       text = '这个月已经过完';
     } else if (passed == 0) {
       text = '这个月还没开始';
     } else if (left <= BigInt.zero) {
-      text = '还有 $rest 天';
+      text = '上限 ${_words.short(limit)}，这个月还有 $rest 天';
     } else {
       text = '还有 $rest 天，每天 ${_words.short(left ~/ BigInt.from(rest))} 左右';
     }
-    final categories = {
-      for (final MapEntry(:key, :value) in (data['categories'] as Map).entries)
-        key as String: value as Map,
-    };
-    final capped = categories.values.fold(
-      BigInt.zero,
-      (sum, row) => sum + parseMinor(row['limit_minor']),
-    );
-    final draggable =
-        budget.canEdit && !_busy && budget.payload['total'] != null;
-    // The scale stays as it is while the end is being dragged.
-    final step = _step(saved ~/ BigInt.from(8));
-    BigInt up(BigInt value) => step * ((value + step - BigInt.one) ~/ step);
-    final scale = [
-      up(saved * BigInt.from(4) ~/ BigInt.from(3)),
-      up(used * BigInt.from(6) ~/ BigInt.from(5)),
-      step,
-    ].reduce((a, b) => a > b ? a : b);
-    final due = saved * BigInt.from(passed) ~/ BigInt.from(math.max(1, whole));
-    final ratio = scale.toDouble();
+
+    FtCup cup(String id) {
+      final most = id == at ? limit : limitOf(id), used = usedOf(id);
+      final part = '${reportWholePercent(used, most)}%';
+      final rest = most - used;
+      return FtCup(
+        id,
+        nameOf(id),
+        used <= BigInt.zero ? 0 : used.toDouble() / most.toDouble(),
+        text: part,
+        says:
+            '${nameOf(id)}，用了 $part，'
+            '${rest.isNegative ? '超出' : '还剩'} ${_money(rest.abs())}',
+      );
+    }
+
     return _page(
       figure: FtTopFigure(
         valueKey: const Key('budget-left'),
-        lead: left.isNegative ? '超出' : '还剩',
+        lead: '${whole ? '' : nameOf(at)}${left.isNegative ? '超出' : '还剩'}',
         value: _money(left.abs()),
         text: text,
-        turn: q.startDate,
+        turn: (q.startDate, at),
       ),
-      picture: FtPlanBand(
-        key: const Key('budget-band'),
-        used: used.toDouble(),
-        limit: limit.toDouble(),
-        scale: ratio,
-        due: rest > 0 && passed > 0 ? due.toDouble() : null,
-        step: step.toDouble(),
-        least: capped.toDouble(),
-        label: draggable ? '每月预算，左右键调整' : '每月预算',
-        value: '预算 ${_money(limit)}，用了 ${_money(used)}',
-        usedText: rest > 0 && passed > 0
-            ? '今天该到 ${_words.short(due)}'
-            : '花了 ${_words.short(used)}',
-        limitText: '预算 ${_words.short(limit)}',
-        onChanged: !draggable
-            ? null
-            : (value) {
-                // Where it already is: a double cannot hold every amount.
-                if (value == limit.toDouble()) return;
-                setState(() => _drag = BigInt.from(value.round()));
-              },
-        onDone: () {
-          final next = _drag;
-          if (next == null) return;
-          if (next == saved) return setState(() => _drag = null);
-          _change(
-            budget.id,
-            (now) => {...now, 'total': _json(next)},
-            '每月预算 ${_words.short(next)}',
-          );
-        },
+      picture: FtCups(
+        key: const Key('budget-cups'),
+        cups: [
+          for (final id in [_all, ...ids]) cup(id),
+        ],
+        selected: at,
+        onSelected: (id) => setState(() {
+          _cup = id as String;
+          _drag = null;
+        }),
+        due: rest > 0 && passed > 0 ? passed / days : null,
+        dueText: rest > 0 && passed > 0
+            ? '今天该到 ${(passed * 100 / days).round()}%'
+            : null,
       ),
       children: [
         FtSplit(
           columns: [
             [
-              if (categories.isNotEmpty) _capped(budget, data, categories),
+              _limit(budget, at, nameOf(at), saved, limit, used, {
+                for (final id in ids) id: limitOf(id),
+              }),
+              if (categories.isNotEmpty)
+                FtBlock(
+                  '设了上限的',
+                  children: [
+                    for (final id in ids)
+                      _line(id, nameOf(id), limitOf(id), usedOf(id)),
+                    if (data['other_limit_minor'] != null)
+                      _line(
+                        null,
+                        '其他分类',
+                        parseMinor(data['other_limit_minor']),
+                        parseMinor(data['other_spent_minor']),
+                      ),
+                  ],
+                ),
               if (categories.isEmpty) _free(budget, categories),
               ?edit,
             ],
@@ -460,130 +476,116 @@ class _BudgetViewState extends State<BudgetView> {
     );
   }
 
-  Widget _capped(
+  /// 拖着改点中的那个上限。
+  Widget _limit(
     LedgerEntity budget,
-    Map<String, Object?> data,
-    Map<String, Map> categories,
+    String at,
+    String name,
+    BigInt saved,
+    BigInt limit,
+    BigInt used,
+    Map<String, BigInt> limits,
   ) {
-    final ids = categories.keys.toList()
-      ..sort(
-        (a, b) => parseMinor(
-          categories[b]!['limit_minor'],
-        ).compareTo(parseMinor(categories[a]!['limit_minor'])),
-      );
+    final whole = at == _all, total = budget.payload['total'];
+    final capped = limits.values.fold(BigInt.zero, (sum, e) => sum + e);
+    final canDrag = budget.canEdit && (!whole || total != null);
+    // The scale stays as it is while the end is being dragged.
+    final step = _step(saved ~/ BigInt.from(8));
+    BigInt up(BigInt value) => step * ((value + step - BigInt.one) ~/ step);
+    final scale = [
+      up(saved * BigInt.from(4) ~/ BigInt.from(3)),
+      up(used * BigInt.from(6) ~/ BigInt.from(5)),
+      step,
+    ].reduce((a, b) => a > b ? a : b);
+    // The limits together stay within the total.
+    final BigInt? most = whole || total == null
+        ? null
+        : Money.fromJson(total).minor - (capped - saved);
+    final full = most != null && limit + step > most;
     return FtBlock(
-      '设了上限的',
-      note: budget.canEdit ? '点开可以调' : null,
+      '$name，每月最多 ${_words.short(limit)}',
+      note: canDrag ? '左右拖着改' : null,
+      action: whole || !budget.canEdit
+          ? null
+          : FtTextAction(
+              '不限',
+              key: const Key('budget-no-limit'),
+              // The last limit of a budget without a total is all there is to it.
+              onPressed: _busy || total == null && limits.length < 2
+                  ? null
+                  : () => _cap(budget.id, at, null),
+            ),
       children: [
-        for (final id in ids)
-          _cell(
-            budget,
-            id,
-            widget.view.find('category', id)?.name ?? '已删除的分类',
-            parseMinor(categories[id]!['limit_minor']),
-            parseMinor(categories[id]!['spent_minor']),
-          ),
-        if (data['other_limit_minor'] != null)
-          _cell(
-            budget,
-            null,
-            '其他分类',
-            parseMinor(data['other_limit_minor']),
-            parseMinor(data['other_spent_minor']),
-          ),
+        FtLimit(
+          key: const Key('budget-limit'),
+          used: used.toDouble(),
+          limit: limit.toDouble(),
+          scale: scale.toDouble(),
+          step: step.toDouble(),
+          least: whole ? capped.toDouble() : 0,
+          most: most?.toDouble() ?? double.infinity,
+          label: '$name每月最多${canDrag ? '，左右键调整' : ''}',
+          value: '${whole ? '预算' : '上限'} ${_money(limit)}，用了 ${_money(used)}',
+          usedText: [
+            '已经花了 ${_words.short(used)}',
+            if (canDrag && full) '再多就超过总预算了',
+            if (canDrag && whole && limit - step < capped)
+              '各类上限加起来是 ${_words.short(capped)}',
+          ].join('，'),
+          onChanged: !canDrag
+              ? null
+              : (value) {
+                  // Where it already is: a double cannot hold every amount.
+                  if (_busy || value == limit.toDouble()) return;
+                  setState(() {
+                    _held = true;
+                    _drag = BigInt.from(value.round());
+                  });
+                },
+          onDone: () {
+            _held = false;
+            final next = _drag;
+            if (next == null) return;
+            if (next == saved) return setState(() => _drag = null);
+            if (!whole) {
+              _cap(budget.id, at, next);
+              return;
+            }
+            _change(
+              budget.id,
+              (now) => {...now, 'total': _json(next)},
+              '每月预算 ${_words.short(next)}',
+            );
+          },
+        ),
       ],
     );
   }
 
-  Widget _cell(
-    LedgerEntity budget,
-    String? id,
-    String name,
-    BigInt limit,
-    BigInt used,
-  ) {
-    final left = limit - used, over = left.isNegative;
-    final adjustable = id != null && budget.canEdit;
-    final open = adjustable && _open == id;
-    final step = _step(limit ~/ BigInt.from(3));
-    return Padding(
-      padding: const EdgeInsets.only(bottom: FlowSpace.x3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FtLine(
-            key: id == null ? null : ValueKey('budget-cap-$id'),
-            title: name,
-            note: over ? '超出 ${_money(-left)}' : '还剩 ${_money(left)}',
-            bad: over,
-            amount: _money(used),
-            yuan: _words.yuan(used),
-            expanded: adjustable ? open : null,
-            onTap: !adjustable
-                ? null
-                : () => setState(() => _open = open ? null : id),
-          ),
-          FtMiniBand(
-            height: 6,
-            track: true,
-            parts: [
-              (
-                part: reportRatio(used, limit),
-                tone: over ? FtBandTone.over : FtBandTone.plain,
-                faded: false,
-              ),
-            ],
-          ),
-          FtMore(
-            open: open,
-            child: !open
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Wrap(
-                      spacing: FlowSpace.x2,
-                      runSpacing: FlowSpace.x2,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(right: FlowSpace.x2),
-                          child: Text(
-                            '每月最多 ${_words.short(limit)}',
-                            style: FlowText.bodySmall.copyWith(
-                              color: context.ft.ink2,
-                            ),
-                          ),
-                        ),
-                        FtButton.quiet(
-                          '− ${_words.short(step)}',
-                          onPressed: _busy || limit <= step
-                              ? null
-                              : () => _cap(budget.id, id, limit - step),
-                        ),
-                        FtButton.quiet(
-                          '+ ${_words.short(step)}',
-                          onPressed: _busy
-                              ? null
-                              : () => _cap(budget.id, id, limit + step),
-                        ),
-                        FtButton.quiet(
-                          '不限',
-                          // The last limit of a budget without a total is all
-                          // there is to it.
-                          onPressed:
-                              _busy ||
-                                  budget.payload['total'] == null &&
-                                      (budget.payload['categories'] as List)
-                                              .length <
-                                          2
-                              ? null
-                              : () => _cap(budget.id, id, null),
-                        ),
-                      ],
-                    ),
-                  ),
-          ),
-        ],
+  /// 点了哪个上限，就去顶上看它那只杯子。
+  void _pick(BuildContext context, String id) {
+    setState(() {
+      _cup = id;
+      _drag = null;
+    });
+    FtTopPage.toTop(context);
+  }
+
+  Widget _line(String? id, String name, BigInt limit, BigInt used) {
+    final left = limit - used;
+    return Builder(
+      builder: (context) => FtLine(
+        key: id == null ? null : ValueKey('budget-cap-$id'),
+        title: name,
+        note: left.isNegative
+            ? '超出 ${_money(-left)}'
+            : left == BigInt.zero
+            ? '刚好用完'
+            : '还剩 ${_money(left)}',
+        bad: left.isNegative,
+        amount: _money(used),
+        yuan: _words.yuan(used),
+        onTap: id == null ? null : () => _pick(context, id),
       ),
     );
   }
@@ -601,23 +603,25 @@ class _BudgetViewState extends State<BudgetView> {
       '没设上限的',
       children: [
         for (final (id, sum) in sums)
-          FtLine(
-            key: ValueKey('budget-free-$id'),
-            title: view.categoryName(id),
-            note: budget.canEdit ? '设个上限' : '',
-            amount: _money(sum),
-            yuan: _words.yuan(sum),
-            onTap: !budget.canEdit || _busy
-                ? null
-                : () {
-                    final step = _step(sum ~/ BigInt.from(2));
-                    setState(() => _open = id);
-                    _cap(
-                      budget.id,
-                      id,
-                      step * ((sum + step - BigInt.one) ~/ step),
-                    );
-                  },
+          Builder(
+            builder: (context) => FtLine(
+              key: ValueKey('budget-free-$id'),
+              title: view.categoryName(id),
+              note: budget.canEdit ? '设个上限' : '',
+              amount: _money(sum),
+              yuan: _words.yuan(sum),
+              onTap: !budget.canEdit || _busy
+                  ? null
+                  : () {
+                      final step = _step(sum ~/ BigInt.from(2));
+                      _pick(context, id);
+                      _cap(
+                        budget.id,
+                        id,
+                        step * ((sum + step - BigInt.one) ~/ step),
+                      );
+                    },
+            ),
           ),
       ],
     );

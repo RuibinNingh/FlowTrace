@@ -22,8 +22,16 @@ enum FtGlassMode {
 /// 决定全应用的玻璃模式。放在 `MaterialApp.builder` 里，始终存在，
 /// 所以开关时不会重建页面。
 class FtGlassHost extends StatefulWidget {
-  const FtGlassHost({required this.enabled, required this.child, super.key});
+  const FtGlassHost({
+    required this.enabled,
+    required this.child,
+    this.steady = true,
+    super.key,
+  });
   final bool enabled;
+
+  /// 水滴滑过时按钮不变形，见 [FtGlassContext.glassSteady]。
+  final bool steady;
   final Widget child;
   @override
   State<FtGlassHost> createState() => _FtGlassHostState();
@@ -102,6 +110,7 @@ class _FtGlassHostState extends State<FtGlassHost> {
         : _program != null && !_slow
         ? FtGlassMode.liquid
         : FtGlassMode.frost,
+    steady: widget.steady,
     program: _program,
     child: widget.child,
   );
@@ -110,20 +119,27 @@ class _FtGlassHostState extends State<FtGlassHost> {
 class _GlassScope extends InheritedWidget {
   const _GlassScope({
     required this.mode,
+    required this.steady,
     required this.program,
     required super.child,
   });
   final FtGlassMode mode;
+  final bool steady;
   final ui.FragmentProgram? program;
   @override
   bool updateShouldNotify(_GlassScope old) =>
-      mode != old.mode || program != old.program;
+      mode != old.mode || steady != old.steady || program != old.program;
 }
 
 extension FtGlassContext on BuildContext {
   FtGlassMode get glass =>
       dependOnInheritedWidgetOfExactType<_GlassScope>()?.mode ??
       FtGlassMode.off;
+
+  /// 水滴从按钮底下过去，字和图标保持原样。关掉时水滴在最上面，按钮透过它看，
+  /// 会跟着弯。顶部图上的水滴不受影响：那里弯的是图，不是按钮。
+  bool get glassSteady =>
+      dependOnInheritedWidgetOfExactType<_GlassScope>()?.steady ?? true;
 }
 
 /// 连接一块玻璃和它背后的画面。

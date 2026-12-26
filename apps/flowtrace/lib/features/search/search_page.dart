@@ -29,6 +29,7 @@ class SearchPage extends StatefulWidget {
     this.initialFilter,
     this.initialWords = const [],
     this.withinIds,
+    this.withinName,
     this.clock,
     super.key,
   });
@@ -43,6 +44,9 @@ class SearchPage extends StatefulWidget {
   /// A batch is a hard boundary: changing the keyword or resetting filters
   /// must never select unrelated bills, even from the same date.
   final Set<String>? withinIds;
+
+  /// 这几笔是什么：“午饭”。为 null 时是刚导入的一批。
+  final String? withinName;
   final DateTime Function()? clock;
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -419,7 +423,9 @@ class _SearchPageState extends State<SearchPage> {
         : one.containsKey('income')
         ? 'income'
         : null;
-    final lead = widget.withinIds == null ? '$count 笔' : '这次导入 $count 笔';
+    final lead = widget.withinIds == null
+        ? '$count 笔'
+        : '${widget.withinName ?? '这次导入'} $count 笔';
     if (type == null) {
       return FtTopFigure(
         lead: lead,
@@ -649,7 +655,7 @@ class _SearchPageState extends State<SearchPage> {
       words: words,
       full: true,
       dense: dense,
-      fresh: widget.withinIds != null,
+      fresh: widget.withinIds != null && widget.withinName == null,
       selected: _selected.isEmpty ? null : _selected.contains(bill.id),
       onLongPress: () => setState(() => _selected.add(bill.id)),
       onTap: _selected.isNotEmpty

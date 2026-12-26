@@ -51,7 +51,7 @@ class _HomePageState extends State<HomePage> {
   bool _selectionReady = false, _selectionChanged = false;
   LedgerView? _quickEntryView;
   HomeTab _tab = HomeTab.ledger;
-  int _statsTab = 0;
+  StatsTab _statsTab = StatsTab.where;
   Set<String>? _knownBills;
   Set<String> _freshBills = const {};
   (int, bool)? _observed;
@@ -249,7 +249,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  void _openStats([int tab = 0]) {
+  void _openStats([StatsTab tab = StatsTab.where]) {
     if (_bookId == null || !_current) return;
     setState(() {
       _statsTab = tab;
@@ -566,7 +566,7 @@ class _HomePageState extends State<HomePage> {
         onManage: _manage,
         onDrafts: _drafts,
         onNotes: _notes,
-        onBudget: () => _openStats(2),
+        onBudget: () => _openStats(StatsTab.budget),
       );
     }
     if (book == null) {
@@ -609,7 +609,7 @@ class _HomePageState extends State<HomePage> {
         freshIds: _freshBills,
       ),
       HomeTab.stats => StatisticsPage(
-        key: ValueKey('stats-${book.id}-$_statsTab'),
+        key: ValueKey('stats-${book.id}-${_statsTab.name}'),
         app: widget.app,
         space: widget.space,
         bookId: book.id,

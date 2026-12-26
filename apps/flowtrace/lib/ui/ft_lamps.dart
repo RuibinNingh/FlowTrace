@@ -59,6 +59,7 @@ class FtLamps extends StatelessWidget {
           onSelected: onToggle == null ? null : toggle,
           outset: 5,
           radius: FlowRadius.band + 4,
+          picture: true,
           child: SizedBox(
             height: height,
             child: Row(

@@ -55,6 +55,7 @@ Future<T> _pump<T extends State>(
   Widget home, {
   bool glass = true,
   bool still = false,
+  bool steady = true,
 }) async {
   tester.view.physicalSize = const Size(390, 600);
   tester.view.devicePixelRatio = 1;
@@ -65,7 +66,7 @@ Future<T> _pump<T extends State>(
         theme: AppTheme.light(),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(disableAnimations: still),
-          child: FtGlassHost(enabled: glass, child: child!),
+          child: FtGlassHost(enabled: glass, steady: steady, child: child!),
         ),
         home: home,
       ),
@@ -117,6 +118,63 @@ void main() {
       expect(state.picks, [3]);
       expect(middle(), closeTo(tester.getCenter(find.text('选项3')).dx, .5));
       expect(find.byType(FtGlass), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (steady, picture, over) in [
+    (true, false, false),
+    (false, false, true),
+    (true, true, true),
+  ]) {
+    testWidgets('glass passes ${over ? 'over' : 'under'} '
+        '${picture ? 'a picture' : 'the options'}, steady $steady', (
+      tester,
+    ) async {
+      await _pump<State>(
+        tester,
+        Scaffold(
+          body: Center(
+            child: FtDrop(
+              selected: 0,
+              picture: picture,
+              onSelected: (_) {},
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    FtDropSpot(
+                      value: i,
+                      child: SizedBox(
+                        width: 80,
+                        height: 40,
+                        child: Text('项$i'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        steady: steady,
+      );
+      final hold = await tester.startGesture(tester.getCenter(find.text('项2')));
+      await tester.pump(_held);
+      await _frames(tester);
+      final glass = tester.widget<FtGlass>(find.byType(FtGlass));
+      expect(glass.sources, hasLength(over ? 1 : 0));
+      final order = [
+        for (final element
+            in find
+                .byWidgetPredicate(
+                  (w) => w is FtGlass || w is Text && w.data == '项2',
+                )
+                .evaluate())
+          element.widget is FtGlass,
+      ];
+      expect(order, over ? [false, true] : [true, false]);
+      await hold.up();
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
   }

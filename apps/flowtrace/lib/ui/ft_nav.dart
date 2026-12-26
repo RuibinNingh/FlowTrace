@@ -93,6 +93,7 @@ class FtDock extends StatelessWidget {
               ],
               selected: selected,
               onSelected: onSelected,
+              tour: true,
               height: 40,
               inset: 16,
               drop: 36,
@@ -269,6 +270,10 @@ class _FloatingNavState extends State<_FloatingNav>
   int? _pointer;
   bool _early = false;
 
+  /// Where the drop still goes by itself before it returns, see [_showOff].
+  final _tour = <int>[];
+  bool? _steady;
+
   @override
   void initState() {
     super.initState();
@@ -282,9 +287,28 @@ class _FloatingNavState extends State<_FloatingNav>
       _inset + _slot * ((index < 2 ? index : index + 1) + .5);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final steady = context.glassSteady;
+    if (_steady != null && steady != _steady) _showOff();
+    _steady = steady;
+  }
+
+  /// 改了“按钮不变形”，水滴自己从所有按钮上滑一遍，差别一眼就看得到。
+  void _showOff() {
+    if (_slot == 0 || _still || context.glass != FtGlassMode.liquid) return;
+    _tour
+      ..clear()
+      ..addAll(widget.nav.selected < 2 ? [3, 0] : [0, 3]);
+    _x.to = _middle(_tour.first);
+    _run();
+  }
+
+  @override
   void didUpdateWidget(_FloatingNav old) {
     super.didUpdateWidget(old);
-    if (_pointer == null && !_early) _aim();
+    if (old.nav.selected != widget.nav.selected) _tour.clear();
+    if (_pointer == null && !_early && _tour.isEmpty) _aim();
   }
 
   @override
@@ -339,6 +363,10 @@ class _FloatingNavState extends State<_FloatingNav>
         ..to = (_x.speed.abs() / 2400).clamp(0, .34)
         ..step(dt);
     }
+    if (_tour.isNotEmpty && (_x.to - _x.at).abs() < 8) {
+      _tour.removeAt(0);
+      _x.to = _middle(_tour.firstOrNull ?? widget.nav.selected);
+    }
     if (_pointer == null &&
         !_early &&
         (_x.to - _x.at).abs() < .1 &&
@@ -366,6 +394,7 @@ class _FloatingNavState extends State<_FloatingNav>
       case EarlyStep.down:
         if (_slot == 0 || _onAdd(x)) return;
         _early = true;
+        _tour.clear();
         _x.to = _clamped(x);
         if (!_still) _run();
       case EarlyStep.move:
@@ -391,6 +420,7 @@ class _FloatingNavState extends State<_FloatingNav>
     }
     _pointer = event.pointer;
     _early = false;
+    _tour.clear();
     _x.to = _clamped(event.localPosition.dx);
     if (!_still) _run();
   }
@@ -464,6 +494,8 @@ class _FloatingNavState extends State<_FloatingNav>
     final behind = widget.nav.behind;
     final up = _lift.at.clamp(0.0, 1.1), pull = _pull.at.clamp(-.12, .4);
     final liquid = context.glass == FtGlassMode.liquid && behind != null;
+    // The drop then passes between the bar and the buttons.
+    final steady = liquid && context.glassSteady;
     const height = FlowGlass.navHeight;
     final grow = liquid ? up : 0.0;
     final dropWidth = (_slot + 24 * grow) * (1 + (liquid ? pull : 0));
@@ -485,13 +517,34 @@ class _FloatingNavState extends State<_FloatingNav>
         label: widget.nav.items[index].label,
         selected: active,
         near: near,
-        scale: 1 + near * .16 * grow.clamp(0, 1),
+        scale: steady ? 1 : 1 + near * .16 * grow.clamp(0, 1),
         onSelected: () {
           if (!active) widget.nav.onSelected(index);
         },
       );
     }
 
+    final buttons = Positioned.fill(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: const EdgeInsets.all(_inset),
+          child: Row(
+            children: [
+              Expanded(child: item(0)),
+              Expanded(child: item(1)),
+              Expanded(
+                child: Center(
+                  child: _AddButton(onAdd: widget.nav.onAdd, radius: 24),
+                ),
+              ),
+              Expanded(child: item(2)),
+              Expanded(child: item(3)),
+            ],
+          ),
+        ),
+      ),
+    );
     final bar = Stack(
       children: [
         // At rest the drop is a pale patch that lies in the bar.
@@ -513,24 +566,7 @@ class _FloatingNavState extends State<_FloatingNav>
             ),
           ),
         ),
-        Positioned.fill(
-          child: Padding(
-            padding: const EdgeInsets.all(_inset),
-            child: Row(
-              children: [
-                Expanded(child: item(0)),
-                Expanded(child: item(1)),
-                Expanded(
-                  child: Center(
-                    child: _AddButton(onAdd: widget.nav.onAdd, radius: 24),
-                  ),
-                ),
-                Expanded(child: item(2)),
-                Expanded(child: item(3)),
-              ],
-            ),
-          ),
-        ),
+        if (!steady) buttons,
       ],
     );
     return Stack(
@@ -543,7 +579,7 @@ class _FloatingNavState extends State<_FloatingNav>
               style: FlowGlass.nav,
               radius: height / 2,
               sources: [?behind],
-              child: Material(type: MaterialType.transparency, child: bar),
+              child: bar,
             ),
           ),
         ),
@@ -559,6 +595,7 @@ class _FloatingNavState extends State<_FloatingNav>
               ),
             ),
           ),
+        if (steady) buttons,
       ],
     );
   }

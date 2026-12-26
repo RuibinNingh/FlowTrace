@@ -132,6 +132,49 @@ void main() {
     },
   );
 
+  test('what the expense is made of adds up to the report', () async {
+    Future<List<ReportExpense>> parts() async {
+      final reading = await reports.watchReading(f.space).first;
+      final report = reading.reports([(query: query, category: null)]).single;
+      final parts = reading.expenses(query)!;
+      BigInt sum(Iterable<ReportExpense> of) =>
+          of.fold(BigInt.zero, (sum, part) => sum + part.minor);
+      expect(sum(parts), report.totals!.expense.minor);
+      for (final MapEntry(:key, :value)
+          in report.categoryExpenseMinor!.entries) {
+        expect(
+          sum(parts.where((part) => part.category == key)).toString(),
+          value,
+          reason: key,
+        );
+      }
+      for (final MapEntry(:key, :value) in report.calendar!.entries) {
+        expect(
+          sum(parts.where((part) => part.day == key)),
+          value.expense.minor,
+          reason: key,
+        );
+      }
+      return parts;
+    }
+
+    BigInt of(List<ReportExpense> parts) =>
+        parts.singleWhere((part) => part.bill == qa && !part.fee).minor;
+    final before = of(await parts());
+    await saveReceipt('234');
+    // The refund comes off the bill it was for, in the month of that bill.
+    expect(before - of(await parts()), BigInt.from(234));
+  });
+
+  test('a report that cannot be made has no parts either', () async {
+    await saveReceipt('234').then((operation) async {
+      await f.sync.nextPush(f.space);
+      await f.sync.acknowledge(f.space, operation, '1');
+    });
+    final reading = await reports.watchReading(f.space).first;
+    expect(reading.expenses(query), isNull);
+  });
+
   for (final deleting in [false, true]) {
     test(
       'confirmed receipt ${deleting ? 'delete' : 'edit'} reverses its canonical allocation first',

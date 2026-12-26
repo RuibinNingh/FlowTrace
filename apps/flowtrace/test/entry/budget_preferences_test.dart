@@ -189,8 +189,8 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('预算金额已隐藏'), findsOneWidget);
-        expect(find.byType(FtPlanBand), findsNothing);
-        expect(find.byType(FtMiniBand), findsNothing);
+        expect(find.byType(FtCups), findsNothing);
+        expect(find.byType(FtLimit), findsNothing);
         expect(find.textContaining('123.00'), findsNothing);
         expect(find.textContaining('90,071,992,547,409.93'), findsNothing);
         expect(

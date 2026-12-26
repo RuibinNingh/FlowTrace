@@ -29,6 +29,8 @@ class FtDrop extends StatefulWidget {
     this.outset = 0,
     this.radius,
     this.ground,
+    this.picture = false,
+    this.tour = false,
     super.key,
   });
   final Object? selected;
@@ -46,6 +48,13 @@ class FtDrop extends StatefulWidget {
 
   /// 选项背后的底色；默认是页面底色，在 [FtTopArea] 里是那块蓝。
   final Color? ground;
+
+  /// 选的是图上的一处（带子的一段、一只杯子），不是按钮：开着“按钮不变形”时
+  /// 玻璃仍然折射它。
+  final bool picture;
+
+  /// 改“按钮不变形”时自己从头滑到尾，让人看见差别；只给主导航用。
+  final bool tour;
 
   /// 按住时水滴下面是哪一项，没有按住时为 null。
   static ValueNotifier<Object?>? underOf(BuildContext context) =>
@@ -96,6 +105,10 @@ class _FtDropState extends State<FtDrop>
   bool _shown = false;
   Object? _aimed, _pressed, _revealed;
 
+  /// Where the drop still goes by itself before it returns.
+  final _tour = <Object>[];
+  bool? _steady;
+
   // The pointer that is down, before a recognizer has claimed it.
   int? _pointer;
   Offset _downAt = Offset.zero;
@@ -114,8 +127,39 @@ class _FtDropState extends State<FtDrop>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final steady = context.glassSteady;
+    if (widget.tour && _steady != null && steady != _steady) _showOff();
+    _steady = steady;
+  }
+
+  void _showOff() {
+    if (!_shown || _still || context.glass != FtGlassMode.liquid) return;
+    final values = _spots.keys.toList();
+    if (values.length < 2) return;
+    _tour
+      ..clear()
+      ..addAll(
+        widget.selected == values.last
+            ? [values.first, values.last]
+            : [values.last, values.first],
+      );
+    _visit();
+  }
+
+  /// On to the next stop, or home when there is none left.
+  void _visit() {
+    final next = _rectOf(_tour.firstOrNull ?? widget.selected);
+    if (next == null) return _tour.clear();
+    _aimed = _tour.firstOrNull ?? widget.selected;
+    _aim(next.center, next.size, jump: false);
+  }
+
+  @override
   void didUpdateWidget(FtDrop old) {
     super.didUpdateWidget(old);
+    if (old.selected != widget.selected) _tour.clear();
     if (widget.onSelected == null && _finger != null) {
       _finger = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _letGo());
@@ -157,7 +201,7 @@ class _FtDropState extends State<FtDrop>
   };
 
   void _measure() {
-    if (!mounted || _finger != null) return;
+    if (!mounted || _finger != null || _tour.isNotEmpty) return;
     final next = _rectOf(widget.selected);
     if (next == null) {
       if (!_shown) return;
@@ -262,6 +306,10 @@ class _FtDropState extends State<FtDrop>
       _pull
         ..to = (_x.speed.abs() / 2400).clamp(0, .32)
         ..step(dt);
+    }
+    if (_tour.isNotEmpty && (_x.to - _x.at).abs() < 8) {
+      _tour.removeAt(0);
+      _visit();
     }
     if (!held &&
         _x.still() &&
@@ -388,6 +436,7 @@ class _FtDropState extends State<FtDrop>
 
   void _press(Offset global) {
     if (!mounted || widget.onSelected == null) return;
+    _tour.clear();
     _finger = global;
     _pressed = _nearest(_local(global))?.value;
     _follow(global);
@@ -518,6 +567,7 @@ class _FtDropState extends State<FtDrop>
         : 10;
     final glass = mode != FtGlassMode.off;
     final liquid = mode == FtGlassMode.liquid;
+    final under = context.glassSteady && !widget.picture;
     final brightness = Theme.of(context).brightness;
 
     /// Fills the row, so that a moving drop never lays out the page again.
@@ -555,6 +605,28 @@ class _FtDropState extends State<FtDrop>
       radius: widget.radius,
       brightness: brightness,
     );
+    // Above the options it bends them; below them there is only the ground,
+    // which looks the same bent.
+    final lens = moving(
+      (rect, up) => !liquid || up <= .02
+          ? null
+          : FtGlass(
+              style: FlowGlass.slide,
+              radius: math.min(
+                widget.radius ?? double.infinity,
+                rect.shortestSide / 2,
+              ),
+              lift: up,
+              ground: Color.alphaBlend(face(up).color, ground),
+              sources: [if (!under) _picture],
+              sliding: true,
+              child: CustomPaint(
+                painter: face(up, fill: false),
+                child: const SizedBox.expand(),
+              ),
+            ),
+    );
+    const none = SizedBox.shrink();
     return _DropScope(
       state: this,
       child: NotificationListener<SizeChangedLayoutNotification>(
@@ -582,6 +654,8 @@ class _FtDropState extends State<FtDrop>
                       painter: face(liquid ? up : 0),
                     ),
                   ),
+                  // Both places stay, so that the options keep their state.
+                  under ? lens : none,
                   FtGlassSource(
                     link: _picture,
                     child: SizeChangedLayoutNotifier(
@@ -597,25 +671,7 @@ class _FtDropState extends State<FtDrop>
                       ),
                     ),
                   ),
-                  moving(
-                    (rect, up) => !liquid || up <= .02
-                        ? null
-                        : FtGlass(
-                            style: FlowGlass.slide,
-                            radius: math.min(
-                              widget.radius ?? double.infinity,
-                              rect.shortestSide / 2,
-                            ),
-                            lift: up,
-                            ground: Color.alphaBlend(face(up).color, ground),
-                            sources: [_picture],
-                            sliding: true,
-                            child: CustomPaint(
-                              painter: face(up, fill: false),
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                  ),
+                  under ? none : lens,
                 ],
               ),
             ),
@@ -790,6 +846,7 @@ class FtOptions<T extends Object> extends StatelessWidget {
     this.ground,
     this.style,
     this.quiet,
+    this.tour = false,
     super.key,
   });
   final List<FtOption<T>> options;
@@ -805,6 +862,9 @@ class FtOptions<T extends Object> extends StatelessWidget {
   /// 没选中的字；默认比选中的浅。
   final Color? quiet;
 
+  /// 见 [FtDrop.tour]。
+  final bool tour;
+
   @override
   Widget build(BuildContext context) {
     final t = context.ft;
@@ -817,6 +877,7 @@ class FtOptions<T extends Object> extends StatelessWidget {
           : (value) => onSelected!(value as T),
       height: drop,
       ground: ground,
+      tour: tour,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

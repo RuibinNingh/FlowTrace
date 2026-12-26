@@ -122,7 +122,11 @@ class _FlowTraceAppState extends State<FlowTraceApp> {
             value: Theme.of(context).brightness == Brightness.dark
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark,
-            child: FtGlassHost(enabled: controller.labs.glass, child: page!),
+            child: FtGlassHost(
+              enabled: controller.labs.glass,
+              steady: controller.labs.steady,
+              child: page!,
+            ),
           ),
           child: AppProtectionGate(
             controller: controller.protection,
