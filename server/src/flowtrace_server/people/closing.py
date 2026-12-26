@@ -203,6 +203,8 @@ def register_closed(data_directory: Path, user_id: UUID):
     if user_id in closed_register(data_directory):
         return
     path = data_directory.absolute() / REGISTER_NAME
+    # Nothing else creates the folder on a server that never held a picture.
+    path.parent.mkdir(parents=True, exist_ok=True)
     # The leading newline separates this entry from one cut short by a crash.
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(descriptor, "a", encoding="ascii", newline="\n") as output:

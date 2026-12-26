@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flowtrace/app/app_controller.dart';
 import 'package:flowtrace/core/config/data_space.dart';
+import 'package:flowtrace/core/money/money.dart';
 import 'package:flowtrace/core/network/api_client.dart';
 import 'package:flowtrace/core/network/api_failure.dart';
 import 'package:flowtrace/core/network/platform_client.dart';
@@ -186,6 +187,8 @@ Future<void> _until(Future<bool> Function() done) async {
         'scope_forbidden',
         'permission_changed',
         'group_pending',
+        'group_pull_collected',
+        'group_unavailable',
       }.contains(failure.code)) {
         rethrow;
       }
@@ -200,7 +203,7 @@ void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
   test(
-    '三个账号走一遍：拉人、代记、谁能改、请离开、退出、勾销、创建的人离开',
+    '三个账号走一遍：拉人、代记、谁能改、请离开、退出、勾销、创建的人离开、人情、最近变动、注销',
     () async {
       final config = jsonDecode(await File(file!).readAsString()) as Map;
       if (Uri.parse(config['server'] as String).host != '127.0.0.1') {
@@ -530,6 +533,132 @@ void main() {
                   ning.people.source!.leave(deco, LeaveReturn(home, name: '')),
             ),
         _refused('book_last_member'),
+      );
+
+      // 人情：不进账，别人也不知道；对方同意以后才写得上是谁。
+      final spentBefore = await man.spent();
+      await man.people.saveFavor(
+        Favor(
+          id: _uuid.v4(),
+          person: mom,
+          theyHelped: true,
+          what: '帮忙看了三天猫',
+          day: '2026-12-21',
+          amount: Money.fromJson(_yuan(500)),
+        ),
+      );
+      await sync([man, ning]);
+      expect(man.people.favors.values.single.what, '帮忙看了三天猫');
+      expect(ning.people.favors, isEmpty);
+      expect(await man.spent(), spentBefore);
+      final friend = await man.people.addPerson('阿杰');
+      final know = await man.people.source!.askToKnow(friend);
+      expect(know.link, endsWith('/#/know/${know.code}'));
+      await expectLater(
+        man.people.source!.acceptKnow(know.code),
+        _refused('person_link_own'),
+      );
+      expect((await jie.people.source!.previewKnow(know.code)).name, '小满');
+      await jie.people.source!.acceptKnow(know.code);
+      await expectLater(
+        ning.people.source!.previewKnow(know.code),
+        _refused('person_link_expired'),
+      );
+      await sync([man]);
+      expect(
+        man.people.persons
+            .singleWhere((person) => person.id == friend)
+            .linkedUserId,
+        jie.me,
+      );
+      expect((await jie.people.source!.knownBy()).single.name, '小满');
+
+      // 最近变动：一起记时谁动了什么都看得到；误删的只能由管它的人找回来一次。
+      final back = await ning.people.act((source) => source.invite(deco));
+      await man.people.source!.join(back.code);
+      await sync([man, ning]);
+      final paint = await man.spend(deco, 90, account: card, note: '油漆');
+      await sync([man, ning]);
+      final had = (await man.spent(), await man.balance(card));
+      await man.amend(paint, {'money': _yuan(95)});
+      await man.sync();
+      await man.amend(paint, {'money': _yuan(90)});
+      await man.sync();
+      await man.app.ledger.delete(man.space, await man.bill(paint));
+      await sync([man, ning]);
+      expect(await ning.sees(paint), isFalse);
+      expect(await man.balance(card), had.$2 + 90);
+      var told = await ning.people.source!.news(deco);
+      expect(told.items.take(4).map((one) => one.kind), [
+        'bill.deleted',
+        'bill.changed',
+        'bill.changed',
+        'bill.added',
+      ]);
+      expect(told.items.first.by, man.me);
+      expect(told.items.first.canRestore, isFalse);
+      expect('${told.items.map((one) => one.data)}', isNot(contains(card)));
+      await expectLater(
+        ning.people.source!.restoreBill(deco, paint),
+        _refused('bill_not_yours'),
+      );
+      expect(
+        (await man.people.source!.news(deco)).items.first.canRestore,
+        isTrue,
+      );
+      final found = await man.people.source!.restoreBill(deco, paint);
+      expect(await man.people.source!.restoreBill(deco, paint), found);
+      await sync([man, ning]);
+      expect((await man.spent(), await man.balance(card)), had);
+      expect(await ning.sees(found), isTrue);
+      expect(
+        (await ning.who()).payer(await ning.bill(found)),
+        Payer.member(man.me),
+      );
+      told = await ning.people.source!.news(deco);
+      expect(told.items.first.kind, 'bill.restored');
+
+      // 注销：我的账带走，别人的钱和花销一分不动，名字也不留。
+      final others = (await ning.spent(), await ning.balance(purse));
+      final plan = await man.people.source!.closing();
+      expect(plan.blocked, isNull);
+      expect(plan.books.singleWhere((one) => one.id == deco).erased, isFalse);
+      final gone = man.me; // 登出以后就不是这个编号了。
+      const secret = 'a-new-password-1';
+      await expectLater(
+        man.people.source!.closeAccount(username: 'aning', password: secret),
+        _refused('close_name_mismatch'),
+      );
+      await man.people.source!.closeAccount(
+        username: 'xiaoman',
+        password: secret,
+      );
+      await expectLater(
+        man.people.source!.profile(),
+        throwsA(isA<ApiFailure>()),
+      );
+      await _until(() async {
+        await ning.sync();
+        return ning.people.book(deco)!.member(gone)?.state ==
+            MemberState.closed;
+      });
+      await sync([ning]);
+      expect((await ning.spent(), await ning.balance(purse)), others);
+      expect(await ning.sees(found), isFalse);
+      expect((await ning.who()).user(gone, deco), '已注销的人');
+      expect(
+        ning.people
+            .snapshots(deco, await ning.view())
+            .map((one) => one.bill.note),
+        contains('油漆'),
+      );
+      expect(
+        (await ning.people.source!.news(deco)).items.first.kind,
+        'member.closed',
+      );
+      await expectLater(
+        man.identity.signIn(username: 'xiaoman', password: secret),
+        throwsA(isA<ApiFailure>()),
       );
     },
     skip: file == null ? '要由 tests/e2e/people/isolated.py 起服务' : false,

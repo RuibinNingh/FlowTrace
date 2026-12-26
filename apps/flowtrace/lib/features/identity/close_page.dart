@@ -198,7 +198,7 @@ class _CloseAccountPageState extends State<CloseAccountPage> with PeopleDoing {
                   ),
                 if (preview != null)
                   PeopleSay(
-                    '${[if (preview.accounts > 0) '${preview.accounts} 个账户', if (preview.persons > 0) '${preview.persons} 个人物和来往', '图片、昵称、头像和连着的 AI'].join('、')}也一起删掉。',
+                    '${[if (preview.accounts > 0) '${preview.accounts} 个账户', if (preview.persons > 0) '${preview.persons} 个人物和来往', '图片、昵称、头像、连着的 AI'].join('、')} 也一起删掉。',
                   ),
               ],
               [

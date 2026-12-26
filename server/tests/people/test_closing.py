@@ -228,7 +228,7 @@ def test_two_people_closing_the_same_book_end_the_same_way(postgres_engine, tmp_
     alice, bob = actor(postgres_engine), actor(postgres_engine)
     book = alice.book_id
     assets = [account(postgres_engine, who) for who in (alice, bob)]
-    client, settings = clients(postgres_engine, tmp_path)
+    client, settings = clients(postgres_engine, tmp_path / "data")
     with client:
         invite(client, book, alice, bob)
         for who, asset in zip((alice, bob), assets, strict=True):

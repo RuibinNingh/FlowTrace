@@ -177,6 +177,8 @@ final class NewsWords {
           if (_change(change! as Map) case final words?) parts.add(words);
         }
       } else {
+        // 右边让给了“找回来”。
+        if (one.canRestore) parts.add(amount(one)!);
         final day = data['date'] as String?;
         if (day != null && dayWords(day, today) != momentWords(one.at, today)) {
           parts.add('${dayWords(day, today)}的账');
@@ -379,7 +381,7 @@ class _NewsState extends State<_News> with PeopleDoing {
         maxWidth: FlowLayout.isWide(context) ? 760 : FlowLayout.page,
         figure: FtTopFigure(
           lead: book.name,
-          text: '大家动过什么都写在这里。自己误删的，能找回来一次。',
+          text: '谁动了什么都在这里，误删的能找回来',
           inline: false,
         ),
         onRefresh: _load,
