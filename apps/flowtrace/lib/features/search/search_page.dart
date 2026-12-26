@@ -8,11 +8,14 @@ import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_query.dart';
 import '../../data/people/bill_people.dart';
+import '../../data/people/snapshot_search.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../domain/search/bill_search.dart';
 import '../../domain/search/note_text.dart';
 import '../../ui/ui.dart';
+import '../people/people_shell.dart' show dayWords;
+import '../people/snapshots_page.dart';
 import '../shared/bill_line.dart';
 import '../shared/day_slots.dart';
 import '../shared/month_list.dart';
@@ -541,6 +544,10 @@ class _SearchPageState extends State<SearchPage> {
         today: today,
         line: (i, dense) => _line(view, _result.bills[i], words, dense: dense),
       ),
+      if (!idle && widget.withinIds == null)
+        if (findSnapshots(widget.app.people, view, _filter) case final kept
+            when kept.isNotEmpty)
+          SliverToBoxAdapter(child: _snapshots(view, kept, today)),
       if (_elsewhere.isNotEmpty)
         SliverToBoxAdapter(
           child: FtBlock(
@@ -557,6 +564,46 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ),
     ];
+  }
+
+  bool _allKept = false;
+
+  /// 退出的人留下的快照，排在最后，不进上面的合计。
+  Widget _snapshots(LedgerView view, List<FoundSnapshot> kept, String today) {
+    final people = _people(view), few = _allKept ? kept : kept.take(20);
+    return FtBlock(
+      '退出的人留下的快照',
+      note: '${kept.length} 笔，没算进上面',
+      children: [
+        for (final (:book, :gone, :bill) in few)
+          SnapshotLine(
+            key: ValueKey('search-snapshot-${bill.id}'),
+            bill: bill,
+            by: snapshotOwner(people, gone),
+            when: dayWords(bill.day, today),
+            preferences: _preferences,
+            currency: book.payload['currency'] as String? ?? 'CNY',
+            onTap: () => showSnapshot(
+              context,
+              preferences: _preferences,
+              people: people,
+              book: book.id,
+              bill: bill,
+              by: snapshotOwner(people, gone),
+              today: today,
+            ),
+          ),
+        if (few.length < kept.length)
+          FtDoing(
+            children: [
+              FtButton.quiet(
+                '看全部 ${kept.length} 笔',
+                onPressed: () => setState(() => _allKept = true),
+              ),
+            ],
+          ),
+      ],
+    );
   }
 
   Widget _often(LedgerView view) => FtBlock(

@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, setEquals, ValueNotifier;
 import 'package:http/http.dart' as http;
 
 import '../core/config/data_space.dart';
@@ -38,7 +39,10 @@ final class AppController extends ChangeNotifier {
           peopleSource ??
           (identity == null ? null : HttpPeopleSource(identity)) {
     identity?.addListener(_identityChanged);
-    if (this.peopleSource != null) autoSync.addListener(_refreshPeople);
+    if (this.peopleSource != null) {
+      autoSync.addListener(_refreshPeople);
+      people.addListener(_booksChanged);
+    }
     preferences.addListener(_preferencesChanged);
     protection.addListener(autoSync.refresh);
     identity?.onRequestMetadata = (captured, metadata) async {
@@ -68,6 +72,25 @@ final class AppController extends ChangeNotifier {
   /// 一起记的人、我的人物和资料。
   late final people = PeopleController(repository, source: peopleSource);
   DateTime? _peopleSynced;
+  (String, Set<String>)? _peopleBooks;
+
+  /// 打开应用时地址里带着的邀请码，等能看的时候打开。只在内存里。
+  final invite = ValueNotifier<String?>(null);
+
+  /// 加入、退出或被请离开以后，账本名单也要跟着换。
+  void _booksChanged() {
+    final id = space?.id, books = people.info?.books.keys.toSet();
+    if (_disposed || id == null || books == null) return;
+    final before = _peopleBooks;
+    _peopleBooks = (id, books);
+    if (before == null || before.$1 != id || setEquals(before.$2, books)) {
+      return;
+    }
+    if (canSync) {
+      unawaited(identity!.loadOverview().catchError((Object _) {}));
+      unawaited(autoSync.syncNow());
+    }
+  }
 
   void _refreshPeople() {
     final synced = autoSync.lastSynced;
@@ -637,6 +660,7 @@ final class AppController extends ChangeNotifier {
     preferences.dispose();
     labs.dispose();
     lens.dispose();
+    invite.dispose();
     people.dispose();
     protection.removeListener(autoSync.refresh);
     protection.dispose();

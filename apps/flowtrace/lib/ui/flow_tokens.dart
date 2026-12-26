@@ -137,6 +137,9 @@ final class FlowTokens extends ThemeExtension<FlowTokens> {
   /// 顶部的图上超出预算的那一段。
   static const overBand = Color(0xFFFFB3A6);
 
+  /// 二维码的纸和墨，深色下也一样，不然相机认不出来。
+  static const qrPaper = Color(0xFFFFFFFF), qrInk = Color(0xFF101318);
+
   /// 表单格子的底：比页面深一点点，放在玻璃上也成立。
   Color get cell => ink.withValues(alpha: .06);
 

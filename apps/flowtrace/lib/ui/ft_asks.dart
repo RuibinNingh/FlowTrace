@@ -152,7 +152,12 @@ class FtAskRow extends StatelessWidget {
   final List<Widget> answers;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => _row(context, box.maxWidth * .45),
+  );
+
+  /// 金额最多占 [most] 宽，再大就缩小，给名字留地方。
+  Widget _row(BuildContext context, double most) {
     final t = context.ft;
     return Container(
       padding: const EdgeInsets.fromLTRB(0, 10, 0, 10),
@@ -190,11 +195,17 @@ class FtAskRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: FlowSpace.x3),
-              Text(
-                amount,
-                style: FlowText.figureRow.copyWith(
-                  color: t.ink,
-                  fontWeight: FontWeight.w600,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: most),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    amount,
+                    style: FlowText.figureRow.copyWith(
+                      color: t.ink,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ],

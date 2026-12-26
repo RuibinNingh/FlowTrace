@@ -23,7 +23,8 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
   }
 
   bool _busy = false;
-  bool _asking = false;
+  bool _asking = false, _wipe = false;
+  Object? _payer;
   final _unseen = <String>{};
   int? _mark;
   Object? _part, _cup = 'all', _word;
@@ -214,6 +215,70 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
               FtFace.blank(size: 56),
             ],
           ),
+        ),
+        FtTopArea(
+          child: FtPad(
+            top: FlowSpace.x5,
+            bottom: FlowSpace.x5,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FtColumns(
+                  selected: _payer,
+                  onSelected: (who) => setState(() => _payer = who),
+                  columns: const [
+                    FtColumn('me', '我', 1, text: '8,620'),
+                    FtColumn('aning', '阿宁', .6, text: '5,340'),
+                    FtColumn(
+                      'mom',
+                      '妈妈',
+                      .3,
+                      text: '2,400',
+                      fill: FtFill.outline,
+                    ),
+                    FtColumn(
+                      'none',
+                      '没写',
+                      .1,
+                      text: '800',
+                      fill: FtFill.hatched,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: FlowSpace.x5),
+                const FtFaces(
+                  people: [
+                    FtFacing('mom', '妈妈', FtFace.person('mom', size: 56)),
+                    FtFacing('new', '加一个', FtFace.blank(size: 56), faint: true),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        FtNotice(
+          leading: const FtFace('ajie'),
+          title: '阿杰想请一个人加入',
+          detail: '你点头后，邀请才能用',
+          answers: [
+            FtAnswer('同意', onPressed: () {}),
+            FtAnswer('不同意', onPressed: () {}),
+          ],
+        ),
+        for (final (wipe, title, note) in const [
+          (false, '回到我的账本', '你的花销和账户余额都不变'),
+          (true, '一笔勾销', '从你这里删掉，不能找回'),
+        ])
+          FtWay(
+            title: title,
+            note: note,
+            selected: _wipe == wipe,
+            onTap: () => setState(() => _wipe = wipe),
+            child: FtChoice('新建一本“装修”', selected: true, onTap: () {}),
+          ),
+        const Padding(
+          padding: EdgeInsets.all(FlowSpace.x5),
+          child: Center(child: FtQr('https://example.test/', says: '示例二维码')),
         ),
         const FtSectionHeader('看哪些账本', caption: 'showFtPanel / FtBookPick'),
         FtBookPick(

@@ -318,7 +318,11 @@ class _FtTopPageState extends State<FtTopPage> {
                       ? const SizedBox.shrink()
                       : _scrolling(options, side: side - 11),
                 ),
-                if (more != null) ...[more, SizedBox(width: side - 11)],
+                if (more != null) ...[
+                  if (options != null) const SizedBox(width: FlowSpace.x2),
+                  more,
+                  SizedBox(width: side - 11),
+                ],
               ],
             ),
           );

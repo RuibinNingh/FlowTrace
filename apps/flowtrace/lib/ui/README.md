@@ -66,10 +66,14 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtSplit` | 宽屏并排几栏，手机依次往下 |
 | `FtPad` | 正文里按页面边距留白；放进 `FtSplit` 里是 0。不要用页面自己的 context 去取 `ftPagePadding` |
 | `FtLine` | 名字、小字、金额一行；`expanded` 给出后带展开箭头，配 `FtMore` 就地展开 |
+| `FtCrop` | 拖动、放大照片，圈住要的那一块；`FtCropController.cut` 取出正方形图片 |
 | `FtMore` + `FtBoard` + `FtDoing` | 就地展开的一块、浅底的板、一排操作 |
 | `FtTiles` + `FtTile` | 两格一行的入口，写着现在的样子；`lead` 占一整行 |
 | `FtBand` + `FtBandPart` | 顶部的占比带，点一段看一类 |
 | `FtRiver` + `FtRiverPart` | 顶部的一股水分成几股：总数由哪些部分组成。点一股选中它；`onBack` 给出后左上角有“全部” |
+| `FtColumns` + `FtColumn` | 顶部的柱子：谁付了多少，一人一根。人物用 `FtFill.outline`，没写是谁的用 `FtFill.hatched`；金额隐藏时每根一样高 |
+| `FtFaces` + `FtFacing` | 顶部的一排人：头像在上名字在下。给 `onSelected` 就能点一个只看这个人 |
+| `FtFillPainter` + `FtFill` | 图上一块的四种填法：实心、浅一层、只描边、斜纹。`FtBand`、`FtColumns` 都用它 |
 | `FtBeat` + `FtBeatRow` | 顶部的节奏图：花一次落一个点。左右拖着看某一天，点名字只看那一类 |
 | `FtStairs` + `FtStair` | 顶部的台阶：从上一段的总数一级一级走到这一段。级数不超过 `FtStairs.most`，多的由页面合成一级 |
 | `FtCups` + `FtCup` | 顶部的一排杯子：杯口是上限，水面是用了多少，虚线是按日子该到哪儿；几本账并排时没有总数，给 `lead: false` |
@@ -85,6 +89,9 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtShelf` + `FtSpine` | 顶部的书架：账本或一起记的人，越厚记得越多 |
 | `FtSweep` | 登录和锁屏上那条线，不代表数字 |
 | `FtSearchField` / `FtSelectionBar` | 搜索框（放 `FtTopPage.bar`）/ 选中几笔后底部的操作条 |
+| `FtNotice` | 一件事和对它的回答：“阿宁想请一个人加入”　同意　不同意；收起来的人、邀请列表也用它 |
+| `FtWay` | 几种做法选一种，每种有一句说明，选中的可以再展开一小段（退出时账怎么办） |
+| `FtQr` | 二维码，深色下也是白底黑格 |
 | `FtOptionItem<T>` | 设置行右边直接放两三个短选项；选项多或字长用 `FtChoiceItem` |
 | `FtDayPick` | 一到三十一日里选一天 |
 | `FtSecret` | 只给看一次的内容加“复制”：邀请码、密钥 |

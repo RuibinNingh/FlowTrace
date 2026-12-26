@@ -133,7 +133,10 @@ class FtLine extends StatelessWidget {
                     children: [
                       ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxWidth: box.maxWidth * .46,
+                          // A face takes its room from both sides.
+                          maxWidth: leading == null
+                              ? box.maxWidth * .46
+                              : math.max(0, box.maxWidth * .6 - 52),
                         ),
                         child: Text(
                           title,
@@ -145,26 +148,29 @@ class FtLine extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (note.isNotEmpty) ...[
-                        const SizedBox(width: FlowSpace.x2),
+                      if (note.isNotEmpty)
                         Flexible(
-                          child: Text(
-                            note,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: FlowText.caption.copyWith(
-                              color: bad ? t.danger : t.ink2,
-                              fontFeatures: FlowText.tabular,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: FlowSpace.x2),
+                            child: Text(
+                              note,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: FlowText.caption.copyWith(
+                                color: bad ? t.danger : t.ink2,
+                                fontFeatures: FlowText.tabular,
+                              ),
                             ),
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ),
                 const SizedBox(width: FlowSpace.x3),
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: box.maxWidth * .5),
+                  constraints: BoxConstraints(
+                    maxWidth: box.maxWidth * (leading == null ? .5 : .4),
+                  ),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,

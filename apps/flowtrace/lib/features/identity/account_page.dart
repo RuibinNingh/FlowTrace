@@ -4,9 +4,16 @@ import '../../ui/ui.dart';
 
 import '../../app/app_controller.dart';
 import '../../core/network/api_failure.dart';
+import '../../data/people/people_models.dart';
+import '../../data/people/people_source.dart';
+import '../people/people_page.dart';
+import '../people/people_shell.dart';
 import '../settings/server_picker.dart';
 import 'identity_controller.dart';
 import 'identity_models.dart';
+import 'profile_boards.dart';
+
+enum _Board { name, photo, password, devices, server }
 
 class AccountPage extends StatefulWidget {
   const AccountPage({required this.app, super.key});
@@ -27,6 +34,15 @@ class _AccountPageState extends State<AccountPage> {
   /// 正在看的那台设备。
   String? _device;
   String? _error;
+  _Board? _board;
+
+  /// 服务器会改昵称和头像时才有。
+  MyProfile? get _profile =>
+      identity.online &&
+          widget.app.people.has(PeopleFeature.profiles) &&
+          widget.app.space?.id == identity.accountSpace?.id
+      ? widget.app.people.profile
+      : null;
   IdentityController get identity => widget.app.identity!;
 
   String? _server;
@@ -226,6 +242,190 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
+  void _toggle(_Board board) =>
+      setState(() => _board = _board == board ? null : board);
+
+  /// 一本账是和谁一起记的。
+  String _with(BookBrief book) {
+    final people = widget.app.people.book(book.id);
+    if (people == null) return book.shared ? '和别人一起记' : '';
+    return [
+      for (final member in people.inside)
+        if (member.userId != identity.account?.userId)
+          member.name ?? member.username ?? '',
+    ].where((name) => name.isNotEmpty).join('、');
+  }
+
+  Widget _whoAmI(MyProfile me) => Row(
+    children: [
+      Semantics(
+        button: true,
+        label: '换头像',
+        child: InkWell(
+          key: const Key('profile-portrait'),
+          customBorder: const CircleBorder(),
+          onTap: () => _toggle(_Board.photo),
+          child: faceOf(widget.app, me.userId, size: 76),
+        ),
+      ),
+      const SizedBox(width: FlowSpace.x4),
+      Expanded(
+        child: FtTopFigure(
+          lead: me.name,
+          valueKey: const Key('signed-in-username'),
+          text:
+              '登录名 ${me.username}，'
+              '${identity.server?.isOfficial == false ? '自建' : '官方'}服务器',
+          inline: false,
+        ),
+      ),
+    ],
+  );
+
+  List<Widget> _profiled(MyProfile me, IdentityAccount account, bool disabled) {
+    final active = identity.sessions.where((item) => !item.revoked).toList();
+    void done() {
+      if (mounted) setState(() => _board = null);
+    }
+
+    FtTile tile(_Board board, String label, String value) => FtTile(
+      key: ValueKey('account-${board.name}'),
+      label: label,
+      value: value,
+      expanded: _board == board,
+      onTap: () => _toggle(board),
+    );
+    final official = identity.server?.isOfficial != false;
+    return [
+      FtSplit(
+        columns: [
+          [
+            FtBlock(
+              '资料',
+              children: [
+                FtTiles(
+                  children: [
+                    tile(_Board.name, '昵称', me.name),
+                    tile(
+                      _Board.photo,
+                      '头像',
+                      me.avatarVersion == null ? '没放照片' : '照片',
+                    ),
+                    tile(_Board.password, '密码', '改密码'),
+                    tile(_Board.devices, '登录的设备', '${active.length} 台'),
+                    tile(_Board.server, '服务器', official ? '官方' : '自建'),
+                    FtTile(
+                      key: const Key('account-sync'),
+                      label: '同步与备份',
+                      value: '看看传好了没',
+                      onTap: () => Navigator.pushNamed(context, '/sync'),
+                    ),
+                  ],
+                ),
+                FtMore(
+                  open: _board != null,
+                  child: switch (_board) {
+                    _Board.name => NameBoard(
+                      app: widget.app,
+                      profile: me,
+                      onDone: done,
+                    ),
+                    _Board.photo => PhotoBoard(
+                      app: widget.app,
+                      profile: me,
+                      onDone: done,
+                    ),
+                    _Board.password => PasswordBoard(
+                      app: widget.app,
+                      onDone: done,
+                    ),
+                    _Board.devices => FtBoard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final session in active)
+                            _sessionRow(
+                              session,
+                              session.id == account.sessionId,
+                              disabled,
+                            ),
+                          Text(
+                            '退出后不能再同步，但已经存在上面的账没法远程删掉。',
+                            style: FlowText.caption.copyWith(
+                              color: context.ft.ink2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _Board.server => FtBoard(
+                      child: Text(
+                        '${official ? '官方服务器' : '自建服务器'}，'
+                        '${identity.server}。要换服务器，先退出登录。',
+                        style: FlowText.bodySmall.copyWith(
+                          color: context.ft.ink2,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                    null => const SizedBox.shrink(),
+                  },
+                ),
+                FtDoing(children: _leaving(disabled)),
+              ],
+            ),
+          ],
+          [
+            FtBlock(
+              '能看到的账本',
+              children: [
+                if (identity.books.isEmpty) const FtFoot('还没有账本'),
+                for (final book in identity.books)
+                  FtLine(
+                    key: ValueKey('account-book-${book.id}'),
+                    title: book.name,
+                    note: switch (_with(book)) {
+                      '' => '只有我',
+                      final names => names,
+                    },
+                    amount: book.currency == 'CNY' ? '' : book.currency,
+                    onTap: () => openPeople(context, widget.app, book.id),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _leaving(bool disabled) => [
+    FtButton.quiet(
+      identity.online ? '刷新' : '重新联网验证',
+      onPressed: disabled
+          ? null
+          : () => _perform(
+              identity.online
+                  ? identity.loadOverview
+                  : () => identity.configure(identity.server!),
+            ),
+    ),
+    FtButton.danger(
+      '退出登录',
+      key: const Key('sign-out'),
+      onPressed: disabled
+          ? null
+          : () async {
+              if (await _confirm(
+                '退出这台设备？',
+                '没记完的内容仍保留在这台设备上。联网时会同时让这台设备的登录失效。',
+              )) {
+                await _perform(identity.signOut);
+              }
+            },
+    ),
+  ];
+
   List<Widget> _signedIn(IdentityAccount account, bool disabled) {
     final active = identity.sessions.where((item) => !item.revoked).toList();
     final gone = identity.sessions.length - active.length;
@@ -278,34 +478,7 @@ class _AccountPageState extends State<AccountPage> {
                   onTap: () => Navigator.pushNamed(context, '/sync'),
                 ),
                 const SizedBox(height: FlowSpace.x2),
-                FtDoing(
-                  children: [
-                    FtButton.quiet(
-                      identity.online ? '刷新' : '重新联网验证',
-                      onPressed: disabled
-                          ? null
-                          : () => _perform(
-                              identity.online
-                                  ? identity.loadOverview
-                                  : () => identity.configure(identity.server!),
-                            ),
-                    ),
-                    FtButton.danger(
-                      '退出登录',
-                      key: const Key('sign-out'),
-                      onPressed: disabled
-                          ? null
-                          : () async {
-                              if (await _confirm(
-                                '退出这台设备？',
-                                '没记完的内容仍保留在这台设备上。联网时会同时让这台设备的登录失效。',
-                              )) {
-                                await _perform(identity.signOut);
-                              }
-                            },
-                    ),
-                  ],
-                ),
+                FtDoing(children: _leaving(disabled)),
               ],
             ),
           ],
@@ -316,9 +489,9 @@ class _AccountPageState extends State<AccountPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: identity,
+    animation: Listenable.merge([identity, widget.app.people]),
     builder: (context, _) {
-      final account = identity.account;
+      final account = identity.account, me = _profile;
       final disabled = _submitting || identity.busy;
       final devices = identity.sessions.where((item) => !item.revoked).length;
       final form = !identity.online;
@@ -338,6 +511,8 @@ class _AccountPageState extends State<AccountPage> {
                     : '登录后，记的账会自动出现在你的其他设备上',
                 inline: false,
               )
+            : me != null
+            ? _whoAmI(me)
             : FtTopFigure(
                 lead: account.username,
                 valueKey: const Key('signed-in-username'),
@@ -347,7 +522,7 @@ class _AccountPageState extends State<AccountPage> {
               ),
         picture: account == null
             ? const FtSweep()
-            : identity.online && devices > 0
+            : me == null && identity.online && devices > 0
             ? _shelf(account)
             : null,
         options: !form || _choosingServer
@@ -390,7 +565,10 @@ class _AccountPageState extends State<AccountPage> {
                         : () => _perform(identity.retryCredentialCleanup),
                   ),
                 ),
-              if (account != null) ..._signedIn(account, disabled),
+              if (account != null)
+                ...me != null
+                    ? _profiled(me, account, disabled)
+                    : _signedIn(account, disabled),
               if (form)
                 if (_choosingServer)
                   _serverForm()

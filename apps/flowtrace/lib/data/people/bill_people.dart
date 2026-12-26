@@ -137,9 +137,20 @@ final class BillPeople {
 
   Payer? payer(LedgerEntity bill) => pays(bill) ? of(bill)?.payer : null;
 
+  /// 这笔花销是谁的。转账、还款这些没有付款人，手续费算记的那个人的。
+  Payer? spender(LedgerEntity bill) {
+    if (pays(bill)) return payer(bill);
+    final by = of(bill)?.recordedBy;
+    return by == null ? null : Payer.member(by);
+  }
+
   /// 算不算到我名下。
   bool counts(LedgerEntity bill) {
-    if (!on || !pays(bill)) return true;
+    if (!on) return true;
+    if (!pays(bill)) {
+      final by = mixed(bill.scopeId) ? of(bill)?.recordedBy : null;
+      return by == null || by == me;
+    }
     final who = of(bill), member = who?.payer?.member;
     // Nobody else was ever here: what is not said to be another's is mine.
     if (!mixed(bill.scopeId)) return member == null || member == me;

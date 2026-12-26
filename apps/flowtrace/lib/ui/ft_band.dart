@@ -4,15 +4,23 @@ import 'package:flutter/material.dart';
 
 import 'flow_tokens.dart';
 import 'ft_drop.dart';
+import 'ft_fill.dart';
 import 'text_width.dart';
 
 /// 带子上的一段。
 @immutable
 final class FtBandPart {
-  const FtBandPart(this.value, this.name, this.weight, {this.says});
+  const FtBandPart(
+    this.value,
+    this.name,
+    this.weight, {
+    this.says,
+    this.fill = FtFill.solid,
+  });
   final Object value;
   final String name;
   final double weight;
+  final FtFill fill;
 
   /// 读屏念什么，例如“餐饮 1,038.30，19%”。
   final String? says;
@@ -128,11 +136,16 @@ class FtBand extends StatelessWidget {
                                 curve: FlowMotion.ease,
                                 width: width(part),
                                 height: height,
-                                decoration: BoxDecoration(
-                                  color: t.onTop,
-                                  borderRadius: BorderRadius.horizontal(
-                                    left: i == 0 ? end : inner,
-                                    right: i == parts.length - 1 ? end : inner,
+                                child: CustomPaint(
+                                  painter: FtFillPainter(
+                                    fill: part.fill,
+                                    ink: t.onTop,
+                                    shape: BorderRadius.horizontal(
+                                      left: i == 0 ? end : inner,
+                                      right: i == parts.length - 1
+                                          ? end
+                                          : inner,
+                                    ),
                                   ),
                                 ),
                               ),

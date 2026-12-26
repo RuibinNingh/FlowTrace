@@ -108,6 +108,9 @@ class PeopleController extends ChangeNotifier {
       _gone.clear();
       _faces.clear();
       _asked.clear();
+      // Called while a page is being built: tell the others afterwards.
+      await Future<void>.value();
+      if (_disposed || _space?.id != space.id) return;
       _changed();
       await _restore(space);
       if (_disposed || _space?.id != space.id) return;

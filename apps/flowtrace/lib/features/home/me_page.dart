@@ -5,11 +5,13 @@ import '../../app/auto_sync.dart';
 import '../../core/config/data_space.dart';
 import '../../core/money/money.dart';
 import '../../data/ledger/ledger_models.dart';
+import '../../data/people/people_source.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../ui/ui.dart';
 import '../management/management_page.dart' show ManagementSection;
-import '../members/members_page.dart';
+import '../people/people_page.dart';
+import '../people/persons_page.dart';
 import '../protection/protection_settings_page.dart';
 import '../shared/bill_line.dart';
 import '../shared/money_format.dart';
@@ -181,6 +183,21 @@ class _MePageState extends State<MePage> {
   }
 
   String _who() {
+    final book = widget.book;
+    if (book != null && _app.people.has(PeopleFeature.people)) {
+      final people = _app.people.of(widget.view, widget.space);
+      final others = [
+        for (final member in people.inside(book.id))
+          if (member.userId != people.me) people.user(member.userId, book.id),
+      ];
+      final asks = people
+          .book(book.id)
+          ?.requests
+          .where((one) => one.by != people.me && one.subject != people.me)
+          .length;
+      if (asks != null && asks > 0) return '有 $asks 件事等你点头';
+      return others.isEmpty ? '只有我' : others.join('、');
+    }
     final brief = _app.identity?.books
         .where((book) => book.id == widget.book?.id)
         .firstOrNull;
@@ -274,13 +291,22 @@ class _MePageState extends State<MePage> {
                 FtTile(
                   key: const Key('me-members'),
                   label: '一起记的人',
-                  value: _online ? _who() : '联网后能看',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => MembersPage(app: _app, bookId: book.id),
-                    ),
-                  ),
+                  value: _online || _app.people.has(PeopleFeature.people)
+                      ? _who()
+                      : '联网后能看',
+                  onTap: () => openPeople(context, _app, book.id),
+                ),
+              if (_signedIn && _app.people.has(PeopleFeature.people))
+                FtTile(
+                  key: const Key('me-persons'),
+                  label: '人物',
+                  value: switch (_app.people.persons
+                      .where((one) => !one.archived)
+                      .length) {
+                    0 => '家里人、朋友',
+                    final n => '$n 个',
+                  },
+                  onTap: () => openPersons(context, _app),
                 ),
               StreamBuilder<List<LedgerDraft>>(
                 stream: _drafts,

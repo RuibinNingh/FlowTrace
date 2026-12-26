@@ -7,11 +7,13 @@ import '../../core/config/data_space.dart';
 import '../../data/ledger/ledger_lens.dart';
 import '../../data/ledger/ledger_models.dart';
 import '../../data/ledger/ledger_reporting.dart';
+import '../../data/people/people_models.dart';
 import '../../data/preferences/app_preferences.dart';
 import '../../domain/ledger/calendar_rules.dart';
 import '../../ui/ui.dart';
 import '../calendar/calendar_view.dart';
 import '../entry/entry_preview.dart';
+import '../people/snapshots_page.dart';
 import '../shared/bill_line.dart';
 import '../shared/category_sums.dart';
 import '../shared/lens_bar.dart';
@@ -82,7 +84,8 @@ class HomeLedgerTab extends StatefulWidget {
 }
 
 /// 一天的账单。
-typedef _Day = ({String date, List<LedgerEntity> bills});
+typedef _Kept = ({PeopleDeparture gone, DepartedBill bill});
+typedef _Day = ({String date, List<LedgerEntity> bills, List<_Kept> kept});
 
 class _HomeLedgerTabState extends State<HomeLedgerTab> {
   final _scroll = ScrollController();
@@ -279,6 +282,15 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
                 (end == null || bill.brief.day!.compareTo(end) < 0))
           bill,
     ];
+    final alone = _filter == null ? _lens.one?.id : null;
+    _kept = [
+      if (alone != null)
+        for (final one in widget.app.people.snapshots(alone, widget.view))
+          if (_mode == 'all' ||
+              one.bill.day.compareTo(start) >= 0 &&
+                  (end == null || one.bill.day.compareTo(end) < 0))
+            one,
+    ];
     return ValueListenableBuilder<EntryPreview?>(
       valueListenable: widget.preview ?? _nothing,
       builder: (context, preview, _) => PulseBuilder(
@@ -353,7 +365,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
               onSwap: _toTop,
               child: _calendar && _mode == 'month'
                   ? _plain(_calendarView(context, shown, state.report))
-                  : shown.isEmpty && preview == null
+                  : shown.isEmpty && _kept.isEmpty && preview == null
                   ? _plain([?_asks(state), _empty()])
                   : _thirds
                   ? _columns(context, shown, state, pulse, preview)
@@ -848,16 +860,44 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
 
   // ---------------------------------------------------------------- 账单列表
 
+  /// 退出的人留下的快照。只有单独看那本账、没挑分类时才排进来，不算进任何合计。
+  List<_Kept> _kept = const [];
+
+  /// 按天分好，新的在前。
   List<_Day> _group(List<LedgerEntity> bills) {
-    final days = <_Day>[];
+    final days = <String, _Day>{};
+    _Day on(String date) =>
+        days.putIfAbsent(date, () => (date: date, bills: [], kept: []));
     for (final bill in bills) {
-      final date = bill.brief.day!;
-      if (days.isEmpty || days.last.date != date) {
-        days.add((date: date, bills: []));
-      }
-      days.last.bills.add(bill);
+      on(bill.brief.day!).bills.add(bill);
     }
-    return days;
+    if (_kept.isEmpty) return days.values.toList();
+    for (final one in _kept) {
+      on(one.bill.day).kept.add(one);
+    }
+    return days.values.toList()..sort((a, b) => b.date.compareTo(a.date));
+  }
+
+  Widget _snapshot(_Kept one, {bool dense = false}) {
+    final people = widget.app.people.of(widget.view, widget.space);
+    final by = snapshotOwner(people, one.gone);
+    return SnapshotLine(
+      key: ValueKey('snapshot-${one.bill.id}'),
+      bill: one.bill,
+      by: by,
+      preferences: _prefs,
+      currency: _lens.currency,
+      dense: dense,
+      onTap: () => showSnapshot(
+        context,
+        preferences: _prefs,
+        people: people,
+        book: _lens.first.id,
+        bill: one.bill,
+        by: by,
+        today: widget.today,
+      ),
+    );
   }
 
   /// 月底之前剩下的日子。
@@ -929,7 +969,8 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     final asks = _asks(state);
     final heights = [
       if (ahead != null) FtDayBlock.heightOf(context, 1),
-      for (final day in days) FtDayBlock.heightOf(context, day.bills.length),
+      for (final day in days)
+        FtDayBlock.heightOf(context, day.bills.length + day.kept.length),
     ];
     var at = 0.0;
     _tops = [0, for (final height in heights) at += height];
@@ -996,7 +1037,10 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
           ? weekdayOf(day.date)
           : '${date.month}月',
       divider: !last,
-      children: [for (final bill in day.bills) _bill(bill)],
+      children: [
+        for (final bill in day.bills) _bill(bill),
+        for (final one in day.kept) _snapshot(one),
+      ],
     );
   }
 
@@ -1021,7 +1065,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
     final ordinary = first.day == 1;
     final replaced = preview?.replaces;
     final days = {
-      for (final day in _group(bills.reversed.toList())) day.date: day.bills,
+      for (final day in _group(bills.reversed.toList())) day.date: day,
     };
     final ghost =
         preview != null &&
@@ -1029,7 +1073,8 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
             preview.day.compareTo(end) < 0
         ? preview
         : null;
-    if (ghost != null) days.putIfAbsent(ghost.day, () => []);
+    if (ghost != null)
+      days.putIfAbsent(ghost.day, () => (date: ghost.day, bills: [], kept: []));
     final dates = days.keys.toList()..sort();
     String name(int i) {
       if (ordinary) return const ['上旬', '中旬', '下旬'][i];
@@ -1103,8 +1148,9 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
               here: date == here,
               faded: _pointing && here != null && date != here,
               children: [
-                for (final bill in days[date]!)
+                for (final bill in days[date]!.bills)
                   if (bill.id != replaced) _bill(bill, dense: true),
+                for (final one in days[date]!.kept) _snapshot(one, dense: true),
                 if (ghost != null && ghost.day == date)
                   FtBillLine(
                     key: const Key('home-entry-preview'),
@@ -1250,7 +1296,7 @@ class _HomeLedgerTabState extends State<HomeLedgerTab> {
             ],
           )
         else
-          _day((date: selected, bills: dayBills), last: true),
+          _day((date: selected, bills: dayBills, kept: const []), last: true),
       ],
     ];
   }

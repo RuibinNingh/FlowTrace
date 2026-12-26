@@ -55,7 +55,7 @@ final class MadeUpPeople implements PeopleSource {
   /// 断网。
   bool offline = false;
   static const password = 'preview-only-password';
-  static const code = 'K7QM-3XRD-90PL';
+  static const code = 'K7QM-3XRD-90PL-made-up';
 
   var _version = 1, _serial = 500;
   final _names = <String, String?>{
