@@ -96,7 +96,7 @@ class LensController extends ChangeNotifier {
       (bill) => ids.contains(bill.scopeId) && !who.counts(bill),
     );
     // One book kept together is about everyone; anything else is about me.
-    final all = _everyone ?? (books.length == 1 && who.shared(books.single.id));
+    final all = _everyone ?? (books.length == 1 && who.mixed(books.single.id));
     return _made[view] = LedgerLens(
       view,
       books: books,

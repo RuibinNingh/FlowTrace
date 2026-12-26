@@ -11,6 +11,7 @@ import '../data/local/app_database.dart';
 import '../data/local/local_repository.dart';
 import '../data/ledger/ledger_repository.dart';
 import '../data/ledger/lens_controller.dart';
+import '../data/people/http_people_source.dart';
 import '../data/people/people_controller.dart';
 import '../data/people/people_source.dart';
 import '../data/preferences/labs_controller.dart';
@@ -31,10 +32,13 @@ import '../features/protection/protection_store.dart';
 import 'auto_sync.dart';
 
 final class AppController extends ChangeNotifier {
-  AppController(this.database, {this.identity, this.peopleSource})
-    : repository = LocalRepository(database) {
+  AppController(this.database, {this.identity, PeopleSource? peopleSource})
+    : repository = LocalRepository(database),
+      peopleSource =
+          peopleSource ??
+          (identity == null ? null : HttpPeopleSource(identity)) {
     identity?.addListener(_identityChanged);
-    if (peopleSource != null) autoSync.addListener(_refreshPeople);
+    if (this.peopleSource != null) autoSync.addListener(_refreshPeople);
     preferences.addListener(_preferencesChanged);
     protection.addListener(autoSync.refresh);
     identity?.onRequestMetadata = (captured, metadata) async {
@@ -51,7 +55,7 @@ final class AppController extends ChangeNotifier {
     };
   }
 
-  /// 人员信息从哪里来；正式应用里还没有，见 `PeopleSource`。
+  /// 人员信息从哪里来；没有登录服务的（只有本机草稿）为 null。
   final PeopleSource? peopleSource;
   final AppDatabase database;
   final LocalRepository repository;

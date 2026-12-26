@@ -39,6 +39,12 @@ final class BillPeople {
   /// 除了我还有别人在记。
   bool shared(String book) => inside(book).length > 1;
 
+  /// 现在或以前有别人在记。人都走了以后，以前的账仍按原来的算法，不然别人一退出，
+  /// 我花了多少会突然变多。
+  bool mixed(String book) => _mixed[book] ??=
+      this.book(book)?.members.any((member) => member.userId != me) ?? false;
+  late final _mixed = <String, bool>{};
+
   // ---------------------------------------------------------------- 称呼
 
   /// 这几本账里出现过的人，名字不带说明，同一个人只有一项；搜索和筛选用。
@@ -135,8 +141,8 @@ final class BillPeople {
   bool counts(LedgerEntity bill) {
     if (!on || !pays(bill)) return true;
     final who = of(bill), member = who?.payer?.member;
-    // With nobody else around, only another member's old bill is not mine.
-    if (!shared(bill.scopeId)) return member == null || member == me;
+    // Nobody else was ever here: what is not said to be another's is mine.
+    if (!mixed(bill.scopeId)) return member == null || member == me;
     if (member != me) return false;
     final mine = book(bill.scopeId)!.member(me);
     return countsForPayer(
@@ -164,7 +170,7 @@ final class BillPeople {
 
   /// 别人记成我付的，我还没点过“没错”，也没改过。
   bool claimed(LedgerEntity bill) {
-    if (!on || !pays(bill) || !shared(bill.scopeId)) return false;
+    if (!on || !pays(bill) || !mixed(bill.scopeId)) return false;
     final who = of(bill);
     return who != null &&
         who.payer?.member == me &&

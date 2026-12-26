@@ -1,6 +1,11 @@
 /// 一起记的人和我的人物。字段和 `GET /people`、`GET /persons` 一致。
 library;
 
+import 'dart:typed_data';
+
+import '../../core/money/money.dart';
+import '../../domain/attribution/attribution.dart';
+
 String _text(Map<String, Object?> json, String key) => json[key]! as String;
 DateTime? _time(Object? raw) => raw is String ? DateTime.tryParse(raw) : null;
 List<T> _list<T>(Object? raw, T Function(Map<String, Object?>) read) =>
@@ -268,48 +273,59 @@ final class MyProfile {
 final class DepartedBill {
   const DepartedBill({
     required this.id,
+    required this.billId,
     required this.day,
     required this.type,
-    required this.minor,
-    required this.currency,
-    required this.scale,
+    required this.money,
     this.note = '',
     this.category,
     this.tags = const [],
     this.images = 0,
+    this.payer,
+    this.personName,
+    this.recordedBy,
   });
-  DepartedBill.fromJson(Map<String, Object?> json)
-    : this(
-        id: _text(json, 'bill_id'),
-        day: _text(json, 'business_date'),
-        type: _text(json, 'bill_type'),
-        minor: BigInt.parse(_text(json, 'amount_minor')),
-        currency: _text(json, 'currency'),
-        scale: json['currency_scale']! as int,
-        note: json['note'] as String? ?? '',
-        category: json['category'] as String?,
-        tags: List.unmodifiable(
-          (json['tags'] as List? ?? const []).cast<String>(),
-        ),
-        images: json['image_count'] as int? ?? 0,
-      );
-  final String id, day, type, currency, note;
-  final BigInt minor;
-  final int scale, images;
-  final String? category;
+  factory DepartedBill.fromJson(Map<String, Object?> json) {
+    final data = (json['data']! as Map).cast<String, Object?>();
+    return DepartedBill(
+      id: _text(json, 'id'),
+      billId: _text(json, 'bill_id'),
+      day: _text(json, 'business_date'),
+      type: _text(data, 'bill_type'),
+      money: Money.fromJson(data['money']),
+      note: data['note'] as String? ?? '',
+      category: data['category_name'] as String?,
+      tags: List.unmodifiable(
+        (data['tags'] as List? ?? const []).whereType<String>(),
+      ),
+      images: data['image_count'] as int? ?? 0,
+      payer: Payer.tryParse(data['payer']),
+      personName: json['person_name'] as String?,
+      recordedBy: data['recorded_by'] as String?,
+    );
+  }
+  final String id, billId, day, type, note;
+  final Money money;
+  final int images;
+  final String? category, personName, recordedBy;
   final List<String> tags;
+  final Payer? payer;
 
   Map<String, Object?> toJson() => {
-    'bill_id': id,
+    'id': id,
+    'bill_id': billId,
     'business_date': day,
-    'bill_type': type,
-    'amount_minor': '$minor',
-    'currency': currency,
-    'currency_scale': scale,
-    'note': note,
-    'category': category,
-    'tags': tags,
-    'image_count': images,
+    'person_name': personName,
+    'data': {
+      'bill_type': type,
+      'money': money.toJson(),
+      'note': note,
+      'category_name': category,
+      'tags': tags,
+      'image_count': images,
+      'payer': payer?.toJson(),
+      'recorded_by': recordedBy,
+    },
   };
 }
 
@@ -325,27 +341,31 @@ typedef PeopleInvite = ({
 /// 还没用掉的邀请，不含码。
 typedef OpenInvite = ({String id, String by, DateTime expiresAt, bool waiting});
 
-/// 打开别人的邀请看到的。
+/// 打开别人的邀请看到的。有谁在记、记了多少，要加入以后才知道。
 typedef InvitePreview = ({
   String bookName,
-  String? bookId,
+  String bookId,
   String inviter,
-  String inviterId,
+  Uint8List? photo,
   DateTime expiresAt,
   bool waiting,
   bool already,
 });
+
+/// 退出前服务器数出来的：归我的有几笔，各种钱各多少。
+typedef LeavePreview = ({int count, List<({String type, Money money})> totals});
 
 /// 退出时账怎么办。
 sealed class LeaveChoice {
   const LeaveChoice();
 }
 
-/// 回到自己的账本；[bookId] 为 null 时新建一本叫 [name] 的。
+/// 回到自己的账本 [bookId]；[create] 时按这个编号新建一本叫 [name] 的。
 final class LeaveReturn extends LeaveChoice {
-  const LeaveReturn({this.bookId, required this.name});
-  final String? bookId;
+  const LeaveReturn(this.bookId, {required this.name, this.create = false});
+  final String bookId;
   final String name;
+  final bool create;
 }
 
 /// 一笔勾销，不能找回。

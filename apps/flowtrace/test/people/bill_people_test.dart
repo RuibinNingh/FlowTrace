@@ -182,7 +182,10 @@ void main() {
     expect(people.departed(gone.id)!.map((b) => b.note), contains('披萨'));
     bench.source.offline = false;
     await people.act(
-      (source) => source.leave(MadeUp.flat, const LeaveReturn(name: '合租')),
+      (source) => source.leave(
+        MadeUp.flat,
+        LeaveReturn(madeId(700), name: '合租', create: true),
+      ),
     );
     expect(people.book(MadeUp.flat), isNull);
     people.dispose();

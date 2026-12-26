@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flowtrace/core/config/data_space.dart';
+import 'package:flowtrace/core/money/money.dart';
 import 'package:flowtrace/core/network/api_failure.dart';
 import 'package:flowtrace/data/ledger/ledger_repository.dart';
 import 'package:flowtrace/data/people/bill_people.dart';
@@ -44,6 +46,8 @@ final class MadeUpPeople implements PeopleSource {
   final MadeUpWorld world;
   @override
   final Set<String> features;
+  @override
+  void bind(DataSpace space) {}
 
   /// 搬账要多久，预览里看得见“正在搬”。
   final Duration pause;
@@ -205,16 +209,11 @@ final class MadeUpPeople implements PeopleSource {
   Future<int> changePassword({
     required String now,
     required String next,
+    bool stopAi = false,
   }) async {
     await _call();
-    if (now != password) _no('password_incorrect', '现在的密码不对。');
-    return _aiKeys;
-  }
-
-  @override
-  Future<void> stopAiKeys() async {
-    await _call();
-    _aiKeys = 0;
+    if (now != password) _no('password_incorrect', '密码不对，什么都没有动。');
+    return stopAi ? _aiKeys = 0 : _aiKeys;
   }
 
   // ---------------------------------------------------------------- 人物
@@ -229,7 +228,7 @@ final class MadeUpPeople implements PeopleSource {
   Future<List<MyPerson>> addPerson(String id, String name) async {
     await _call();
     if (_persons.any((p) => !p.archived && p.name == name)) {
-      _no('person_name_taken', '已经有一个叫“$name”的了。');
+      _no('person_name_in_use', '已经有一个叫这个名字的了。');
     }
     _persons.add(MyPerson(id: id, name: name));
     return List.of(_persons);
@@ -250,6 +249,14 @@ final class MadeUpPeople implements PeopleSource {
       archived: archived ?? was.archived,
       linkedUserId: linked == null ? was.linkedUserId : linked.$1,
     );
+    return List.of(_persons);
+  }
+
+  @override
+  Future<List<MyPerson>> removePerson(String id) async {
+    await _call();
+    if (id == MadeUp.mom) _no('person_in_use', '有账写着是这个人付的，不能删，可以收起来。');
+    _persons.removeWhere((person) => person.id == id);
     return List.of(_persons);
   }
 
@@ -368,7 +375,7 @@ final class MadeUpPeople implements PeopleSource {
       bookName: '滑雪',
       bookId: MadeUp.ski,
       inviter: '阿杰',
-      inviterId: MadeUp.jie,
+      photo: null,
       expiresAt: DateTime.now().add(const Duration(days: 6)),
       waiting: false,
       already: _books.containsKey(MadeUp.ski),
@@ -390,14 +397,7 @@ final class MadeUpPeople implements PeopleSource {
     return MadeUp.ski;
   }
 
-  @override
-  Future<void> leave(String bookId, LeaveChoice choice) async {
-    await _call();
-    final book = _book(bookId);
-    if (book.count < 2) _no('book_last_member', '只剩你一个人了，直接删掉这本账就行。');
-    if (choice case LeaveWipe(password: final typed) when typed != password) {
-      _no('password_incorrect', '密码不对，什么都没有动。');
-    }
+  Future<List<LedgerEntity>> _mine(String bookId) async {
     final view = await LedgerRepository(world.repository).read(world.space);
     final people = BillPeople(
       space: world.space,
@@ -406,26 +406,57 @@ final class MadeUpPeople implements PeopleSource {
       info: await this.people(),
       persons: _persons,
     );
-    final goes = {
+    return [
       for (final bill in view.bills)
-        if (bill.scopeId == bookId && goesWithMe(people, bill)) bill.id,
-    };
+        if (bill.scopeId == bookId && goesWithMe(people, bill)) bill,
+    ];
+  }
+
+  @override
+  Future<LeavePreview> leaving(String bookId) async {
+    final bills = await _mine(bookId);
+    final totals = <String, Money>{};
+    for (final bill in bills) {
+      final money = Money.fromJson(bill.payload['money']);
+      totals.update(
+        bill.brief.billType!,
+        (sum) => sum.plus(money),
+        ifAbsent: () => money,
+      );
+    }
+    return (
+      count: bills.length,
+      totals: [
+        for (final MapEntry(:key, :value) in totals.entries)
+          (type: key, money: value),
+      ],
+    );
+  }
+
+  @override
+  Future<PeopleDeparture> leave(String bookId, LeaveChoice choice) async {
+    await _call();
+    final book = _book(bookId);
+    if (book.count < 2) _no('book_last_member', '只剩你一个人了，直接删掉这本账就行。');
+    if (choice case LeaveWipe(password: final typed) when typed != password) {
+      _no('password_incorrect', '密码不对，什么都没有动。');
+    }
+    final goes = {for (final bill in await _mine(bookId)) bill.id};
     String? target;
-    if (choice case LeaveReturn(:final bookId, :final name)) {
-      target = bookId ?? _id();
-      if (bookId == null) {
+    if (choice case LeaveReturn(:final bookId, :final name, :final create)) {
+      target = bookId;
+      if (create) {
         await world.ownBook(target, name, 'CNY');
         _books[target] = _Book(target, [_Member(MadeUp.me)]);
       }
     }
-    book.departures.add(
-      PeopleDeparture(
-        id: _id(),
-        userId: MadeUp.me,
-        count: goes.length,
-        done: false,
-      ),
+    final departure = PeopleDeparture(
+      id: _id(),
+      userId: MadeUp.me,
+      count: goes.length,
+      done: false,
     );
+    book.departures.add(departure);
     _version++;
     Future<void> finish() async {
       await world.leave(bookId, goes, target: target);
@@ -433,8 +464,12 @@ final class MadeUpPeople implements PeopleSource {
       _version++;
     }
 
-    if (pause == Duration.zero) return finish();
-    unawaited(Future<void>.delayed(pause, finish));
+    if (pause == Duration.zero) {
+      await finish();
+    } else {
+      unawaited(Future<void>.delayed(pause, finish));
+    }
+    return departure;
   }
 
   @override

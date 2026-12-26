@@ -185,10 +185,35 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
               value: '978.00',
               open: _asking,
               onTap: () => setState(() => _asking = !_asking),
-              children: const [Text('点开后就地处理。')],
+              children: [
+                FtAskRow(
+                  title: '踢脚线',
+                  detail: '阿宁记，12月14日',
+                  warning: '金额改过，看看对不对',
+                  amount: '640.00',
+                  answers: [
+                    FtAnswer('没错', onPressed: () {}),
+                    FtAnswer('不是我付的', onPressed: () {}),
+                  ],
+                ),
+              ],
             ),
             FtAsk(text: '合租还没核对完，没算进来', onTap: () {}),
           ],
+        ),
+        const FtSectionHeader('人', caption: 'FtFace'),
+        Padding(
+          padding: ftPagePadding(context),
+          child: const Wrap(
+            spacing: FlowSpace.x3,
+            children: [
+              FtFace('xiaoman', size: 56),
+              FtFace('aning', size: 56),
+              FtFace('ajie', size: 56),
+              FtFace.person('mom', size: 56),
+              FtFace.blank(size: 56),
+            ],
+          ),
         ),
         const FtSectionHeader('看哪些账本', caption: 'showFtPanel / FtBookPick'),
         FtBookPick(

@@ -34,7 +34,10 @@ class PeopleController extends ChangeNotifier {
   bool _disposed = false;
   Future<void>? _refreshing;
 
-  bool has(String feature) => source?.features.contains(feature) ?? false;
+  /// 上次连上时服务器说自己会的；断网打开应用时照它显示。
+  Set<String> _features = const {};
+  bool has(String feature) =>
+      source != null && (source!.features ?? _features).contains(feature);
 
   PeopleSnapshot? get info => _info;
   List<MyPerson> get persons => _persons;
@@ -43,6 +46,27 @@ class PeopleController extends ChangeNotifier {
 
   /// [departure] 留下的快照；还没取到时为 null。
   List<DepartedBill>? departed(String departure) => _gone[departure];
+
+  /// [book] 里现在还看得到的快照，每笔账只留最近的一份。账又移回来的不算，
+  /// [view] 里已经有真的那笔了。
+  List<({PeopleDeparture gone, DepartedBill bill})> snapshots(
+    String book,
+    LedgerView view,
+  ) {
+    final seen = <String>{};
+    final here = {
+      for (final bill in view.bills)
+        if (bill.scopeId == book) bill.id,
+    };
+    return [
+      for (final gone
+          in (this.book(book)?.departures ?? const <PeopleDeparture>[])
+              .reversed)
+        for (final bill in _gone[gone.id] ?? const <DepartedBill>[])
+          if (!here.contains(bill.billId) && seen.add(bill.billId))
+            (gone: gone, bill: bill),
+    ];
+  }
 
   /// 首页和记一笔各看各的 [LedgerView]，来回问也不重做。
   var _made = Expando<BillPeople>();
@@ -71,9 +95,12 @@ class PeopleController extends ChangeNotifier {
 
   /// 先给出本机存着的，再去问服务器。
   Future<void> load(DataSpace space) async {
+    final source = this.source;
     if (source == null) return;
     if (_space?.id != space.id) {
+      source.bind(space);
       _space = space;
+      _features = const {};
       _info = null;
       _persons = const [];
       _profile = null;
@@ -101,10 +128,12 @@ class PeopleController extends ChangeNotifier {
 
     Map<String, Object?> object(Object? raw) =>
         (raw! as Map).cast<String, Object?>();
+    final features = await read(_key('features', space));
     final info = await read(_key('info', space));
     final persons = await read(_key('persons', space));
     final profile = await read(_key('profile', space));
     if (_space?.id != space.id) return;
+    if (features is List) _features = {...features.whereType<String>()};
     try {
       if (info != null) _info = PeopleSnapshot.fromJson(object(info));
       if (persons is List) {
@@ -144,10 +173,25 @@ class PeopleController extends ChangeNotifier {
     Future<void> keep(String what, Object value, [String id = '']) =>
         repository.writeSetting(_key(what, space, id), jsonEncode(value));
     try {
+      if (source.features case final now? when !setEquals(now, _features)) {
+        _features = {...now};
+        _changed();
+        await keep('features', [...now]);
+      }
       if (has(PeopleFeature.people)) {
         final next = await source.people(after: _info?.version);
         if (!current()) return;
         if (next != null) {
+          // The version covers persons and profiles too: ask for them first, so
+          // a stored version never stands for something that did not arrive.
+          final persons = await source.persons();
+          if (!current()) return;
+          await _putPersons(persons);
+          if (has(PeopleFeature.profiles)) {
+            final profile = await source.profile();
+            if (!current()) return;
+            await _putProfile(profile);
+          }
           final gone = {...?_info?.books.keys}.difference({...next.books.keys});
           _info = next;
           _changed();
@@ -156,12 +200,17 @@ class PeopleController extends ChangeNotifier {
             _older.remove(book);
             await repository.writeSetting(_key('older', space, book), '');
           }
+          final left = {
+            for (final book in next.books.values)
+              for (final gone in book.departures) gone.id,
+          };
+          for (final id in _gone.keys.toSet().difference(left)) {
+            _gone.remove(id);
+            await repository.writeSetting(_key('departed', space, id), '');
+          }
         }
-        final persons = await source.persons();
-        if (!current()) return;
-        await _putPersons(persons);
       }
-      if (has(PeopleFeature.profiles)) {
+      if (has(PeopleFeature.profiles) && _profile == null) {
         final profile = await source.profile();
         if (!current()) return;
         await _putProfile(profile);
@@ -299,6 +348,9 @@ class PeopleController extends ChangeNotifier {
       linked: linked,
     ),
   );
+
+  Future<void> removePerson(String id) async =>
+      _putPersons(await source!.removePerson(id));
 
   @override
   void dispose() {

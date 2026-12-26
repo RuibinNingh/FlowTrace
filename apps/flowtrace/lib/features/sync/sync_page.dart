@@ -376,15 +376,22 @@ class _SyncPageState extends State<SyncPage> {
   Widget _conflict(StoredConflict conflict, bool online, bool recovery) {
     final t = context.ft;
     final open = online && !recovery;
-    final choice = {
-      'revision_conflict',
-      'entity_moved',
-      'entity_deleted',
-    }.contains(conflict.code);
+    // Not mine to change: the only way on is to take what the server has.
+    final refused =
+        conflict.code == 'bill_not_yours' || conflict.code.startsWith('payer.');
+    final leaving = conflict.code == 'book_leaving';
+    final choice =
+        refused ||
+        leaving ||
+        {
+          'revision_conflict',
+          'entity_moved',
+          'entity_deleted',
+        }.contains(conflict.code);
     final moved =
         _moveConflicts.contains(conflict.operationId) ||
         conflict.code == 'entity_moved';
-    final keep = conflict.code == 'revision_conflict' && !moved;
+    final keep = (conflict.code == 'revision_conflict' || leaving) && !moved;
     final mine = _record(syncObject(jsonDecode(conflict.localJson)));
     final theirs = conflict.serverJson == null
         ? null
@@ -402,6 +409,12 @@ class _SyncPageState extends State<SyncPage> {
                 ? '两台设备都改过它，点一边就留那一边'
                 : conflict.code == 'entity_deleted'
                 ? '别的设备上已经删掉了它'
+                : conflict.code == 'bill_not_yours'
+                ? '这笔归别人管，你的修改没有生效'
+                : refused
+                ? '付款人写得不对，你的修改没有生效'
+                : leaving
+                ? '有人正在退出这本账，等搬完再试一次'
                 : moved
                 ? '它在别的设备上移到了别的账本'
                 : '这项修改服务器没有接受',
@@ -420,8 +433,9 @@ class _SyncPageState extends State<SyncPage> {
             if (choice)
               _side(
                 '服务器上',
-                theirs ?? _Record('别的设备改过的', note: '点了会先去读最新的'),
-                '留这个',
+                theirs ??
+                    _Record(refused ? '原来的样子' : '别的设备改过的', note: '点了会先去读最新的'),
+                refused ? '放弃我的修改' : '留这个',
                 open ? () => _resolve(conflict, false) : null,
                 ValueKey('keep-server-${conflict.operationId}'),
               ),

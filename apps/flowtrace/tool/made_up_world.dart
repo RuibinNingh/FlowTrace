@@ -581,16 +581,26 @@ final class MadeUpWorld {
           row.has('snap') &&
           MadeUp.users[row.by] == user)
         {
+          'id': row.id,
           'bill_id': row.id,
           'business_date': row.day,
-          'bill_type': 'expense',
-          'amount_minor': '${row.minor}',
-          'currency': 'CNY',
-          'currency_scale': 2,
-          'note': row.note,
-          'category': _categories.firstWhere((c) => c.$1 == row.category).$2,
-          'tags': const <String>[],
-          'image_count': row.note == '披萨' ? 2 : 0,
+          'person_name': null,
+          'data': {
+            'bill_type': 'expense',
+            'money': {
+              'currency': 'CNY',
+              'currency_scale': 2,
+              'amount_minor': '${row.minor}',
+            },
+            'note': row.note,
+            'category_name': _categories
+                .firstWhere((c) => c.$1 == row.category)
+                .$2,
+            'tags': const <String>[],
+            'image_count': row.note == '披萨' ? 2 : 0,
+            'payer': {'kind': 'member', 'user_id': user},
+            'recorded_by': user,
+          },
         },
   ];
 

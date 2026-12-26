@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../core/config/data_space.dart';
 import '../../domain/attribution/attribution.dart';
 import 'people_models.dart';
 
@@ -12,11 +13,15 @@ abstract final class PeopleFeature {
   static const leave = 'book-leave-v1';
 }
 
-/// 人员信息从哪里来。正式的实现等后端一期完成后接；现在只有预览和测试用的假的。
+/// 人员信息从哪里来。正式应用用 `HttpPeopleSource`，预览和测试用内存里假的。
 ///
 /// 出错时抛 `ApiFailure`，断网也一样；页面照它的话显示。
 abstract interface class PeopleSource {
-  Set<String> get features;
+  /// 服务器会什么；还没连上时为 null，沿用上次记下的。
+  Set<String>? get features;
+
+  /// 以后的请求都是给这个账号的；换了账号，没发完的会停下。
+  void bind(DataSpace space);
 
   /// 和 [after] 一样时返回 null。
   Future<PeopleSnapshot?> people({String? after});
@@ -28,11 +33,12 @@ abstract interface class PeopleSource {
   Future<MyProfile> removeAvatar();
   Future<Uint8List?> avatar(String userId);
 
-  /// 改密码；返回还有几把 AI 密钥能用。
-  Future<int> changePassword({required String now, required String next});
-
-  /// 停掉所有 AI 密钥。
-  Future<void> stopAiKeys();
+  /// 改密码，其他设备随即退出；返回还有几把 AI 密钥能用。
+  Future<int> changePassword({
+    required String now,
+    required String next,
+    bool stopAi = false,
+  });
 
   // 我的人物
   Future<List<MyPerson>> persons();
@@ -43,6 +49,7 @@ abstract interface class PeopleSource {
     bool? archived,
     (String?,)? linked,
   });
+  Future<List<MyPerson>> removePerson(String id);
 
   // 一本账
   Future<void> setMine(String bookId, {bool? openEdits, bool? proxy});
@@ -55,7 +62,8 @@ abstract interface class PeopleSource {
   Future<void> letEdit(String bookId, String userId);
   Future<InvitePreview> preview(String code);
   Future<String> join(String code);
-  Future<void> leave(String bookId, LeaveChoice choice);
+  Future<LeavePreview> leaving(String bookId);
+  Future<PeopleDeparture> leave(String bookId, LeaveChoice choice);
 
   /// 迁移时补上的旧账归属，已同步的客户端要单独取一次。
   Future<Map<String, BillAttribution>> attributions(String bookId);

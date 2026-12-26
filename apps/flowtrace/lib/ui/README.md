@@ -109,6 +109,8 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtLabel` | 大数字上方的小标签 |
 | `FtDayBlock` + `FtBillLine` | 流水：左边几号，右边那天的几笔，每笔一行；`dense` 是电脑三栏的紧凑排法。高度用各自的 `heightOf` 算，跟着系统字号变。`faint` 写淡，只有一个意思：不算进上面那个数；`hollow` 是空心数字，只给退出的人留下的快照用 |
 | `FtAsks` + `FtAsk` | 列表最上面等人看一眼的几件事：一句话、一个数，点开就地处理或去别处。不理它也不影响别的，所以不用颜色吓人 |
+| `FtAskRow` + `FtAnswer` | `FtAsk` 展开后的一笔账，和它下面的回答“没错”“不是我付的”。`FtAnswer` 也用在别的“同意 / 不同意”上 |
+| `FtFace` | 一个人的圆：有照片放照片，没有就画一笔由编号决定的手写线，同一个人在哪儿都一样。`.person` 是没有账号的人物，只描圈；`.blank` 是没写是谁。读屏不念，名字要写在旁边 |
 | `FtDayHeader` | 其他列表的分组头（日、月） |
 | `FtLedgerRow` + `FtGlyph` + `FtAmount` | 账单行、导入预览行、任何“左字标 / 中标题 / 右金额”的行 |
 | `FtSectionHeader` | 小节标题，右侧可放说明或“全部统计”这类文字操作 |
@@ -120,7 +122,8 @@ FlowLayout.isWide(context)       // ≥880 宽屏
 | `FtTextAction` | 强调色小文字操作 |
 | `FtSegmented<T>` | 二到四选一（月/年、支出/收入），样子和手感同 `FtOptions` |
 | `FtFilterChip` + `FtChipRow` | 列表上方的筛选（带计数） |
-| `FtCell` | 表单的一格：上面写名字，下面写现在的值，点开去改 |
+| `FtCell` | 表单的一格：上面写名字，下面写现在的值，点开去改；`locked` 是这一格归别人管，变灰、点不动 |
+| `FtChoiceCell<T>` | 占满一行的格子：名字在左，右边几个常用的直接点，其余的点“更多”去选。用于“谁付的” |
 | `FtInputCell` | 直接打字的一格（备注、桌面上的金额）；`lines` 大于 1 时回车换行，Ctrl+回车触发 `onSubmit` |
 | `FtChoice` | 可以点选的小块（小类、标签、常记） |
 | `FtKeypad` | 手机的数字键盘：`done` 是右下角按钮的字，`again` 为 null 时不显示“再记” |
