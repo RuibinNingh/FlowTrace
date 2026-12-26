@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     LargeBinary,
+    SmallInteger,
     String,
     UniqueConstraint,
     text,
@@ -96,6 +97,63 @@ class PersonReceipt(Base):
     content_hash: Mapped[str] = mapped_column(String(64))
     result: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Favor(Base):
+    """Something people did for each other. It is never added up or shared."""
+
+    __tablename__ = "favors"
+    __table_args__ = (
+        CheckConstraint("direction IN ('they_helped','i_helped')", name="ck_favor_direction"),
+        CheckConstraint(
+            "(amount_minor IS NULL AND currency IS NULL AND currency_scale IS NULL) OR "
+            "(amount_minor > 0 AND currency IS NOT NULL AND currency_scale IS NOT NULL)",
+            name="ck_favor_amount",
+        ),
+        CheckConstraint("deleted = (what = '')", name="ck_favor_what"),
+        Index("ix_favors_user_revision", "user_id", "revision"),
+        Index("ix_favors_person", "person_id"),
+        Index("ix_favors_bill", "bill_id", postgresql_where=text("bill_id IS NOT NULL")),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    person_id: Mapped[UUID] = mapped_column(ForeignKey("persons.id", ondelete="CASCADE"))
+    direction: Mapped[str] = mapped_column(String(11))
+    what: Mapped[str] = mapped_column(String(200))
+    day: Mapped[date]
+    amount_minor: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    currency_scale: Mapped[int | None] = mapped_column(SmallInteger)
+    bill_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("sync_entities.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revision: Mapped[int] = mapped_column(BigInteger)
+    deleted: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class PersonLink(Base):
+    """A one-use code. Once used, the row is the other person's consent."""
+
+    __tablename__ = "person_links"
+    __table_args__ = (
+        CheckConstraint("(used_by IS NULL) = (used_at IS NULL)", name="ck_person_link_used"),
+        Index(
+            "ix_person_links_live",
+            "person_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
+        Index("ix_person_links_used", "used_by", postgresql_where=text("revoked_at IS NULL")),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    person_id: Mapped[UUID] = mapped_column(ForeignKey("persons.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class BookDeparture(Base):

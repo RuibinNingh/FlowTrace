@@ -61,8 +61,8 @@ class _FlowTraceAppState extends State<FlowTraceApp>
 
   /// 地址里带着邀请打开的：先正常进应用，再把邀请放在最上面。
   void _openInvite() {
-    final code = controller.invite.value, context = _navigation.navigator;
-    if (code == null ||
+    final link = controller.invite.value, context = _navigation.navigator;
+    if (link == null ||
         context == null ||
         controller.loading ||
         controller.startupError != null ||
@@ -71,18 +71,16 @@ class _FlowTraceAppState extends State<FlowTraceApp>
     }
     controller.invite.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) openInvite(context.context, controller, code: code);
+      if (mounted) openInvite(context.context, controller, link: link);
     });
   }
 
   @override
   Future<bool> didPushRouteInformation(RouteInformation information) async {
     final uri = information.uri;
-    final code = inviteInRoute(
-      uri.path.startsWith('/join/') ? uri.path : '/${uri.fragment}',
-    );
-    if (code == null) return false;
-    controller.invite.value = code;
+    final link = inviteInRoute(uri.path) ?? inviteInRoute(uri.fragment);
+    if (link == null) return false;
+    controller.invite.value = link;
     return true;
   }
 

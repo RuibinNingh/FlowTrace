@@ -27,6 +27,8 @@ class PeopleController extends ChangeNotifier {
   PeopleSnapshot? _info;
   List<MyPerson> _persons = const [];
   MyProfile? _profile;
+  Map<String, Favor>? _favors;
+  String? _cursor;
   final _older = <String, Map<String, BillAttribution>>{};
   final _gone = <String, List<DepartedBill>>{};
   final _faces = <String, (String, Uint8List)>{};
@@ -42,6 +44,9 @@ class PeopleController extends ChangeNotifier {
   PeopleSnapshot? get info => _info;
   List<MyPerson> get persons => _persons;
   MyProfile? get profile => _profile;
+
+  /// 来往的事，按编号；还没取到时是空的。
+  Map<String, Favor> get favors => _favors ?? const {};
   BookPeople? book(String id) => _info?.books[id];
 
   /// [departure] 留下的快照；还没取到时为 null。
@@ -104,6 +109,7 @@ class PeopleController extends ChangeNotifier {
       _info = null;
       _persons = const [];
       _profile = null;
+      _favors = _cursor = null;
       _older.clear();
       _gone.clear();
       _faces.clear();
@@ -135,6 +141,7 @@ class PeopleController extends ChangeNotifier {
     final info = await read(_key('info', space));
     final persons = await read(_key('persons', space));
     final profile = await read(_key('profile', space));
+    final favors = await read(_key('favors', space));
     if (_space?.id != space.id) return;
     if (features is List) _features = {...features.whereType<String>()};
     try {
@@ -143,6 +150,14 @@ class PeopleController extends ChangeNotifier {
         _persons = [for (final row in persons) MyPerson.fromJson(object(row))];
       }
       if (profile != null) _profile = MyProfile.fromJson(object(profile));
+      if (favors is Map) {
+        final kept = [
+          for (final row in favors['favors']! as List)
+            Favor.fromJson(object(row)),
+        ];
+        _cursor = favors['cursor']! as String;
+        _favors = {for (final favor in kept) favor.id: favor};
+      }
       for (final book in _info?.books.values ?? const <BookPeople>[]) {
         final older = await read(_key('older', space, book.bookId));
         if (older is Map) {
@@ -190,6 +205,11 @@ class PeopleController extends ChangeNotifier {
           final persons = await source.persons();
           if (!current()) return;
           await _putPersons(persons);
+          if (has(PeopleFeature.favors)) {
+            final changes = await source.favors(after: _cursor);
+            if (!current()) return;
+            await _putFavors(changes);
+          }
           if (has(PeopleFeature.profiles)) {
             final profile = await source.profile();
             if (!current()) return;
@@ -212,6 +232,12 @@ class PeopleController extends ChangeNotifier {
             await repository.writeSetting(_key('departed', space, id), '');
           }
         }
+      }
+      if (has(PeopleFeature.favors) && _favors == null) {
+        // The server has just learned this: the people did not change with it.
+        final changes = await source.favors();
+        if (!current()) return;
+        await _putFavors(changes);
       }
       if (has(PeopleFeature.profiles) && _profile == null) {
         final profile = await source.profile();
@@ -258,6 +284,30 @@ class PeopleController extends ChangeNotifier {
     _persons = List.unmodifiable(persons);
     _changed();
     await repository.writeSetting(_key('persons', space), jsonEncode(next));
+  }
+
+  Future<void> _putFavors(FavorChanges changes) async {
+    final space = _space;
+    if (space == null) return;
+    if (_favors != null && _cursor == changes.cursor) return;
+    _cursor = changes.cursor;
+    await _keepFavors(space, {
+      for (final MapEntry(:key, :value) in favors.entries)
+        if (!changes.gone.contains(key)) key: value,
+      for (final favor in changes.kept) favor.id: favor,
+    });
+  }
+
+  Future<void> _keepFavors(DataSpace space, Map<String, Favor> next) async {
+    _favors = Map.unmodifiable(next);
+    _changed();
+    await repository.writeSetting(
+      _key('favors', space),
+      jsonEncode({
+        'cursor': _cursor ?? '0',
+        'favors': [for (final favor in next.values) favor.toJson()],
+      }),
+    );
   }
 
   Future<void> _putProfile(MyProfile profile) async {
@@ -354,6 +404,25 @@ class PeopleController extends ChangeNotifier {
 
   Future<void> removePerson(String id) async =>
       _putPersons(await source!.removePerson(id));
+
+  /// 记一件或改一件来往的事。游标不动，下次照样从上次的地方问起。
+  Future<void> saveFavor(Favor favor) async {
+    final space = _space!;
+    final saved = favors.containsKey(favor.id)
+        ? await source!.editFavor(favor)
+        : await source!.addFavor(favor);
+    if (_space?.id == space.id) {
+      await _keepFavors(space, {...favors, saved.id: saved});
+    }
+  }
+
+  Future<void> removeFavor(String id) async {
+    final space = _space!;
+    await source!.removeFavor(id);
+    if (_space?.id == space.id) {
+      await _keepFavors(space, {...favors}..remove(id));
+    }
+  }
 
   @override
   void dispose() {

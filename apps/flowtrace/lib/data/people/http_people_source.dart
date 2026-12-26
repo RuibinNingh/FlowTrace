@@ -53,6 +53,8 @@ final class HttpPeopleSource implements PeopleSource {
   ];
   static DateTime _time(Object? raw) => DateTime.parse(raw! as String);
   static String _op() => const Uuid().v4();
+  static Uint8List? _photo(Object? raw) =>
+      raw is String ? base64Decode(raw) : null;
 
   /// 一页一页取到底。
   Future<List<Map<String, Object?>>> _pages(String path) async {
@@ -195,6 +197,113 @@ final class HttpPeopleSource implements PeopleSource {
   Future<List<MyPerson>> removePerson(String id) =>
       _persons('DELETE', '/persons/$id', {'operation_id': _op()});
 
+  // ---------------------------------------------------------------- 人情
+
+  @override
+  Future<FavorChanges> favors({String? after}) async {
+    final kept = <String, Favor>{}, gone = <String>{};
+    var cursor = after ?? '0';
+    String? next = cursor;
+    while (next != null) {
+      final page = await _send('GET', '/favors?limit=1000&after=$next');
+      final from = next;
+      next = await _read<String?>(() {
+        for (final row in _items(page['items'])) {
+          final id = row['id']! as String;
+          cursor = row['revision']! as String;
+          if (row['deleted'] == true) {
+            kept.remove(id);
+            gone.add(id);
+          } else {
+            kept[id] = Favor.fromJson(row);
+          }
+        }
+        return page['next'] as String?;
+      });
+      if (next == from) break;
+    }
+    return (kept: [...kept.values], gone: [...gone], cursor: cursor);
+  }
+
+  Future<Favor> _favor(
+    String method,
+    String path,
+    Map<String, Object?> body,
+  ) async {
+    final data = await _send(method, path, {'operation_id': _op(), ...body});
+    return _read(
+      () => Favor.fromJson((data['favor']! as Map).cast<String, Object?>()),
+    );
+  }
+
+  @override
+  Future<Favor> addFavor(Favor favor) =>
+      _favor('POST', '/favors', favor.toJson());
+
+  @override
+  Future<Favor> editFavor(Favor favor) => _favor(
+    'PATCH',
+    '/favors/${favor.id}',
+    favor.toJson()
+      ..remove('id')
+      ..remove('person_id'),
+  );
+
+  @override
+  Future<void> removeFavor(String id) =>
+      _send('DELETE', '/favors/$id', {'operation_id': _op()});
+
+  @override
+  Future<KnowLink> askToKnow(String personId) async {
+    final data = await _send('POST', '/persons/$personId/link');
+    return _read(() {
+      final code = data['token']! as String;
+      return (
+        code: code,
+        link: identity.server!.resolve('/#/know/$code').toString(),
+        expiresAt: _time(data['expires_at']),
+      );
+    });
+  }
+
+  @override
+  Future<void> withdrawKnow(String personId) =>
+      _send('DELETE', '/persons/$personId/link');
+
+  @override
+  Future<KnowPreview> previewKnow(String code) async {
+    final data = await _send('POST', '/person-links/preview', {'token': code});
+    return _read(
+      () => (
+        name: data['name']! as String,
+        photo: _photo(data['avatar']),
+        expiresAt: _time(data['expires_at']),
+      ),
+    );
+  }
+
+  @override
+  Future<void> acceptKnow(String code) =>
+      _send('POST', '/person-links/accept', {'token': code});
+
+  @override
+  Future<List<KnownBy>> knownBy() async {
+    final data = await _send('GET', '/person-links');
+    return _read(
+      () => [
+        for (final row in _items(data['items']))
+          (
+            id: row['id']! as String,
+            name: row['name']! as String,
+            since: _time(row['since']),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Future<void> stopKnown(String id) => _send('DELETE', '/person-links/$id');
+
   // ---------------------------------------------------------------- 一本账
 
   @override
@@ -271,10 +380,7 @@ final class HttpPeopleSource implements PeopleSource {
         bookId: data['book_id']! as String,
         bookName: data['book_name']! as String,
         inviter: data['inviter_name']! as String,
-        photo: switch (data['inviter_avatar']) {
-          final String photo => base64Decode(photo),
-          _ => null,
-        },
+        photo: _photo(data['inviter_avatar']),
         expiresAt: _time(data['expires_at']),
         waiting: data['waiting'] == true,
         already: data['already_member'] == true,

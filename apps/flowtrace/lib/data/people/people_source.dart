@@ -11,6 +11,7 @@ abstract final class PeopleFeature {
   static const people = 'people-v1';
   static const attribution = 'bill-attribution-v1';
   static const leave = 'book-leave-v1';
+  static const favors = 'favors-v1';
 }
 
 /// 人员信息从哪里来。正式应用用 `HttpPeopleSource`，预览和测试用内存里假的。
@@ -50,6 +51,18 @@ abstract interface class PeopleSource {
     (String?,)? linked,
   });
   Future<List<MyPerson>> removePerson(String id);
+
+  // 人情，和请不在一本账里的人同意被标上
+  Future<FavorChanges> favors({String? after});
+  Future<Favor> addFavor(Favor favor);
+  Future<Favor> editFavor(Favor favor);
+  Future<void> removeFavor(String id);
+  Future<KnowLink> askToKnow(String personId);
+  Future<void> withdrawKnow(String personId);
+  Future<KnowPreview> previewKnow(String code);
+  Future<void> acceptKnow(String code);
+  Future<List<KnownBy>> knownBy();
+  Future<void> stopKnown(String id);
 
   // 一本账
   Future<void> setMine(String bookId, {bool? openEdits, bool? proxy});

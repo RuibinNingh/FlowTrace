@@ -23,6 +23,7 @@ import '../data/attachments/byte_store_platform.dart';
 import '../data/diagnostics/client_diagnostics.dart';
 import '../data/data_tools/data_tools_repository.dart';
 import '../data/data_tools/stage_import_store.dart';
+import '../data/people/invite_link.dart';
 import '../data/receipts/receipt_read_repository.dart';
 import '../data/receipts/receipt_command_repository.dart';
 import '../data/sync/sync_engine.dart';
@@ -75,7 +76,7 @@ final class AppController extends ChangeNotifier {
   (String, Set<String>)? _peopleBooks;
 
   /// 打开应用时地址里带着的邀请码，等能看的时候打开。只在内存里。
-  final invite = ValueNotifier<String?>(null);
+  final invite = ValueNotifier<InviteLink?>(null);
 
   /// 加入、退出或被请离开以后，账本名单也要跟着换。
   void _booksChanged() {

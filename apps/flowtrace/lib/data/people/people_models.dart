@@ -220,6 +220,8 @@ final class MyPerson {
     required this.id,
     required this.name,
     this.linkedUserId,
+    this.linkedName,
+    this.askedUntil,
     this.archived = false,
   });
   MyPerson.fromJson(Map<String, Object?> json)
@@ -227,21 +229,84 @@ final class MyPerson {
         id: _text(json, 'id'),
         name: _text(json, 'name'),
         linkedUserId: json['linked_user_id'] as String?,
+        linkedName: json['linked_name'] as String?,
+        askedUntil: _time(json['link_expires_at']),
         archived: json['archived_at'] != null,
       );
   final String id, name;
 
   /// “这是阿宁”，对方不会知道。
   final String? linkedUserId;
+
+  /// 对方现在的名字；已经没有来往的人为 null。
+  final String? linkedName;
+
+  /// 发给对方的链接到什么时候有效；没有等着的为 null。
+  final DateTime? askedUntil;
   final bool archived;
 
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     'linked_user_id': linkedUserId,
+    'linked_name': linkedName,
+    'link_expires_at': askedUntil?.toUtc().toIso8601String(),
     'archived_at': archived ? '' : null,
   };
 }
+
+/// 一件来往的事：谁帮谁、什么事、哪天。金额可以没有，也从来不合计。
+final class Favor {
+  const Favor({
+    required this.id,
+    required this.person,
+    required this.theyHelped,
+    required this.what,
+    required this.day,
+    this.amount,
+    this.bill,
+  });
+  Favor.fromJson(Map<String, Object?> json)
+    : this(
+        id: _text(json, 'id'),
+        person: _text(json, 'person_id'),
+        theyHelped: json['direction'] == 'they_helped',
+        what: _text(json, 'what'),
+        day: _text(json, 'day'),
+        amount: json['amount'] == null ? null : Money.fromJson(json['amount']),
+        bill: json['bill_id'] as String?,
+      );
+  final String id, person, what, day;
+
+  /// 对方帮我；false 是我帮对方。
+  final bool theyHelped;
+  final Money? amount;
+
+  /// 挂着的那笔账；看不到了就只剩文字。
+  final String? bill;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'person_id': person,
+    'direction': theyHelped ? 'they_helped' : 'i_helped',
+    'what': what,
+    'day': day,
+    'amount': amount?.toJson(),
+    'bill_id': bill,
+  };
+}
+
+/// 从 [cursor] 以后变过的事：[kept] 是新的样子，[gone] 是删掉的。
+typedef FavorChanges = ({List<Favor> kept, List<String> gone, String cursor});
+
+/// 请对方同意“标上你”的链接，码只在这次回答里有。
+typedef KnowLink = ({String code, String link, DateTime expiresAt});
+
+/// 打开这样一个链接看到的：是谁想标上我。
+typedef KnowPreview = ({String name, Uint8List? photo, DateTime expiresAt});
+
+/// 我同意过谁把我标成其人物。
+typedef KnownBy = ({String id, String name, DateTime since});
 
 final class MyProfile {
   const MyProfile({

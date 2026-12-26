@@ -137,6 +137,150 @@ void main() {
     await close(tester, bench);
   });
 
+  testWidgets('来往：记一件、改、挂一笔账、删掉，不合计也不影响花销', (tester) async {
+    final bench = await open(
+      tester,
+      (bench) => personsView(app: bench.app, space: bench.space, clock: _now),
+    );
+    List<Favor> mom() => [
+      for (final favor in bench.app.people.favors.values)
+        if (favor.person == MadeUp.mom) favor,
+    ];
+    Future<BigInt> spent() async {
+      final view = await bench.view();
+      final reading = await LedgerReportingService(
+        bench.app.repository,
+      ).watchReading(bench.space).first;
+      final book = view.books.firstWhere((book) => book.id == MadeUp.home);
+      final lens = LedgerLens.single(view, book);
+      return LensReading(reading, lens)
+          .reports([
+            (query: lens.query('0001-01-01', '9999-12-31'), category: null),
+          ])
+          .single
+          .totals!
+          .expense
+          .minor;
+    }
+
+    final before = await tester.runAsync(spent), had = mom().length;
+    await tester.tap(find.text('妈妈'));
+    await settle(tester);
+    // Bills she paid stand among the favours, and no amount is on top.
+    expect(find.text('和妈妈'), findsOneWidget);
+    expect(find.text('洗碗机'), findsOneWidget);
+    expect(find.text('寄来一箱冬笋'), findsOneWidget);
+    await tap(tester, const Key('favor-new'));
+    expect(
+      tester.widget<FtButton>(find.byKey(const Key('favor-save'))).onPressed,
+      isNull,
+    );
+    await tester.enterText(find.byKey(const Key('favor-what')), '教我包粽子');
+    await tester.enterText(find.byKey(const Key('favor-amount')), '-3');
+    await tester.pump();
+    await tap(tester, const Key('favor-save'));
+    expect(find.textContaining('金额没写对'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('favor-amount')), '');
+    await tester.pump();
+    await tap(tester, const Key('favor-save'));
+    expect(mom(), hasLength(had + 1));
+    final made = mom().firstWhere((favor) => favor.what == '教我包粽子');
+    expect(
+      (made.theyHelped, made.day, made.amount),
+      (true, '2026-12-26', null),
+    );
+
+    await tap(tester, ValueKey('favor-${made.id}'));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('favor-who')),
+        matching: find.text('我帮妈妈'),
+      ),
+    );
+    await settle(tester);
+    await tap(tester, const Key('favor-bill'));
+    await tester.enterText(find.byKey(const Key('hang-find')), '羽绒服');
+    await settle(tester);
+    await tester.tap(find.text('羽绒服').last);
+    await settle(tester);
+    await tap(tester, const Key('favor-save'));
+    final hung = bench.app.people.favors[made.id]!;
+    expect(hung.theyHelped, isFalse);
+    expect(hung.bill, isNotNull);
+    // The bill now stands inside the favour, not a second time beside it.
+    expect(find.byKey(ValueKey('person-bill-${hung.bill}')), findsNothing);
+    expect(await tester.runAsync(spent), before);
+
+    await tap(tester, ValueKey('favor-${made.id}'));
+    await tap(tester, const Key('favor-remove'));
+    await tester.tap(find.widgetWithText(FtButton, '删掉').last);
+    await settle(tester);
+    expect(mom(), hasLength(had));
+    expect(find.byKey(ValueKey('person-bill-${hung.bill}')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await close(tester, bench);
+  });
+
+  testWidgets('请不在一本账里的人同意：发链接、收回', (tester) async {
+    final bench = await open(
+      tester,
+      (bench) => personsView(app: bench.app, space: bench.space, clock: _now),
+    );
+    MyPerson dad() =>
+        bench.app.people.persons.firstWhere((p) => p.id == MadeUp.dad);
+    await tester.tap(find.text('爸爸'));
+    await settle(tester);
+    await tap(tester, const Key('person-link'));
+    await tap(tester, const Key('person-ask'));
+    expect(find.byKey(const Key('person-ask-link')), findsOneWidget);
+    expect(find.text('等对方同意'), findsOneWidget);
+    expect(dad().askedUntil, isNotNull);
+    await tap(tester, const Key('person-unask'));
+    expect(dad().askedUntil, isNull);
+    expect(find.byKey(const Key('person-ask')), findsOneWidget);
+    await close(tester, bench);
+  });
+
+  testWidgets('打开“标上你”的链接：粘贴、同意、以后去掉', (tester) async {
+    final bench = await open(
+      tester,
+      (bench) => personsView(app: bench.app, space: bench.space, clock: _now),
+    );
+    await tap(tester, const Key('persons-paste'));
+    await tester.enterText(
+      find.byKey(const Key('join-paste')),
+      'https://flowtrace.example.test/#/know/${MadeUpPeople.knowCode}',
+    );
+    await tap(tester, const Key('join-read'));
+    expect(find.text('周舟想标上你'), findsOneWidget);
+    await tap(tester, const Key('know-yes'));
+    expect(find.text('标上了你的人'), findsOneWidget);
+    final known = (await tester.runAsync(bench.source.knownBy))!.single;
+    await tap(tester, ValueKey('known-stop-${known.id}'));
+    expect(find.text('标上了你的人'), findsNothing);
+    await close(tester, bench);
+  });
+
+  testWidgets('服务器还不会记人情时，人物页和以前一样', (tester) async {
+    final bench = (await tester.runAsync(
+      () => PeopleBench.open(features: everyFeature),
+    ))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: personsView(app: bench.app, space: bench.space, clock: _now),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('妈妈'));
+    await settle(tester);
+    expect(find.text('妈妈替你付过'), findsOneWidget);
+    expect(find.text('付过的账'), findsOneWidget);
+    expect(find.byKey(const Key('favor-new')), findsNothing);
+    expect(find.byKey(const Key('persons-paste')), findsNothing);
+    await close(tester, bench);
+  });
+
   testWidgets('等点头的：同意、提出移出、收回', (tester) async {
     final bench = await open(tester, (bench) => people(bench, MadeUp.trip));
     BookPeople book() => bench.app.people.book(MadeUp.trip)!;
@@ -284,13 +428,18 @@ void main() {
 
   test('粘贴的邀请：整条链接、只有码、夹着别的话，认不出来的不猜', () {
     const code = 'abcdefghijklmnopqrstuvwxyz0123456789_-ABCDE';
-    expect(readInvite(' $code '), (code: code, from: null));
+    expect(readInvite(' $code '), (
+      kind: LinkKind.join,
+      code: code,
+      from: null,
+    ));
     final link = readInvite('来一起记：https://a.example:8443/#/join/$code 7天内有效');
     expect(link!.code, code);
     expect(link.from!.host, 'a.example');
     expect(readInvite('https://a.example/#/join/short'), isNull);
     expect(readInvite('你好'), isNull);
-    expect(inviteInRoute('/join/$code'), code);
+    expect(inviteInRoute('/join/$code')?.code, code);
+    expect(inviteInRoute('/know/$code')?.kind, LinkKind.know);
     expect(inviteInRoute('/settings'), isNull);
   });
 
@@ -339,7 +488,7 @@ void main() {
     await settle(tester);
     expect(named('姥姥'), isNull);
     await tap(tester, ValueKey('facing-${MadeUp.mom}'));
-    expect(find.text('妈妈替你付了'), findsOneWidget);
+    expect(find.text('和妈妈'), findsOneWidget);
     expect(find.byKey(const Key('person-remove')), findsNothing);
     expect(tester.takeException(), isNull);
     await close(tester, bench);
@@ -373,7 +522,10 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('open-bill-search')));
     await settle(tester);
-    await tester.enterText(find.byKey(const Key('bill-search-keyword')), '周舟付 ');
+    await tester.enterText(
+      find.byKey(const Key('bill-search-keyword')),
+      '周舟付 ',
+    );
     await settle(tester);
     expect(find.text('退出的人留下的快照'), findsOneWidget);
     expect(tester.takeException(), isNull);

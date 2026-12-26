@@ -770,7 +770,7 @@ class _PeopleState extends State<_People> with PeopleDoing {
     final book = view.books.where((one) => one.id == _book).firstOrNull;
     final paste = IconButton(
       key: const Key('people-paste'),
-      tooltip: '打开别人的邀请',
+      tooltip: '打开别人发来的链接',
       onPressed: () => openInvite(context, _app),
       icon: const Icon(Icons.mail_outline_rounded),
     );
@@ -952,7 +952,7 @@ class _PeopleState extends State<_People> with PeopleDoing {
               if (!wide) ?invite,
               ?asks,
               ?rows,
-              if (alone && invite == null) _alone(),
+              if (alone && (wide || invite == null)) _alone(),
             ],
             [
               if (wide) ?invite,

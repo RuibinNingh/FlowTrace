@@ -1,11 +1,12 @@
-from datetime import datetime
-from typing import Literal
+from datetime import date, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
 from flowtrace_server.api.schemas import StrictModel
 from flowtrace_server.sync.responses import Attribution
+from flowtrace_server.sync.schemas import PositiveMoney
 
 
 class PersonMutation(StrictModel):
@@ -42,6 +43,9 @@ class PersonInfo(StrictModel):
     archived_at: datetime | None
     created_at: datetime
     revision: str
+    # Who it is, and until when an unused link stays open. Only the owner sees either.
+    linked_name: str | None = None
+    link_expires_at: datetime | None = None
 
 
 class PersonList(StrictModel):
@@ -122,3 +126,93 @@ class BookSettings(StrictModel):
         ):
             raise ValueError("settings_required")
         return self
+
+
+Direction = Literal["they_helped", "i_helped"]
+
+
+def _said(value):
+    if value is None or not value.strip() or any(ord(char) < 32 for char in value):
+        raise ValueError("text_invalid")
+    return value.strip()
+
+
+What = Annotated[str, Field(max_length=200), AfterValidator(_said)]
+
+
+class FavorCreate(PersonMutation):
+    id: UUID
+    person_id: UUID
+    direction: Direction
+    what: What
+    day: date
+    amount: PositiveMoney | None = None
+    bill_id: UUID | None = None
+
+
+class FavorPatch(PersonMutation):
+    direction: Direction | None = None
+    what: What | None = None
+    day: date | None = None
+    amount: PositiveMoney | None = None
+    bill_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def has_changes(self):
+        changed = self.model_fields_set - {"operation_id"}
+        if not changed or any(
+            getattr(self, field) is None for field in changed & {"direction", "what", "day"}
+        ):
+            raise ValueError("favor_update_invalid")
+        return self
+
+
+class FavorInfo(StrictModel):
+    """A deleted one keeps only its identity, so other devices can drop theirs."""
+
+    id: UUID
+    revision: str
+    deleted: bool
+    person_id: UUID
+    direction: Direction | None = None
+    what: str | None = None
+    day: date | None = None
+    amount: PositiveMoney | None = None
+    bill_id: UUID | None = None
+
+
+class FavorResult(StrictModel):
+    operation_id: UUID
+    revision: str
+    favor: FavorInfo
+
+
+class FavorPage(StrictModel):
+    revision: str
+    items: list[FavorInfo]
+    next: str | None
+
+
+class PersonLinkIssued(StrictModel):
+    token: str
+    expires_at: datetime
+
+
+class PersonLinkToken(StrictModel):
+    token: str = Field(min_length=20, max_length=128)
+
+
+class PersonLinkPreview(StrictModel):
+    name: str
+    avatar: str | None
+    expires_at: datetime
+
+
+class KnownBy(StrictModel):
+    id: UUID
+    name: str
+    since: datetime
+
+
+class KnownByList(StrictModel):
+    items: list[KnownBy]

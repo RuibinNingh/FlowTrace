@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 import '../ui.dart';
@@ -19,7 +21,23 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
   @override
   void dispose() {
     _note.dispose();
+    _photo?.dispose();
     super.dispose();
+  }
+
+  final _crop = FtCropController();
+  ui.Image? _photo;
+
+  /// 示例照片：上下两块颜色，看得出圈住了哪里。
+  ui.Image _sample(FlowTokens t) {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder)
+      ..drawRect(const Rect.fromLTWH(0, 0, 90, 60), Paint()..color = t.surface2)
+      ..drawRect(const Rect.fromLTWH(0, 60, 90, 60), Paint()..color = t.line);
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(90, 120);
+    picture.dispose();
+    return image;
   }
 
   bool _busy = false;
@@ -279,6 +297,16 @@ class _UiGalleryPageState extends State<UiGalleryPage> {
         const Padding(
           padding: EdgeInsets.all(FlowSpace.x5),
           child: Center(child: FtQr('https://example.test/', says: '示例二维码')),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(FlowSpace.x5),
+          child: Center(
+            child: FtCrop(
+              image: _photo ??= _sample(t),
+              controller: _crop,
+              size: 160,
+            ),
+          ),
         ),
         const FtSectionHeader('看哪些账本', caption: 'showFtPanel / FtBookPick'),
         FtBookPick(

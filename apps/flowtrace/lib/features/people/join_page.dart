@@ -7,17 +7,25 @@ import '../../data/people/invite_link.dart';
 import '../../data/people/people_models.dart';
 import '../../data/people/people_source.dart';
 import '../../ui/ui.dart';
+import 'know_page.dart';
+import 'link_page.dart';
 import 'people_shell.dart';
 
-/// 打开别人的邀请；没有给 [code] 时先让人粘贴。码只在内存里，不写到设备上。
+/// 打开别人发来的链接；没有给 [link] 时先让人粘贴。
 Future<void> openInvite(
   BuildContext context,
   AppController app, {
-  String? code,
+  InviteLink? link,
 }) => Navigator.push<void>(
   context,
   MaterialPageRoute(
-    builder: (_) => JoinPage(app: app, code: code),
+    builder: (_) => switch (link) {
+      (kind: LinkKind.know, :final code, from: _) => KnowPage(
+        app: app,
+        code: code,
+      ),
+      _ => JoinPage(app: app, code: link?.code),
+    },
   ),
 );
 
@@ -29,103 +37,65 @@ class JoinPage extends StatefulWidget {
   State<JoinPage> createState() => _JoinPageState();
 }
 
-class _JoinPageState extends State<JoinPage> with PeopleDoing {
+class _JoinPageState extends LinkPageState<JoinPage, InvitePreview> {
   final _paste = TextEditingController();
-  late String? _code = widget.code;
-  InvitePreview? _found;
-  String? _error, _wrong, _asked;
-  bool _away = false;
+  String? _wrong;
 
-  AppController get _app => widget.app;
-  PeopleSource? get _source => _app.people.source;
+  /// 粘贴的不是账本的邀请，是请人同意被标上的链接。
+  String? _know;
 
-  /// 登录着，而且连得上。
-  bool get _signed => _app.identity == null || _app.identity!.online;
+  @override
+  AppController get app => widget.app;
+  @override
+  String get title => '邀请';
+  @override
+  Future<InvitePreview> look(PeopleSource source, String code) =>
+      source.preview(code);
 
   @override
   void initState() {
     super.initState();
-    _app.addListener(_changed);
-    _app.identity?.addListener(_changed);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _changed());
+    code = widget.code;
   }
 
   @override
   void dispose() {
-    _app.removeListener(_changed);
-    _app.identity?.removeListener(_changed);
     _paste.dispose();
     super.dispose();
   }
 
-  void _changed() {
-    if (!mounted) return;
-    setState(() {});
-    if (!_signed || _app.identity?.busy == true || _app.switchingSpace) return;
-    // Signed in just now: come back from the account page to the invitation.
-    if (_away) {
-      _away = false;
-      final here = ModalRoute.of(context);
-      if (here != null && !here.isCurrent) {
-        Navigator.popUntil(context, (route) => route == here);
-      }
-    }
-    unawaited(_load());
-  }
-
-  /// 每个账号看同一个邀请只问一次。
-  Future<void> _load({bool again = false}) async {
-    final code = _code, source = _source, space = _app.space;
-    if (code == null || source == null || space == null) return;
-    final key = '${space.id} $code';
-    if (key == _asked && !again) return;
-    _asked = key;
-    setState(() {
-      _found = null;
-      _error = null;
-    });
-    try {
-      source.bind(space);
-      final found = await source.preview(code);
-      if (mounted && key == _asked) setState(() => _found = found);
-    } catch (error) {
-      if (mounted && key == _asked) {
-        setState(() => _error = peopleFailure(error));
-      }
-    }
-  }
-
   void _read() {
-    final link = readInvite(_paste.text), here = _app.identity?.server?.uri;
+    final link = readInvite(_paste.text), here = app.identity?.server?.uri;
     if (link == null) {
-      setState(() => _wrong = '没认出来，请把整条邀请链接粘贴过来。');
+      setState(() => _wrong = '没认出来，请把整条链接粘贴过来。');
       return;
     }
     if (link.from != null && here != null && link.from!.host != here.host) {
-      setState(() => _wrong = '这个邀请是另一个服务器（${link.from!.host}）的，要先登录那里的账号。');
+      setState(() => _wrong = '这个链接是另一个服务器（${link.from!.host}）的，要先登录那里的账号。');
+      return;
+    }
+    if (link.kind == LinkKind.know) {
+      setState(() => _know = link.code);
       return;
     }
     _paste.clear();
-    setState(() {
-      _wrong = null;
-      _code = link.code;
-    });
-    unawaited(_load());
+    _wrong = null;
+    turn(link.code);
   }
 
   Future<void> _join() async {
-    final code = _code!;
+    final token = code!;
     final done = await perform(() async {
-      await _app.people.act((source) => source.join(code));
+      await app.people.act((source) => source.join(token));
       try {
-        await _app.identity?.loadOverview();
+        await app.identity?.loadOverview();
       } catch (_) {
         // The next sync brings the list up to date.
       }
     });
     if (!done || !mounted) return;
-    _code = null;
-    unawaited(_app.autoSync.syncNow());
+    code = null;
+    unawaited(app.autoSync.syncNow());
     showFtToast(context, '加入了，账单正在同步过来');
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
@@ -141,7 +111,8 @@ class _JoinPageState extends State<JoinPage> with PeopleDoing {
 
   @override
   Widget build(BuildContext context) {
-    if (_code == null) {
+    if (_know case final code?) return KnowPage(app: app, code: code);
+    if (code == null) {
       return FtTopPage(
         title: '邀请',
         maxWidth: 540,
@@ -157,7 +128,7 @@ class _JoinPageState extends State<JoinPage> with PeopleDoing {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 FtInputCell(
-                  label: '邀请链接或邀请码',
+                  label: '链接或邀请码',
                   controller: _paste,
                   fieldKey: const Key('join-paste'),
                   autofocus: true,
@@ -190,59 +161,12 @@ class _JoinPageState extends State<JoinPage> with PeopleDoing {
         ],
       );
     }
-    if (!_signed) {
-      final waiting = _app.identity!.busy;
-      return FtTopPage(
-        title: '邀请',
-        maxWidth: 540,
-        figure: const FtTopFigure(
-          lead: '有人请你一起记',
-          text: '登录以后就能看到是哪本账',
-          inline: false,
-        ),
-        children: [
-          if (waiting) const LinearProgressIndicator(),
-          FtPad(
-            top: FlowSpace.x5,
-            child: FtButton(
-              '去登录',
-              key: const Key('join-sign-in'),
-              expand: true,
-              onPressed: waiting
-                  ? null
-                  : () {
-                      _away = true;
-                      Navigator.pushNamed(context, '/account');
-                    },
-            ),
-          ),
-          PeopleSay('还没有账号的话，先向管这个服务器的人要一个注册邀请码，注册好再回来。'),
-          _after(),
-        ],
-      );
+    if (!signed) {
+      return signIn(lead: '有人请你一起记', text: '登录以后就能看到是哪本账', after: _after());
     }
-    final found = _found;
+    final found = this.found;
     if (found == null) {
-      return FtTopPage(
-        title: '邀请',
-        maxWidth: 540,
-        children: [
-          if (_error == null)
-            const LinearProgressIndicator()
-          else
-            FtEmpty(
-              title: '这个邀请打不开',
-              message: _error,
-              action: '再试一次',
-              onAction: () => _load(again: true),
-              secondary: '换一个邀请',
-              onSecondary: () => setState(() {
-                _code = null;
-                _error = _asked = null;
-              }),
-            ),
-        ],
-      );
+      return unread('这个邀请打不开', other: '换一个邀请', onOther: () => turn(null));
     }
     final wide = FlowLayout.isWide(context);
     final day = momentWords(
@@ -302,7 +226,7 @@ class _JoinPageState extends State<JoinPage> with PeopleDoing {
                         context,
                       ).popUntil((route) => route.isFirst)
                     : found.waiting
-                    ? () => _load(again: true)
+                    ? () => load(again: true)
                     : _join,
               ),
             ),

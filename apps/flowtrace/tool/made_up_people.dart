@@ -20,6 +20,7 @@ const _all = {
   PeopleFeature.people,
   PeopleFeature.attribution,
   PeopleFeature.leave,
+  PeopleFeature.favors,
 };
 
 final class _Member {
@@ -248,6 +249,7 @@ final class MadeUpPeople implements PeopleSource {
       name: name ?? was.name,
       archived: archived ?? was.archived,
       linkedUserId: linked == null ? was.linkedUserId : linked.$1,
+      askedUntil: was.askedUntil,
     );
     return List.of(_persons);
   }
@@ -255,9 +257,113 @@ final class MadeUpPeople implements PeopleSource {
   @override
   Future<List<MyPerson>> removePerson(String id) async {
     await _call();
-    if (id == MadeUp.mom) _no('person_in_use', '有账写着是这个人付的，不能删，可以收起来。');
+    if (id == MadeUp.mom) _no('person_in_use', '还有账或来往写着这个人，不能删，可以收起来。');
     _persons.removeWhere((person) => person.id == id);
     return List.of(_persons);
+  }
+
+  // ---------------------------------------------------------------- 人情
+
+  static const knowCode = 'Q4TV-8NLC-27HW-made-up';
+  final _favors = <String, Favor>{
+    for (final (n, person, they, what, day) in [
+      (601, MadeUp.mom, true, '寄来一箱冬笋', '2026-12-16'),
+      (602, MadeUp.mom, false, '陪着去医院做检查', '2026-11-08'),
+      (603, MadeUp.mom, true, '帮忙照看猫三天', '2026-10-06'),
+      (604, MadeUp.dad, true, '来装了书房的灯', '2026-12-12'),
+      (605, MadeUp.nn, false, '帮忙搬家', '2026-11-21'),
+    ])
+      madeId(n): Favor(
+        id: madeId(n),
+        person: person,
+        theyHelped: they,
+        what: what,
+        day: day,
+      ),
+  };
+  final _known = <KnownBy>[];
+
+  @override
+  Future<FavorChanges> favors({String? after}) async {
+    await _call();
+    return (
+      kept: [..._favors.values],
+      gone: const <String>[],
+      cursor: '$_version',
+    );
+  }
+
+  @override
+  Future<Favor> addFavor(Favor favor) async {
+    await _call();
+    _version++;
+    return _favors[favor.id] = favor;
+  }
+
+  @override
+  Future<Favor> editFavor(Favor favor) => addFavor(favor);
+
+  @override
+  Future<void> removeFavor(String id) async {
+    await _call();
+    _version++;
+    _favors.remove(id);
+  }
+
+  void _askedUntil(String personId, DateTime? until) {
+    final at = _persons.indexWhere((p) => p.id == personId);
+    final was = _persons[at];
+    _persons[at] = MyPerson(id: was.id, name: was.name, askedUntil: until);
+    _version++;
+  }
+
+  @override
+  Future<KnowLink> askToKnow(String personId) async {
+    await _call();
+    final until = DateTime.now().add(const Duration(days: 7));
+    _askedUntil(personId, until);
+    return (
+      code: knowCode,
+      link: 'https://flowtrace.example.test/#/know/$knowCode',
+      expiresAt: until,
+    );
+  }
+
+  @override
+  Future<void> withdrawKnow(String personId) async {
+    await _call();
+    _askedUntil(personId, null);
+  }
+
+  @override
+  Future<KnowPreview> previewKnow(String code) async {
+    await _call();
+    if (code != knowCode || _known.isNotEmpty) {
+      _no('person_link_expired', '这个链接用不了：可能过期、收回了，或者已经用过。');
+    }
+    return (
+      name: '周舟',
+      photo: null,
+      expiresAt: DateTime.now().add(const Duration(days: 6)),
+    );
+  }
+
+  @override
+  Future<void> acceptKnow(String code) async {
+    await previewKnow(code);
+    _known.add((id: _id(), name: '周舟', since: DateTime.now()));
+  }
+
+  @override
+  Future<List<KnownBy>> knownBy() async {
+    await _call();
+    return List.of(_known);
+  }
+
+  @override
+  Future<void> stopKnown(String id) async {
+    await _call();
+    _known.removeWhere((one) => one.id == id);
   }
 
   // ---------------------------------------------------------------- 一本账

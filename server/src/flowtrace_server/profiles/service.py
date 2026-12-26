@@ -70,6 +70,10 @@ def share_book(session, viewer_id: UUID, subject_id: UUID) -> bool:
     )
 
 
+def user_name(user):
+    return user.display_name or user.username
+
+
 def profile_info(user):
     return {
         "id": str(user.id),
