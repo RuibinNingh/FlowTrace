@@ -34,6 +34,8 @@ P4-02的`receipt-tracking-v1`补充定义expense可选严格布尔`reimbursement
 
 create 仅当 UUID 未被使用；update/delete 要求 base_revision 匹配。`revision_conflict` 不能按客户端时间自动覆盖；保留基准/本地/服务器三份供显式处理。改/删冲突不自动复活；另存需新 UUID 并重新校验引用。关联删除、资产权限以领域契约为准。
 
+`bill_not_yours`、`book_leaving`、`payer.*` 是 `0.4.0+10` 之后才有的拒绝原因，旧客户端收到不认识的原因时没有放弃入口。认识它们的客户端推送用 `POST /sync/push?answers=2`；不带时服务器把这几种改答成 409 `revision_conflict`（`current` 为空），旧客户端因此能选“服务器上”继续用。存下的回执仍是原来的原因，补发时按当次是否带 `answers=2` 答复。
+
 `GET /api/v1/sync/entities/{entity_type}/{entity_id}?scope_id=...` 返回当前允许投影与可编辑时的完整正文。软删除实体仅在实际 scope 仍与请求一致、当前主体仍有该域读权时返回最小墓碑：event.deleted=true、event.data=null、editable_payload=null，不返回旧 payload。移到另一账本后，旧 scope 的当前读取仍是404；无权请求目标域返回403，不能靠来源墓碑获得目标内容。
 
 客户端冲突读取先刷新当前权限，再以最高授权 public 影子的 scope 请求当前版本。403/404后只进行一次权限刷新及增量重新定位，只有不同的合法确认位置才重试；不能依据旧命令猜测目标、自动回写来源或重基冻结正文。最高私人 finance 影子不作为公共账单当前版本。

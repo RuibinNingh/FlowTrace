@@ -73,7 +73,8 @@ final class SyncLease {
         }
         return identity.authorizedRequest(
           method,
-          path,
+          // Without this the server words its refusals for clients up to 0.4.0.
+          path == '/sync/push' ? '/sync/push?answers=2' : path,
           body: body,
           bodyJson: bodyJson,
           expectedSpaceId: space.id,

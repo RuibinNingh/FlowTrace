@@ -9,7 +9,7 @@ from tests.people.test_closing import balance, own_book
 from tests.people.test_departure_relations import refund, upload
 from tests.people.test_favors import person
 from tests.people.test_people import clients, headers, invite, run_departure
-from tests.sync.helpers import account, actor, expense, money, operation, push
+from tests.sync.helpers import account, actor, epoch, expense, money, operation, push
 
 
 def told(client, book, who, **query):
@@ -294,3 +294,40 @@ def test_lines_stay_small_and_ordered(postgres_engine, tmp_path):
                 .order_by(BookActivity.seq)
             ).all()
             assert sequence == [1, 2, 3]
+
+
+def test_an_older_client_hears_a_refusal_it_can_settle(postgres_engine, tmp_path):
+    alice, bob = actor(postgres_engine), actor(postgres_engine)
+    book = alice.book_id
+    client, _ = clients(postgres_engine, tmp_path)
+    with client:
+        invite(client, book, alice, bob)
+        identifier = bill(
+            postgres_engine,
+            alice,
+            book,
+            payer={"kind": "member", "user_id": str(alice.principal.user_id)},
+        )
+        body = {
+            "protocol_version": 1,
+            "client_id": str(bob.principal.client_id),
+            "sync_epoch": epoch(postgres_engine),
+            "operations": [
+                operation(
+                    book,
+                    "bill",
+                    expense(book, amount="1"),
+                    identifier=identifier,
+                    action="update",
+                    revision="1",
+                )
+            ],
+        }
+        # The stored receipt stays the same; only the wording depends on who asks.
+        for query, status, code in (
+            ("", 409, "revision_conflict"),
+            ("?answers=2", 403, "bill_not_yours"),
+            ("", 409, "revision_conflict"),
+        ):
+            response = client.post(f"/api/v1/sync/push{query}", headers=headers(bob), json=body)
+            assert (response.status_code, error(response)) == (status, code)

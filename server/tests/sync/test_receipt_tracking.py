@@ -42,7 +42,7 @@ def headers(actor):
 
 def http_push(client, engine, actor, command):
     return client.post(
-        "/api/v1/sync/push",
+        "/api/v1/sync/push?answers=2",
         json=body_for(engine, actor, [command]),
         headers=headers(actor),
     )
