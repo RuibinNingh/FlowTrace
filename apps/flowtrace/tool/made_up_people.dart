@@ -22,6 +22,7 @@ const _all = {
   PeopleFeature.leave,
   PeopleFeature.favors,
   PeopleFeature.close,
+  PeopleFeature.activity,
 };
 
 final class _Member {
@@ -638,5 +639,154 @@ final class MadeUpPeople implements PeopleSource {
       for (final row in MadeUpWorld.snapshots(bookId, gone.userId))
         DepartedBill.fromJson(row),
     ];
+  }
+
+  /// 恢复过的那几笔。
+  final restored = <String>{};
+
+  static Map<String, Object?> _told(
+    String note,
+    int minor, {
+    String day = '2026-12-25',
+    String? category,
+    String? payer,
+    List<Map<String, Object?>>? changes,
+  }) => {
+    'type': 'expense',
+    'money': _cny(minor),
+    'date': day,
+    'note': note,
+    'category': ?category,
+    if (payer != null) 'payer': {'kind': 'member', 'user_id': payer},
+    'changes': ?changes,
+  };
+  static Map<String, Object?> _cny(int minor) => {
+    'currency': 'CNY',
+    'currency_scale': 2,
+    'amount_minor': '$minor',
+  };
+
+  @override
+  Future<BookNewsPage> news(String bookId, {int? before}) async {
+    await _call();
+    if (_book(bookId).count < 2) {
+      return (
+        items: const <BookNews>[],
+        persons: <String, String>{},
+        next: null,
+      );
+    }
+    final me = MadeUp.me, ning = MadeUp.ning;
+    var seq = 40;
+    BookNews one(
+      DateTime at,
+      String? by,
+      String kind, {
+      String? subject,
+      Map<String, Object?> data = const {},
+    }) => BookNews(
+      seq: seq--,
+      at: at,
+      by: by,
+      kind: kind,
+      subject: subject,
+      data: data,
+      canRestore:
+          kind == 'bill.deleted' && by == me && !restored.contains(subject),
+    );
+    final all = [
+      for (final id in restored)
+        one(
+          DateTime.utc(2026, 12, 26, 3, 50),
+          me,
+          'bill.restored',
+          subject: id,
+          data: _told('窗帘挂钩', 2600, category: '材料', payer: me),
+        ),
+      one(
+        DateTime.utc(2026, 12, 26, 3, 20),
+        me,
+        'bill.deleted',
+        subject: madeId(701),
+        data: _told('窗帘挂钩', 2600, category: '材料', payer: me),
+      ),
+      one(
+        DateTime.utc(2026, 12, 26, 1, 5),
+        ning,
+        'bill.changed',
+        subject: MadeUpWorld.bill('餐桌'),
+        data: _told(
+          '餐桌',
+          128000,
+          day: '2026-12-20',
+          category: '家具',
+          payer: ning,
+          changes: [
+            {'part': 'money', 'from': _cny(118000), 'to': _cny(128000)},
+            {'part': 'note', 'from': '桌子', 'to': '餐桌'},
+          ],
+        ),
+      ),
+      one(
+        DateTime.utc(2026, 12, 25, 12, 40),
+        ning,
+        'bill.changed',
+        subject: MadeUpWorld.bill('水管电线'),
+        data: _told(
+          '水管电线',
+          74200,
+          day: '2026-10-26',
+          category: '材料',
+          payer: ning,
+          changes: [
+            {'part': 'confirmed'},
+          ],
+        ),
+      ),
+      one(
+        DateTime.utc(2026, 12, 25, 9),
+        me,
+        'bill.added',
+        subject: MadeUpWorld.bill('五金件'),
+        data: {
+          ..._told('五金件', 13200, day: '2026-12-13', category: '材料', payer: me),
+          'ai': true,
+        },
+      ),
+      one(
+        DateTime.utc(2026, 12, 25, 8),
+        ning,
+        'category.changed',
+        subject: madeId(702),
+        data: {'name': '材料', 'was': '装修材料'},
+      ),
+      one(
+        DateTime.utc(2026, 12, 20, 6),
+        ning,
+        'import.added',
+        data: {'count': 46},
+      ),
+      one(DateTime.utc(2026, 12, 18, 6), ning, 'bill.added', data: const {}),
+      one(DateTime.utc(2026, 10, 2, 6), ning, 'member.joined', subject: ning),
+    ];
+    final rest = [
+      for (final item in all)
+        if (before == null || item.seq < before) item,
+    ];
+    final items = rest.take(6).toList();
+    return (
+      items: items,
+      persons: <String, String>{},
+      next: rest.length > items.length ? items.last.seq : null,
+    );
+  }
+
+  @override
+  Future<String> restoreBill(String bookId, String billId) async {
+    await _call();
+    if (!restored.add(billId)) {
+      _no('bill_already_restored', '这笔已经恢复过一次了。');
+    }
+    return madeId(703);
   }
 }

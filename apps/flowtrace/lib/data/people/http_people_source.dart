@@ -482,4 +482,30 @@ final class HttpPeopleSource implements PeopleSource {
     final rows = await _pages('/books/$bookId/departures/$departureId/bills');
     return _read(() => [for (final row in rows) DepartedBill.fromJson(row)]);
   }
+
+  @override
+  Future<BookNewsPage> news(String bookId, {int? before}) async {
+    final data = await _send(
+      'GET',
+      '/books/$bookId/activities${before == null ? '' : '?before=$before'}',
+    );
+    return _read(
+      () => (
+        items: [
+          for (final row in _items(data['items'])) BookNews.fromJson(row),
+        ],
+        persons: (data['persons']! as Map).cast<String, String>(),
+        next: data['next'] as int?,
+      ),
+    );
+  }
+
+  @override
+  Future<String> restoreBill(String bookId, String billId) async {
+    final data = await _send(
+      'POST',
+      '/books/$bookId/deleted-bills/$billId/restore',
+    );
+    return _read(() => data['bill_id']! as String);
+  }
 }

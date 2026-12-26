@@ -26,6 +26,7 @@ import '../shared/category_sums.dart';
 import '../shared/money_format.dart';
 import 'join_page.dart';
 import 'leave_page.dart';
+import 'news_page.dart';
 import 'people_shell.dart';
 import 'snapshots_page.dart';
 
@@ -688,6 +689,28 @@ class _PeopleState extends State<_People> with PeopleDoing {
     );
   }
 
+  Widget _history() => FtBlock(
+    '这本账',
+    children: [
+      FtListItem(
+        key: const Key('people-news'),
+        title: '最近变动',
+        subtitle: '谁记了、改了、删了什么，误删的也能找回来',
+        onTap: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => NewsPage(
+              app: _app,
+              space: widget.space,
+              bookId: _book,
+              clock: widget.clock,
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+
   Widget _alone() => FtBlock(
     '请人一起记之后',
     children: [
@@ -964,6 +987,9 @@ class _PeopleState extends State<_People> with PeopleDoing {
                 ),
               if (!alone && _source.has(PeopleFeature.attribution))
                 _settings(people),
+              if (_source.has(PeopleFeature.activity) &&
+                  (!alone || mixed || departures.isNotEmpty))
+                _history(),
             ],
           ],
         ),

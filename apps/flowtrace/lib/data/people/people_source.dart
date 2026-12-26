@@ -13,6 +13,7 @@ abstract final class PeopleFeature {
   static const leave = 'book-leave-v1';
   static const favors = 'favors-v1';
   static const close = 'account-close-v1';
+  static const activity = 'book-activity-v1';
 }
 
 /// 人员信息从哪里来。正式应用用 `HttpPeopleSource`，预览和测试用内存里假的。
@@ -89,4 +90,8 @@ abstract interface class PeopleSource {
   /// 迁移时补上的旧账归属，已同步的客户端要单独取一次。
   Future<Map<String, BillAttribution>> attributions(String bookId);
   Future<List<DepartedBill>> departed(String bookId, String departureId);
+
+  /// 最近谁动了什么，从 [before] 往前数；和把误删的一笔找回来，返回新的编号。
+  Future<BookNewsPage> news(String bookId, {int? before});
+  Future<String> restoreBill(String bookId, String billId);
 }

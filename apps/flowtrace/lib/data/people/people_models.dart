@@ -431,6 +431,43 @@ typedef ClosePreview = ({
   String? blocked,
 });
 
+/// 一本账里的一次变动。[data] 是服务器当时记下的样子；账离开以后是空的。
+final class BookNews {
+  const BookNews({
+    required this.seq,
+    required this.at,
+    required this.kind,
+    this.by,
+    this.subject,
+    this.data = const {},
+    this.canRestore = false,
+  });
+  factory BookNews.fromJson(Map<String, Object?> json) => BookNews(
+    seq: json['seq']! as int,
+    at: DateTime.parse(json['at']! as String),
+    kind: json['kind']! as String,
+    by: json['actor_id'] as String?,
+    subject: json['entity_id'] as String?,
+    data: (json['data']! as Map).cast<String, Object?>(),
+    canRestore: json['can_restore'] == true,
+  );
+  final int seq;
+  final DateTime at;
+  final String kind;
+
+  /// 谁做的，和动到了哪一笔、哪个人。
+  final String? by, subject;
+  final Map<String, Object?> data;
+  final bool canRestore;
+}
+
+/// 从新到旧的一段；[persons] 是里面提到的人物叫什么，[next] 为空时没有更早的了。
+typedef BookNewsPage = ({
+  List<BookNews> items,
+  Map<String, String> persons,
+  int? next,
+});
+
 /// 退出时账怎么办。
 sealed class LeaveChoice {
   const LeaveChoice();
