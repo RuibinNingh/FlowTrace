@@ -121,6 +121,28 @@ final class LedgerReading {
     const LedgerQuery(includeArchived: true, includeDeleted: true),
   );
   final _periods = <Object, _LocalReport>{};
+  final _confirmed = <String, _Confirmed?>{};
+  final _whole = <Object, ReportResult>{};
+
+  /// What the server last said about a bill. Every book and every period asks
+  /// about all bills, so each is only decoded once.
+  _Confirmed? _canonical(StoredEntity row) => _confirmed.putIfAbsent(
+    row.entityId,
+    () {
+      final shadow = _projection.shadow(row.scopeId, 'bill', row.entityId);
+      if (shadow == null || shadow.deleted) return null;
+      final data = ledgerObject(jsonDecode(shadow.dataJson));
+      if (data['projection_kind'] != 'bill_public') return null;
+      final payload = normalizeLedgerPayload('bill', data);
+      return (
+        type: payload['bill_type'],
+        money: payload['money'],
+        remaining: data['remaining_allocatable_minor'],
+        hidden: data['hidden_allocation_count'],
+        receipt: _receiptTypes.contains(payload['bill_type']) ? payload : null,
+      );
+    },
+  );
 
   /// What refunds and reimbursements leave of every bill is the same for each
   /// category of a period, so it is only worked out once.
@@ -168,7 +190,12 @@ final class LedgerReading {
     bool Function(LedgerEntity bill)? counts,
   }) {
     try {
-      return _period(query).build(categories: categories, counts: counts);
+      final period = _period(query);
+      if (categories != null) {
+        return period.build(categories: categories, counts: counts);
+      }
+      // Looking at other books only adds up again what each came to.
+      return _whole[(period, counts)] ??= period.build(counts: counts);
     } on DomainError catch (error) {
       return ReportResult.unavailable(query, [error.code]);
     } on FormatException {
@@ -178,6 +205,16 @@ final class LedgerReading {
     }
   }
 }
+
+/// The few things reports need of a confirmed bill; keeping whole bills would
+/// hold the ledger in memory twice.
+typedef _Confirmed = ({
+  Object? type,
+  Object? money,
+  Object? remaining,
+  Object? hidden,
+  Map<String, Object?>? receipt,
+});
 
 final class _LocalReport {
   _LocalReport(this.reading, this.query, this.budgetId);
@@ -433,13 +470,6 @@ final class _LocalReport {
     );
   }
 
-  Map<String, Object?>? _canonical(StoredEntity row) {
-    final shadow = projection.shadow(row.scopeId, 'bill', row.entityId);
-    if (shadow == null || shadow.deleted) return null;
-    final data = ledgerObject(jsonDecode(shadow.dataJson));
-    return data['projection_kind'] == 'bill_public' ? data : null;
-  }
-
   Map<String, BigInt> _allocations(Map<String, Object?>? payload) {
     if (payload == null || !_receiptTypes.contains(payload['bill_type'])) {
       return {};
@@ -473,10 +503,8 @@ final class _LocalReport {
         (op) => mutableIntentStates.contains(op.state),
       );
       final current = row.deleted ? null : projection.payloads[row.entityId];
-      final canonical = _canonical(row);
-      final before = canonical == null
-          ? <String, BigInt>{}
-          : _allocations(normalizeLedgerPayload('bill', canonical));
+      final canonical = reading._canonical(row);
+      final before = _allocations(canonical?.receipt);
       final after = _allocations(current);
       final shadow = projection.shadow(row.scopeId, 'bill', row.entityId);
       final bases = <Map<String, Object?>>[
@@ -490,9 +518,9 @@ final class _LocalReport {
       final foreignHidden =
           row.scopeId != query.bookId &&
           [
-            ?canonical,
-            ...bases,
-          ].any((data) => (data['hidden_allocation_count'] as int? ?? 0) > 0);
+            canonical?.hidden,
+            for (final base in bases) base['hidden_allocation_count'],
+          ].any((hidden) => (hidden as int? ?? 0) > 0);
       final hiddenPreserved =
           current?['preserve_hidden_financial_links'] == true;
       if (pending && foreignHidden && !hiddenPreserved) {
@@ -530,16 +558,15 @@ final class _LocalReport {
   String _remaining(LedgerEntity bill, BigInt delta) {
     final row = projection.local[bill.id]!,
         current = Money.fromJson(bill.payload['money'], positive: true),
-        canonical = _canonical(row),
+        canonical = reading._canonical(row),
         shadow = projection.shadow(row.scopeId, 'bill', row.entityId);
     BigInt allocated;
     if (canonical != null) {
-      final payload = normalizeLedgerPayload('bill', canonical);
-      if (payload['bill_type'] != 'expense') {
+      if (canonical.type != 'expense') {
         allocated = BigInt.zero;
       } else {
-        final old = Money.fromJson(payload['money'], positive: true),
-            raw = canonical['remaining_allocatable_minor'];
+        final old = Money.fromJson(canonical.money, positive: true),
+            raw = canonical.remaining;
         if (raw == null) {
           throw const DomainError('report.allocations_incomplete');
         }
