@@ -81,6 +81,7 @@ def request_stage_apply(session, principal, stage_id, body):
             stage_version=stage.stage_version,
             batch_id=str(stage.batch_id),
             preview_hash=stage.preview_hash,
+            paid_by_me=body.paid_by_me,
         )
         old = _existing_job(session, stage, "apply", intent)
         if old is not None:
@@ -234,7 +235,12 @@ def apply_stage_in_transaction(session, actual_job_id, *, check_budget):
         raise ApiError("import_stage_job_stale", 409)
     stage = context.stage
     lock_preview_scope_versions(session, context.principal, stage, check_budget=check_budget)
-    snapshot = snapshot_from_stage(session, context, check_budget=check_budget)
+    from dataclasses import replace
+
+    snapshot = replace(
+        snapshot_from_stage(session, context, check_budget=check_budget),
+        paid_by_me=context.intent.paid_by_me,
+    )
     validate_original_sources(session, context.principal, snapshot, check_budget=check_budget)
     stage.status = "applying"
     release_stage_holds(session, stage, check_budget=check_budget)

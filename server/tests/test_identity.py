@@ -176,38 +176,40 @@ def test_shared_book_permissions_and_revocation(identity):
     alice = register_user(client, invite(client, csrf), "alice")
     bob = register_user(client, invite(client, csrf), "bob")
     book = client.get("/api/v1/books", headers=bearer(alice)).json()["items"][0]
-    invitation = client.post(
-        f"/api/v1/books/{book['id']}/invites", json={"role": "viewer"}, headers=bearer(alice)
+    path = f"/api/v1/books/{book['id']}"
+    assert (
+        client.post(path + "/invites", json={"role": "viewer"}, headers=bearer(alice)).status_code
+        == 409
     )
+    invitation = client.post(path + "/invites", json={"role": "editor"}, headers=bearer(alice))
     assert invitation.status_code == 201
     joined = client.post(
         "/api/v1/books/join", json={"token": invitation.json()["token"]}, headers=bearer(bob)
     )
     assert joined.status_code == 200
-    assert client.get(f"/api/v1/books/{book['id']}/members", headers=bearer(bob)).status_code == 200
+    assert client.get(path + "/members", headers=bearer(bob)).status_code == 200
+    another = client.post(path + "/invites", json={"role": "editor"}, headers=bearer(bob))
+    assert another.status_code == 201 and another.json()["waiting"]
     assert (
-        client.post(
-            f"/api/v1/books/{book['id']}/invites", json={"role": "editor"}, headers=bearer(bob)
-        ).status_code
-        == 403
-    )
-    assert (
-        client.patch(
-            f"/api/v1/books/{book['id']}/members/{bob['user_id']}",
-            json={"role": "editor"},
-            headers=bearer(alice),
-        ).status_code
-        == 204
+        client.delete(path + f"/members/{bob['user_id']}", headers=bearer(alice)).status_code == 409
     )
     with Session(connection, join_transaction_mode="create_savepoint") as session:
         before = session.get(SyncScope, UUID(bob["user_id"])).permission_version
-    assert (
-        client.delete(
-            f"/api/v1/books/{book['id']}/members/{bob['user_id']}", headers=bearer(alice)
-        ).status_code
-        == 204
+    personal = next(
+        item["id"]
+        for item in client.get("/api/v1/books", headers=bearer(bob)).json()["items"]
+        if item["id"] != book["id"]
     )
-    assert client.get(f"/api/v1/books/{book['id']}/members", headers=bearer(bob)).status_code == 403
+    left = client.post(
+        path + "/leave",
+        headers=bearer(bob),
+        json={
+            "then": "return",
+            "target": {"book_id": personal},
+        },
+    )
+    assert left.status_code == 202 and left.json()["state"] == "done", left.text
+    assert client.get(path + "/members", headers=bearer(bob)).status_code == 403
     assert (
         client.post(
             "/api/v1/books/join", json={"token": invitation.json()["token"]}, headers=bearer(bob)
@@ -254,13 +256,13 @@ def test_web_writes_require_origin_and_session_csrf(identity):
     web_csrf = client.cookies.get("flowtrace_web_csrf")
     book_id = client.get("/api/v1/books", headers=bearer(web)).json()["items"][0]["id"]
     url = f"/api/v1/books/{book_id}/invites"
-    assert client.post(url, json={"role": "viewer"}, headers=bearer(web)).status_code == 403
+    assert client.post(url, json={"role": "editor"}, headers=bearer(web)).status_code == 403
     assert (
-        client.post(url, json={"role": "viewer"}, headers={**bearer(web), **ORIGIN}).status_code
+        client.post(url, json={"role": "editor"}, headers={**bearer(web), **ORIGIN}).status_code
         == 403
     )
     protected = {**bearer(web), **ORIGIN, "x-csrf-token": web_csrf}
-    assert client.post(url, json={"role": "viewer"}, headers=protected).status_code == 201
+    assert client.post(url, json={"role": "editor"}, headers=protected).status_code == 201
     assert (
         client.delete(f"/api/v1/sessions/{native['session_id']}", headers=bearer(web)).status_code
         == 403
@@ -469,7 +471,7 @@ def test_soft_deleted_book_is_not_listed_authorized_or_rest_replayed(identity):
     bob = register_user(client, invite(client, csrf), "bob")
     book = client.get("/api/v1/books", headers=bearer(alice)).json()["items"][0]
     invitation = client.post(
-        f"/api/v1/books/{book['id']}/invites", json={"role": "viewer"}, headers=bearer(alice)
+        f"/api/v1/books/{book['id']}/invites", json={"role": "editor"}, headers=bearer(alice)
     ).json()
     with Session(connection, join_transaction_mode="create_savepoint") as session:
         session.get(Book, UUID(book["id"])).deleted = True

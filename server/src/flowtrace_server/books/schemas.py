@@ -35,6 +35,7 @@ class BookInviteResult(StrictModel):
     token: str
     expires_at: datetime
     role: Literal["editor", "viewer"]
+    waiting: bool = False
 
 
 class MemberInfo(StrictModel):

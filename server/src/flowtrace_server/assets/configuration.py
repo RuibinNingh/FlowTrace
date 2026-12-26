@@ -1,6 +1,5 @@
 """User-scope serialized configuration; receipts never bypass current authentication."""
 
-from copy import deepcopy
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -13,7 +12,7 @@ from flowtrace_server.books.permissions import authorize_scope
 from flowtrace_server.currencies.models import CurrencyPreferences, ValuationRate
 from flowtrace_server.domain.money import checked_minor, parse_minor
 from flowtrace_server.persistence.models import ServerState
-from flowtrace_server.sync.canonical import content_hash
+from flowtrace_server.persistence.mutation import mutation_hash, replay_mutation
 from flowtrace_server.sync.common import lock_scopes, require_current_client, run_transaction
 from flowtrace_server.sync.models import SyncEntity
 
@@ -218,10 +217,7 @@ def _apply(session, user_id, action, command, identifier, new_revision):
 def mutate_configuration(
     session, principal, action, command, identifier=None, *, before_commit=None
 ):
-    original = command.model_dump(exclude_unset=True)
-    hashed = content_hash(
-        {"action": action, "id": str(identifier) if identifier else None, "command": original}
-    )
+    hashed = mutation_hash(action, identifier, command)
 
     def write():
         state, _ = require_current_client(session, principal, command.sync_epoch, command.client_id)
@@ -231,13 +227,9 @@ def mutate_configuration(
         authorize_scope(session, principal, principal.user_id, write=True)
         previous = session.get(AssetConfigReceipt, (principal.user_id, UUID(command.operation_id)))
         if previous is not None:
-            if (
-                previous.client_id != principal.client_id
-                or previous.content_hash != hashed
-                or previous.sync_epoch != state.sync_epoch
-            ):
-                raise ApiError("idempotency_conflict", 409)
-            return deepcopy(previous.result)
+            return replay_mutation(
+                previous, hashed, client_id=principal.client_id, sync_epoch=state.sync_epoch
+            )
         config = session.get(AssetConfigState, principal.user_id)
         current = config.revision if config is not None else 0
         if current != parse_minor(command.base_revision):

@@ -16,6 +16,7 @@ from flowtrace_server.books.permissions import authorize_scope
 from flowtrace_server.domain.calendar_rules import business_date
 from flowtrace_server.domain.money import checked_minor, convert_money, parse_minor
 
+from .attribution import changed_parts, require_part, write_attribution
 from .common import (
     CURRENCY_SCALES,
     CommandRejected,
@@ -76,16 +77,14 @@ def scope_set(session: Session, principal: Principal, operation: Operation) -> s
             # actual domain. Guessing a UUID in another scope never discloses it.
             raise ApiError("not_found", 404)
     if operation.entity_type == "book" and operation.action == "delete" and entity is not None:
-        members = session.scalars(
-            select(BookMembership.user_id).where(
-                BookMembership.book_id == entity.id, BookMembership.active.is_(True)
-            )
-        )
-        ids.update(members)
+        ids.add(principal.user_id)
     if operation.entity_type != "bill":
         return ids
     if operation.move is not None:
         ids.add(UUID(operation.move.target_scope_id))
+    payer = getattr(operation.payload, "payer", None)
+    if payer is not None and payer.kind == "person":
+        ids.add(principal.user_id)
     payloads = []
     if entity is not None:
         payloads.append(entity.payload)
@@ -363,12 +362,21 @@ def _touch(entity: SyncEntity) -> None:
 
 
 def _bill_command(
-    session, principal, operation, entity, scopes, *, historical_adjustment_minor=None
+    session,
+    principal,
+    operation,
+    entity,
+    scopes,
+    *,
+    historical_adjustment_minor=None,
+    payer_restore=None,
 ):
     if operation.move is not None:
         from .book_move import move_bill_command
 
-        return move_bill_command(session, principal, operation, entity, scopes)
+        return move_bill_command(
+            session, principal, operation, entity, scopes, payer_restore=payer_restore
+        )
     scope_id, entity_id = UUID(operation.scope_id), UUID(operation.entity_id)
     scope = scopes[scope_id]
     if scope.kind != "book":
@@ -402,6 +410,21 @@ def _bill_command(
             raise ApiError("not_found", 404)
         if preserve:
             payload = _preserve_hidden(session, entity, payload)
+    given = getattr(operation.payload, "payer", None)
+    provided = given.model_dump() if given is not None else None
+    from flowtrace_server.books.departures import guard_departing_bill
+
+    parts = set()
+    if entity is not None:
+        guard_departing_bill(session, entity)
+        parts = changed_parts(entity, payload, provided)
+        if payer_restore is not None:
+            from .attribution import payer_facts
+
+            if payer_restore != payer_facts(entity):
+                parts.add("money")
+        for part in sorted(parts):
+            require_part(session, entity, principal.user_id, part)
     if not preserve:
         for account_id in old_links.values():
             account = visible_entity(session, principal, account_id, "account")
@@ -437,6 +460,20 @@ def _bill_command(
         if not preserve:
             _validate_sources(session, principal, entity_id, payload)
 
+    if not preserve:
+        old_allocations = {
+            UUID(row["source_bill_id"]): row for row in (old or {}).get("allocations", [])
+        }
+        new_allocations = {
+            UUID(row["source_bill_id"]): row for row in (payload or {}).get("allocations", [])
+        }
+        for source_id in old_allocations.keys() | new_allocations.keys():
+            if old_allocations.get(source_id) != new_allocations.get(source_id):
+                source = visible_entity(session, principal, source_id, "bill")
+                guard_departing_bill(session, source)
+                require_part(session, source, principal.user_id, "money")
+
+    creating = entity is None
     if entity is not None and old["bill_type"] == "expense":
         allocated = allocated_to(session, entity.id)
         if allocated and (payload is None or payload["bill_type"] != "expense"):
@@ -522,6 +559,16 @@ def _bill_command(
         entity.payload = payload if payload is not None else old
     else:
         entity.payload = payload
+    write_attribution(
+        session,
+        principal,
+        entity,
+        payload,
+        provided,
+        creating=creating,
+        parts=parts,
+        restore=payer_restore,
+    )
     entity.deleted = operation.action == "delete"
     session.flush()
     events = [entity_event(session, entity)]
@@ -573,6 +620,7 @@ def apply_command(
     scopes,
     *,
     historical_adjustment_minor: int | None = None,
+    payer_restore: dict | None = None,
 ):
     # Only the import service supplies a verified historical posting. A past
     # absolute target cannot be recalculated against a reconstructed balance
@@ -595,7 +643,7 @@ def apply_command(
         ):
             raise CommandRejected("adjustment.amount_mismatch")
     scope = scopes[UUID(operation.scope_id)]
-    grant = authorize_scope(session, principal, scope.id, write=True)
+    authorize_scope(session, principal, scope.id, write=True)
     kind, action = operation.entity_type, operation.action
     if kind == "bill":
         return _bill_command(
@@ -605,6 +653,7 @@ def apply_command(
             entity,
             scopes,
             historical_adjustment_minor=historical_adjustment_minor,
+            payer_restore=payer_restore,
         )
     if kind == "book" and action == "create":
         if scope.kind != "user" or scope.owner_user_id != principal.user_id:
@@ -625,7 +674,11 @@ def apply_command(
         session.add_all(
             [
                 BookMembership(
-                    book_id=book.id, user_id=principal.user_id, role="owner", active=True
+                    book_id=book.id,
+                    user_id=principal.user_id,
+                    role="owner",
+                    active=True,
+                    joined_at=book.created_at,
                 ),
                 SyncScope(
                     id=book.id,
@@ -647,8 +700,6 @@ def apply_command(
         # source of truth for its four existing identity/permission core fields.
         entity.payload = payload
         return entity, [entity_event(session, entity)]
-    if kind == "book" and grant.role != "owner":
-        raise ApiError("book_owner_required", 403)
     if kind != "account" and scope.kind != "book":
         raise CommandRejected("entity.book_scope_required")
     if action == "delete":
@@ -657,6 +708,26 @@ def apply_command(
         if kind in {"account", "category", "tag"} and _has_reference(session, entity):
             raise CommandRejected("entity_in_use", 409)
         if kind == "book":
+            from flowtrace_server.books.membership import active_members
+            from flowtrace_server.people.models import BookDeparture
+
+            if len(active_members(session, entity.id)) != 1:
+                raise CommandRejected("book_has_members", 409)
+            if (
+                session.scalar(
+                    select(BookDeparture.id)
+                    .where(
+                        (
+                            (BookDeparture.target_book_id == entity.id)
+                            | (BookDeparture.book_id == entity.id)
+                        ),
+                        BookDeparture.state == "running",
+                    )
+                    .limit(1)
+                )
+                is not None
+            ):
+                raise CommandRejected("book_leaving", 409)
             if (
                 session.scalar(
                     select(SyncEntity.id)
@@ -674,6 +745,7 @@ def apply_command(
             # referring to one is nevertheless a child and blocks deletion.
             book = session.get(Book, entity.id)
             book.deleted = True
+            session.execute(delete(BookDeparture).where(BookDeparture.book_id == book.id))
             members = list(
                 session.scalars(
                     select(BookMembership).where(
@@ -783,6 +855,20 @@ def apply_command(
         book = session.get(Book, entity.id)
         if payload["currency"] not in CURRENCY_SCALES:
             raise CommandRejected("currency.unsupported")
+        if payload["currency"] != book.currency:
+            from flowtrace_server.people.models import BookDeparture
+
+            if (
+                session.scalar(
+                    select(BookDeparture.id)
+                    .where(
+                        BookDeparture.target_book_id == entity.id, BookDeparture.state == "running"
+                    )
+                    .limit(1)
+                )
+                is not None
+            ):
+                raise CommandRejected("book_leaving", 409)
         if (
             payload["currency"] != book.currency
             and session.scalar(

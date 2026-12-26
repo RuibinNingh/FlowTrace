@@ -133,6 +133,7 @@ def test_actual_dump_becomes_complete_package_and_fenced_job_success(
             "backup_create",
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]
@@ -266,6 +267,7 @@ def test_unconfigured_tool_never_claims_creation(queue_case, tmp_path, dump_call
         assert session.get(WorkerState, current.id).supported_kinds == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]

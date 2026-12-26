@@ -258,6 +258,7 @@ def test_registered_target_handler_uses_fixed_budget_and_only_safe_result(
     assert executable_kinds(settings) == {
         "backup_quarantine",
         "backup_verify",
+        "book_leave",
         "import_apply",
         "import_preview",
         "restore_rehearsal",
@@ -268,6 +269,7 @@ def test_registered_target_handler_uses_fixed_budget_and_only_safe_result(
         assert state.supported_kinds == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
             "restore_rehearsal",
@@ -409,6 +411,7 @@ def test_unregistered_target_capability_is_not_advertised_or_claimed(queue_case,
         assert session.get(WorkerState, instance.id).supported_kinds == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]

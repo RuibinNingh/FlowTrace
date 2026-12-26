@@ -65,6 +65,7 @@ def test_actual_worker_verifies_real_dump_and_persists_only_metadata(queue_case,
         assert heartbeat.supported_kinds == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]
@@ -133,6 +134,7 @@ def test_unimplemented_kind_is_never_claimed_by_worker(queue_case, tmp_path):
         assert session.get(WorkerState, worker.id).supported_kinds == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]
@@ -154,6 +156,7 @@ def test_missing_registered_tool_is_not_advertised_or_claimed(queue_case, tmp_pa
         assert session.get(WorkerState, worker.id).supported_kinds == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]

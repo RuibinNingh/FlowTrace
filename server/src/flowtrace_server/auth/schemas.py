@@ -24,6 +24,8 @@ class UserInfo(StrictModel):
     id: UUID
     username: str
     enabled: bool
+    display_name: str | None = None
+    avatar_version: str | None = None
 
 
 class SessionInfo(StrictModel):

@@ -20,6 +20,23 @@ class CategoryConflict(ApiError):
         self.category_id = category_id
 
 
+PEOPLE_ERRORS = {
+    "avatar_too_large": "头像太大，请裁剪后再试",
+    "book_approval_required": "需要另一位成员同意",
+    "book_has_members": "还有其他成员在这本账里",
+    "book_invite_waiting": "邀请还在等另一位成员同意",
+    "book_last_member": "账本只剩你一个人，可以清空后删除",
+    "book_leaving": "正在处理退出，请稍后再试",
+    "book_removal_impossible": "没有第三位成员可以审批移出",
+    "leave_target_invalid": "请选择币种相同的个人账本",
+    "password_incorrect": "当前密码不正确",
+    "password_rate_limited": "密码尝试次数过多，请稍后再试",
+    "password_unchanged": "新密码需要和当前密码不同",
+    "request_closed": "申请已处理或已过期",
+    "role_not_offered": "新的邀请只支持可记账成员",
+}
+
+
 async def api_error_handler(request: Request, exc: ApiError):
     if request.url.path.startswith("/admin") and exc.status == 401:
         return RedirectResponse("/admin/login", status_code=303)
@@ -32,6 +49,6 @@ async def api_error_handler(request: Request, exc: ApiError):
     return error_response(
         exc.status,
         exc.code,
-        messages.get(exc.status, "请求无法完成"),
+        PEOPLE_ERRORS.get(exc.code) or messages.get(exc.status, "请求无法完成"),
         category_id=str(exc.category_id) if isinstance(exc, CategoryConflict) else None,
     )

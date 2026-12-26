@@ -62,6 +62,7 @@
 | 任务日志格式与生命周期 | `AI/logs/README.md` | 不追溯改写已交付历史 |
 | 计划与进度约定 | `AI/plans/README.md` | 有进行中计划时同步其目标与恢复入口 |
 | `contracts/`、`tests/contracts/` | `AI/modules/contracts.md` | 接口实现变化核对服务端导出契约；范围变化更新计划与进度 |
+| `server/src/flowtrace_server/people/`、`profiles/`、`books/membership.py`、`books/departures.py`、`server/tests/people/` | `AI/modules/people.md` | 核对成员权限、归属样本、同步投影及退出作业；旧客户端联调按计划执行 |
 | `server/` | `AI/modules/server.md` | API 导出变化同步 `contracts/openapi.json`，共享规则核对 contracts 模块 |
 | `server/src/flowtrace_server/jobs/`、`server/src/flowtrace_server/worker/`、`server/tests/jobs/` | `AI/modules/jobs.md` | 租约/状态核对作业契约；真实业务handler复核当前授权、幂等和同事务效果；管理页面另核对后台模块 |
 | `server/src/flowtrace_server/configuration/`、`server/tests/configuration/`、`server/src/flowtrace_server/admin/configuration_forms.py` | `AI/modules/configuration.md` | 配置只有闭集字段/版本CAS；实际消费者核对身份/附件/jobs；密钥不回显，后台页面需真实浏览器验证 |

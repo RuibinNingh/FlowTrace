@@ -85,6 +85,25 @@ class AttachmentStore:
         finally:
             private_unlink(derivative, self.root)
 
+    def copy_verified(self, source: str, target: str, checksum: str, size: int) -> None:
+        original = self.content(source)
+        if len(original) != size or hashlib.sha256(original).hexdigest() != checksum:
+            raise ApiError("attachment_storage_unavailable", 503)
+        thumbnail = self.content(source, thumbnail=True)
+        for content, derivative in ((original, False), (thumbnail, True)):
+            path = self.object_path(target, thumbnail=derivative)
+            staged = self.staging / f"{target}-{secrets.token_hex(16)}.part"
+            try:
+                with private_open(staged, self.root, create=True) as output:
+                    output.write(content)
+                    output.flush()
+                    os.fsync(output.fileno())
+                if path.exists() or path.is_symlink():
+                    regular_file(path, self.root)
+                os.replace(staged, path)
+            finally:
+                private_unlink(staged, self.root)
+
     def delete(self, key: str) -> None:
         private_unlink(self.object_path(key), self.root)
         private_unlink(self.object_path(key, thumbnail=True), self.root)

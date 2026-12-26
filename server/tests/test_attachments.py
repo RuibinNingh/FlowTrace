@@ -191,7 +191,7 @@ def test_unfinished_wrong_format_expired_uploads_never_become_ready(images):
 
 
 def test_private_and_revoked_shared_permissions_cover_metadata_original_thumbnail(images):
-    client, _, alice, book_id, csrf, _ = images
+    client, connection, alice, book_id, csrf, _ = images
     identity, _, _ = upload(client, alice, book_id)
     bob = register_user(client, invite(client, csrf), "bob")
     paths = [f"/api/v1/attachments/{identity}{suffix}" for suffix in ("", "/content", "/thumbnail")]
@@ -199,12 +199,16 @@ def test_private_and_revoked_shared_permissions_cover_metadata_original_thumbnai
         assert client.get(path, headers=bearer(bob)).status_code == 403
         assert client.get(path).status_code == 401
     token = client.post(
-        f"/api/v1/books/{book_id}/invites", json={"role": "viewer"}, headers=bearer(alice)
+        f"/api/v1/books/{book_id}/invites", json={"role": "editor"}, headers=bearer(alice)
     ).json()["token"]
     assert (
         client.post("/api/v1/books/join", json={"token": token}, headers=bearer(bob)).status_code
         == 200
     )
+    # A legacy membership can still carry the viewer role after migration.
+    with Session(connection, join_transaction_mode="create_savepoint") as session:
+        session.get(BookMembership, (UUID(book_id), UUID(bob["user_id"]))).role = "viewer"
+        session.commit()
     for path in paths:
         assert client.get(path, headers=bearer(bob)).status_code == 200
     assert (
@@ -221,12 +225,12 @@ def test_private_and_revoked_shared_permissions_cover_metadata_original_thumbnai
         ).status_code
         == 403
     )
-    assert (
-        client.delete(
-            f"/api/v1/books/{book_id}/members/{bob['user_id']}", headers=bearer(alice)
-        ).status_code
-        == 204
+    left = client.post(
+        f"/api/v1/books/{book_id}/leave",
+        headers=bearer(bob),
+        json={"then": "return", "target": {"new_book_id": str(uuid4()), "name": "Personal"}},
     )
+    assert left.status_code == 202 and left.json()["state"] == "done", left.text
     for path in paths:
         assert client.get(path, headers=bearer(bob)).status_code == 403
 

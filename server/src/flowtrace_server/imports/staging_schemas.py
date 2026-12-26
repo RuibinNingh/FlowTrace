@@ -149,6 +149,7 @@ class StageMappingUpdate(StageVersionInput):
 class StageApply(StageVersionInput):
     batch_id: Identifier
     preview_hash: Digest
+    paid_by_me: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class StageUndo(StageVersionInput):
@@ -563,6 +564,7 @@ class StageApplyJob(ClosedModel):
     stage_version: StageVersion
     batch_id: Identifier
     preview_hash: Digest
+    paid_by_me: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class StageUndoJob(ClosedModel):

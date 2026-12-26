@@ -61,3 +61,5 @@ Web 标准 Flutter test runner 在本机 SDK 的 host.dart.js 访问缺失 `#pla
 普通Web跨账本移动后的详情预览曾因上述ImageDescriptor.width不支持而失败，真实77字节PNG经Pillow解码与CRC核对正常；保留失败回执。兼容修复后选择器7项及面板7项合计14/14通过，固定普通main a55bfe79...970ed0的独立Chrome复验原已移动账单，目标原图实际渲染通过，未换图或重复移动。真实 Android选择器与编辑器主路径统一最后验收，Windows 原生在 P7，不能以 pub 解析通过代替平台构建。
 
 官方依据：[file_selector](https://pub.dev/packages/file_selector)、[Flutter 插件说明](https://github.com/flutter/packages/blob/main/packages/file_selector/file_selector/README.md)、[Android 版本记录](https://pub.dev/packages/file_selector_android/changelog)、[Web 版本记录](https://pub.dev/packages/file_selector_web/changelog)。
+
+本人头像通过共享图片解码容量和格式检查，裁剪后存入 PostgreSQL。共享账本退出时先为个人目标准备并核验新的附件副本，再于搬账事务更新账单引用；原附件继续按既有 GC 规则回收。

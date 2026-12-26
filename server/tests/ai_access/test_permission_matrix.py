@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from ai_helpers import applied, bill, call, make_key, tag, tools
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from sync.helpers import account, actor, revoke, share
 
@@ -19,6 +19,7 @@ from flowtrace_server.ai_access.tools import TOOLS
 from flowtrace_server.auth.dependencies import WRITE_PERMISSIONS, KeyGrant
 from flowtrace_server.books.models import BookInvite, BookMembership
 from flowtrace_server.currencies.models import ValuationRate
+from flowtrace_server.people.models import BookRequest
 from flowtrace_server.sync.models import LedgerEntry, SyncEntity
 
 pytestmark = pytest.mark.postgres
@@ -128,7 +129,7 @@ CASES = [
     Case(
         "update_book",
         {BOOKS},
-        OWNER,
+        EDIT,
         lambda w: {"book_id": w["book"], "revision": w["book_revision"], "name": "改名"},
     ),
     Case(
@@ -138,17 +139,17 @@ CASES = [
         lambda w: {"book_id": w["empty"], "revision": w["empty_revision"]},
     ),
     reads("list_members", {MEMBERS}, VIEW, lambda w: {"book_id": w["book"]}),
-    Case("invite_member", {MEMBERS}, OWNER, lambda w: {"book_id": w["book"]}),
+    Case("invite_member", {MEMBERS}, EDIT, lambda w: {"book_id": w["book"]}),
     Case(
         "change_member_role",
         {MEMBERS},
-        OWNER,
-        lambda w: {"book_id": w["book"], "user_id": w["member"], "role": "viewer"},
+        EDIT,
+        lambda w: {"book_id": w["book"], "user_id": w["member"], "role": "editor"},
     ),
     Case(
         "remove_member",
         {MEMBERS},
-        OWNER,
+        EDIT,
         lambda w: {"book_id": w["book"], "user_id": w["member"]},
     ),
     Case(
@@ -205,6 +206,12 @@ def everything(engine, *users):
             sorted(
                 str(row.id)
                 for row in session.scalars(select(BookInvite).where(BookInvite.book_id.in_(scopes)))
+            ),
+            sorted(
+                (str(row.id), row.state)
+                for row in session.scalars(
+                    select(BookRequest).where(BookRequest.book_id.in_(scopes))
+                )
             ),
         )
 
@@ -270,6 +277,11 @@ def test_matrix(client, postgres_engine, fresh_limits, monkeypatch, role):
     users = {owner.principal.user_id, user.principal.user_id}
     member = actor(postgres_engine)
     share(postgres_engine, owner, member)
+    approver = actor(postgres_engine)
+    share(postgres_engine, owner, approver)
+    with Session(postgres_engine) as session:
+        session.get(BookMembership, (owner.book_id, owner.principal.user_id)).open_edits = True
+        session.commit()
 
     for case in CASES:
         everything_else = [set(ALL_PERMISSIONS) - {permission} for permission in case.needed]
@@ -280,7 +292,15 @@ def test_matrix(client, postgres_engine, fresh_limits, monkeypatch, role):
             with Session(postgres_engine) as session:
                 key_of_member = (owner.book_id, member.principal.user_id)
                 row = session.get(BookMembership, key_of_member)
-                row.role, row.active = "editor", True
+                row.role, row.active = (
+                    "viewer" if case.tool == "change_member_role" else "editor",
+                    True,
+                )
+                session.execute(
+                    delete(BookRequest).where(
+                        BookRequest.book_id == owner.book_id, BookRequest.kind == "remove"
+                    )
+                )
                 session.commit()
             world = {
                 "book": str(owner.book_id),

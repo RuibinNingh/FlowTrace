@@ -49,6 +49,8 @@ def _plan(session, principal, book_id: UUID, bills: list[dict]) -> list[dict]:
     drafter, catalog = BillDrafter(session, principal), Catalog(session, book)
 
     def build(_, item):
+        if item.get("paid_by") is not None:
+            raise DraftError("import_payer_not_in_document")
         given = {k: v for k, v in item.items() if k not in {"source_id", "category", "tags"}}
         kind = "income" if item["type"] == "income" else "expense"
         if item.get("category") is not None:

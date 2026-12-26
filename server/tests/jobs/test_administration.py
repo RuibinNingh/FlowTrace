@@ -78,6 +78,7 @@ def test_management_projection_uses_current_role_and_omits_payload(queue_case):
         assert result["executable_kinds"] == [
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]
@@ -238,6 +239,7 @@ def test_backup_create_command_is_current_recovery_idempotent_and_caller_owned(
             "backup_create",
             "backup_quarantine",
             "backup_verify",
+            "book_leave",
             "import_apply",
             "import_preview",
         ]

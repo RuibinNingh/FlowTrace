@@ -187,6 +187,8 @@ class BillDrafter:
         kind = payload["bill_type"]
         double = kind in TWO_ACCOUNT_KINDS
         self._simple(payload, given)
+        if given.get("paid_by") is not None:
+            payload["payer"] = given["paid_by"]
         self._when(payload, given)
 
         allowed = {"from_account_id", "to_account_id", "fee"} if double else {"account_id"}

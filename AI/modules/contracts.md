@@ -62,3 +62,5 @@ P4新增[资产/币种契约](../../contracts/assets-v1.md)与[冻结目录](../
 随后仅后端追踪/聚合切片使合同检查21/21通过、无skip；独立receipts库完整服务端425通过，包含12项新增PG/ASGI目标，之后另增真实socket1通过。字段实现不修改旧L02/L04、原模型字段缺失哈希或P0设计基线。更新fixture只追加完全结清两例并将动态状态与固定输入分开，未放宽金额期望。最新回执`outputs/validation/P4/receipt-tracking-server-receipt.json`分别记各类证据；未执行Flutter/UI、Reference、typed复合、迁移或运行服务升级，不把静态/模型数字重复计入业务执行。
 
 一次后续schema表达检查发现实际OpenAPI仍列`source_summary:null`，而原runtime/合同只允许缺失兼容。新增测试直接递归断言实际属性无null branch，先失败后以标准`SkipJsonSchema[None]`修正生成来源，重新导出后21/21通过。33组模型接受结果/序列化摘要前后相同，旧缺失与显式null拒绝均保持；actual41/113/47及P0不变。此为单属性schema修复，没有新PG/HTTP/425全量重跑；独立回执`outputs/validation/P4/receipt-tracking-schema-receipt.json`保留红绿及新旧wheel摘要。
+
+共享账本一期增加[账单归属样例](../../contracts/fixtures/ledger/attribution-cases.json)，覆盖归属、两类写权限及代记截止时间。服务端按 OpenAPI 导出接口形状，旧同步类型集合保持兼容。

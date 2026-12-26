@@ -20,6 +20,7 @@ from .schemas import (
     Identifier,
     Instant,
     Money,
+    PayerInput,
     PositiveMoney,
     Reporting,
     Revision,
@@ -98,6 +99,17 @@ class SourceSummary(ClosedModel):
         return self
 
 
+class Attribution(ClosedModel):
+    payer: PayerInput | None = Field(default=None, exclude_if=lambda value: value is None)
+    payer_confirmed: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    payer_set_at: Instant | None = Field(default=None, exclude_if=lambda value: value is None)
+    recorded_by: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)
+    recorded_at: Instant | None = Field(default=None, exclude_if=lambda value: value is None)
+    edited_by: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)
+    edited_at: Instant | None = Field(default=None, exclude_if=lambda value: value is None)
+    money_edited_at: Instant | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class BillPublic(ClosedModel):
     projection_kind: Literal["bill_public"]
     payload: PublicBillFields
@@ -114,6 +126,13 @@ class BillPublic(ClosedModel):
     remaining_allocatable_minor: Revision | None
     # None is the internal legacy-absence sentinel, never an accepted wire value.
     source_summary: SourceSummary | SkipJsonSchema[None] = None
+    attribution: Attribution | SkipJsonSchema[None] = None
+
+    @model_validator(mode="after")
+    def attribution_must_be_object(self):
+        if "attribution" in self.model_fields_set and self.attribution is None:
+            raise ValueError("attribution_required")
+        return self
 
     @model_validator(mode="after")
     def source_summary_expense_only(self):
@@ -225,6 +244,9 @@ class Applied(ClosedModel):
 class RejectedError(ClosedModel):
     code: str
     http_status: int
+    part: Literal["money", "notes"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     current: ChangeEvent | None = None
 
 

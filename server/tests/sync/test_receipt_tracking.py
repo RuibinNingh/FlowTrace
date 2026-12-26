@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 from threading import Barrier
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -484,9 +484,7 @@ def test_foreign_receipts_only_expose_source_aggregate_and_viewer_cannot_write(
     )
 
 
-def test_shared_editor_tracking_metadata_preserves_hidden_finance_and_legacy_omission(
-    actors, postgres_engine, sync_http
-):
+def test_only_private_account_owner_may_change_tracking(actors, postgres_engine, sync_http):
     alice, bob, _ = actors
     share(postgres_engine, bob, alice)
     bank = account(postgres_engine, alice)
@@ -500,13 +498,13 @@ def test_shared_editor_tracking_metadata_preserves_hidden_finance_and_legacy_omi
             )
         ]
     for revision, setting in [("1", True), ("2", None), ("3", False)]:
-        read = current(sync_http, bob, source["entity_id"])
+        read = current(sync_http, alice, source["entity_id"], bob.book_id)
         payload = read["event"]["data"]["payload"]
         payload.pop("reimbursement_tracking", None)
         if setting is not None:
             payload["reimbursement_tracking"] = setting
         payload["preserve_hidden_financial_links"] = True
-        payload["note"] = "shared-expense-metadata-only"
+        payload["note"] = "owner tracking edit"
         command = operation(
             bob.book_id,
             "bill",
@@ -515,7 +513,18 @@ def test_shared_editor_tracking_metadata_preserves_hidden_finance_and_legacy_omi
             action="update",
             revision=revision,
         )
-        reply = http_push(sync_http, postgres_engine, bob, command)
+        if revision == "1":
+            redacted = current(sync_http, bob, source["entity_id"])["event"]["data"]["payload"]
+            foreign = deepcopy(command)
+            foreign["operation_id"] = str(uuid4())
+            foreign["payload"] = redacted | {
+                "reimbursement_tracking": True,
+                "preserve_hidden_financial_links": True,
+            }
+            rejected = http_push(sync_http, postgres_engine, bob, foreign)
+            assert rejected.status_code == 403
+            assert rejected.json()["error"]["code"] == "bill_not_yours"
+        reply = http_push(sync_http, postgres_engine, alice, command)
         assert reply.status_code == 200, reply.text
     with Session(postgres_engine) as session:
         entity = session.get(SyncEntity, UUID(source["entity_id"]))
@@ -567,6 +576,14 @@ def test_two_foreign_receipts_serialize_on_source_and_never_overallocate(
     share(postgres_engine, alice, carol)
     source = operation(alice.book_id, "bill", expense(alice.book_id, amount="10000"))
     push(postgres_engine, alice, source)
+    assert (
+        sync_http.patch(
+            f"/api/v1/books/{alice.book_id}/me",
+            headers=headers(alice),
+            json={"open_edits": True},
+        ).status_code
+        == 204
+    )
     barrier = Barrier(2)
 
     def send(actor, kind):

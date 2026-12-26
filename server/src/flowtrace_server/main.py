@@ -25,6 +25,8 @@ from flowtrace_server.assets.router import router as assets_router
 from flowtrace_server.attachments.router import router as attachments_router
 from flowtrace_server.auth.errors import ApiError, api_error_handler
 from flowtrace_server.auth.router import router as auth_router
+from flowtrace_server.books.departure_routes import router as book_departure_router
+from flowtrace_server.books.requests import router as book_requests_router
 from flowtrace_server.books.router import router as books_router
 from flowtrace_server.config import Settings
 from flowtrace_server.currencies.router import router as currencies_router
@@ -33,7 +35,9 @@ from flowtrace_server.diagnostics.policy import build_diagnostic_policy
 from flowtrace_server.exports.router import router as exports_router
 from flowtrace_server.imports.router import router as imports_router
 from flowtrace_server.imports.staging_router import router as import_stages_router
+from flowtrace_server.people.router import router as people_router
 from flowtrace_server.persistence.database import build_engine, check_database
+from flowtrace_server.profiles.router import router as profiles_router
 from flowtrace_server.reports.router import router as reports_router
 from flowtrace_server.sync.group_router import router as group_sync_router
 from flowtrace_server.sync.router import router as sync_router
@@ -137,14 +141,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "assets-v1",
                 "currencies-v1",
                 "mcp-v1",
+                "profiles-v1",
+                "book-equal-v1",
+                "people-v1",
+                "bill-attribution-v1",
+                "book-leave-v1",
             ],
         )
 
     app.router.routes.append(mcp.route)
     app.include_router(auth_router)
+    app.include_router(profiles_router)
+    app.include_router(people_router)
     app.include_router(ai_access_router)
     app.include_router(ai_changes_router)
     app.include_router(books_router)
+    app.include_router(book_requests_router)
+    app.include_router(book_departure_router)
     app.include_router(attachments_router)
     app.include_router(sync_router)
     app.include_router(group_sync_router)

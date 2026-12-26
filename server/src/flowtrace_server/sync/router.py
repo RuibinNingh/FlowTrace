@@ -80,6 +80,11 @@ async def push_route(body: PushRequest, request: Request, session: Session = Dep
                     "details": {
                         "operation_id": rejected["operation_id"],
                         "current": rejected["error"]["current"],
+                        **(
+                            {"part": rejected["error"]["part"]}
+                            if "part" in rejected["error"]
+                            else {}
+                        ),
                     },
                 }
             },

@@ -222,9 +222,7 @@ def _resolve_sources(session, principal, body, *, check_budget):
             source_id = str(item.source_id)
             active_items[source_id] = item
             targets[source_id] = str(item.entity_id)
-        undone = items.with_only_columns(ImportItem.source_id).where(
-            ImportBatch.status == "undone"
-        )
+        undone = items.with_only_columns(ImportItem.source_id).where(ImportBatch.status == "undone")
         for identifier in session.scalars(undone.distinct()):
             check_budget()
             source_id = str(identifier)
@@ -284,6 +282,15 @@ def _new_attachment_ids(commands, duplicate_ids):
 
 def _apply_import_command(session, principal, command, scopes, body, source_id):
     hint = _historical_posting(body, source_id)
+    if body.paid_by_me and command.entity_type == "bill":
+        from flowtrace_server.domain.attribution import PAYER_BILL_TYPES
+        from flowtrace_server.sync.schemas import MemberPayer
+
+        if command.payload.bill_type in PAYER_BILL_TYPES:
+            payload = command.payload.model_copy(
+                update={"payer": MemberPayer(kind="member", user_id=str(principal.user_id))}
+            )
+            command = command.model_copy(update={"payload": payload})
     if hint is None:
         return apply_command(session, principal, command, None, scopes)
     # This explicit import-only argument retains the original payload and its

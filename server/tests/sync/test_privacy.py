@@ -40,7 +40,16 @@ def test_private_account_projection_metadata_edit_and_revocation(actors, postgre
     update = operation(
         bob.book_id, "bill", metadata, identifier=identifier, action="update", revision="1"
     )
-    assert push(postgres_engine, bob, update)[0]["status"] == "applied"
+    assert push(postgres_engine, bob, update)[0]["error"]["code"] == "bill_not_yours"
+    editable = operation(
+        bob.book_id,
+        "bill",
+        metadata,
+        identifier=identifier,
+        action="update",
+        revision="1",
+    )
+    assert push(postgres_engine, alice, editable)[0]["status"] == "applied"
     malicious = deepcopy(update)
     from uuid import uuid4
 
@@ -175,7 +184,9 @@ def test_syn10_cross_scope_commit_is_not_split_or_leaked(actors, postgres_engine
         action="update",
         revision="1",
     )
-    assert push(postgres_engine, bob, update)[0]["status"] == "applied"
+    denied = push(postgres_engine, bob, update)[0]
+    assert denied["error"]["code"] == "bill_not_yours"
+    assert denied["error"]["part"] == "notes"
     with Session(postgres_engine) as session:
         assert session.get(SyncEntity, private).balance_minor == 99900
         assert session.get(SyncEntity, shared).balance_minor == 100
@@ -226,6 +237,8 @@ def test_cross_book_refund_redacts_source_but_authorized_read_reconstructs(actor
         action="update",
         revision="1",
     )
-    assert push(postgres_engine, bob, update)[0]["status"] == "applied"
+    denied = push(postgres_engine, bob, update)[0]
+    assert denied["error"]["code"] == "bill_not_yours"
+    assert denied["error"]["part"] == "notes"
     with Session(postgres_engine) as session:
         assert session.get(SyncEntity, private).balance_minor == 100050

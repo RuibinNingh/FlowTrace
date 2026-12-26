@@ -10,6 +10,7 @@
 
 | 当前任务 | 阅读入口 |
 |---|---|
+| 一起记的人一期后端 | [后端进度](plans/people/backend-progress.md)、[后端模块](modules/people.md)、[本次验证](logs/2026-12-26_people-backend-phase1.md) |
 | 功能升级：备注标签搜索、AI 接入、液态玻璃（计划已写，实施中） | [进度](plans/feature-upgrade/progress.md)、[计划](plans/feature-upgrade/plan.md)、[AI 接入设计](plans/feature-upgrade/mcp.md) |
 | 其余页面重新设计，已落到 Flutter | [落地记录](logs/2026-12-26_ui-v3-client.md)、[示例 v3](plans/ux-overhaul/prototype-v3/index.html)、[记录](logs/2026-12-26_ui-prototype-v3.md)、[进度](plans/ux-overhaul/progress.md) |
 | 界面第二版，三端 0.3.0+9 已上线 | [落地与发布记录](logs/2026-12-26_ui-v2-client.md)、[设计规范](plans/ux-overhaul/design-spec.md)、[示例 v2](plans/ux-overhaul/prototype-v2/index.html)、[进度](plans/ux-overhaul/progress.md) |

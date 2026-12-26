@@ -521,7 +521,14 @@ def read_entity(
                 raise ApiError("not_found", 404)
             return {"event": _change_dict(change), "editable_payload": None}
         grant = authorize_scope(session, principal, scope_id)
-        editable = grant.role != "viewer" and (entity_type != "book" or grant.role == "owner")
+        editable = grant.role != "viewer"
+        if editable and entity_type == "bill":
+            from .attribution import rights
+
+            available = rights(session, entity)
+            editable = available.permits(principal.user_id, "money") and available.permits(
+                principal.user_id, "notes"
+            )
         if editable and entity_type == "bill":
             try:
                 for account_id in account_links(entity.payload).values():

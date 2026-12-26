@@ -74,6 +74,7 @@ class AiChangeItem(Base):
     revision: Mapped[int] = mapped_column(BigInteger)
     # Hash of the content this change left behind; None after a deletion.
     after_hash: Mapped[str | None] = mapped_column(String(64))
+    after_payer_hash: Mapped[str | None] = mapped_column(String(64))
     before: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     label: Mapped[dict] = mapped_column(JSONB)
     # A deleted record comes back under a new identifier.

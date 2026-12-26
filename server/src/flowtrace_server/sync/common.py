@@ -30,7 +30,8 @@ MATERIALIZE_SECONDS = 10
 
 
 class CommandRejected(Exception):
-    def __init__(self, code: str, status: int = 422):
+    def __init__(self, code: str, status: int = 422, *, part: str | None = None):
+        self.part = part
         self.code, self.status = code, status
 
 

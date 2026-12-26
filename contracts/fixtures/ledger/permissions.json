@@ -329,7 +329,7 @@
       "resource": {
         "book_id": "shared"
       },
-      "expected_allowed": false
+      "expected_allowed": true
     },
     {
       "case_id": "bob_admin",

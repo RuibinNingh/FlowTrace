@@ -24,7 +24,10 @@ def _payload_schema():
     variants = []
     for model in PAYLOAD_TYPES.values():
         schema = model.model_json_schema(mode="validation")
-        variants.append(inline(schema, schema.get("$defs", {})))
+        schema = inline(schema, schema.get("$defs", {}))
+        if model is PAYLOAD_TYPES["bill"]:
+            schema["properties"].pop("payer", None)
+        variants.append(schema)
     return {"anyOf": variants}
 
 
@@ -36,6 +39,8 @@ class ImportRow(ClosedModel):
 
     @model_validator(mode="after")
     def closed_payload(self):
+        if self.entity_type == "bill" and "payer" in self.payload:
+            raise ValueError("import_payer_not_in_document")
         PAYLOAD_TYPES[self.entity_type].model_validate(self.payload)
         if self.entity_type == "bill" and self.payload.get("preserve_hidden_financial_links"):
             raise ValueError("import_requires_complete_financial_links")
@@ -77,6 +82,7 @@ class ImportRequest(ClosedModel):
     client_id: Identifier
     sync_epoch: Identifier
     document: ImportDocument
+    paid_by_me: bool = Field(default=False, exclude_if=lambda value: not value)
     scope_mapping: dict[Identifier, Identifier] = Field(default_factory=dict, max_length=100)
     resource_mapping: dict[Identifier, Identifier] = Field(default_factory=dict, max_length=100)
     attachment_transfers: dict[Identifier, Identifier] = Field(default_factory=dict, max_length=100)
