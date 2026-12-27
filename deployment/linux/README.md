@@ -1,6 +1,6 @@
 # FlowTrace Linux 生产运行手册
 
-正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-26 12:25:04 北京时间已发布 Web、Windows、Android `0.4.0+10` 和签名更新清单。后端指向 `20261224-ai-access-3addd04-r2`，数据库为 `0021_ai_changes`。发布记录见[本包回执](../../AI/logs/2026-12-26_ui-v3-client.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
+正式入口为 [FlowTrace](https://home.ruibin-ningh.top:18473/)，后台路径为 `/admin/login`，目标机为 `root@192.168.0.145`。2026-12-27 11:53:46 北京时间已发布 Web、Windows、Android `0.5.0+11` 和签名更新清单。后端指向 `20261227-people-f986108`，数据库为 `0026_close_grace`。发布记录见[本包回执](../../AI/logs/2026-12-27_people-release.md)，后续查 `/root/workspace/apps/flowtrace/delivery-manifest.json` 和实际指针。
 
 ## 管理后台单独更新
 
@@ -123,7 +123,10 @@ openssl x509 -in /www/server/panel/vhost/letsencrypt/home.ruibin-ningh.top/fullc
 
 不要改其他域名证书、重置DNS凭据或批量续期。未来自动临期调度尚未等待实测；本次真实签发及新服务“无需续期”分支分开验证。
 
+
 ## 升级与退出本次部署
+
+2026-12-27 数据库由 `0021_ai_changes` 升到 `0026_close_grace`。切换前备份 `d593f82b-9521-48b4-9544-0cb4beb10ca2`，原交付清单在 `/root/workspace/backups/flowtrace-20261227-people-f986108/`。用户已经能写人物、人情、头像和归属，退回旧后端会丢掉这些内容；有人在等注销时迁移也会拒绝退回。出现问题优先发布更高版本修复。脚本和回执在生产项目目录 `updates/20261227-people-f986108/`，其中 `rehearse` 用备份演练升级和退回，结束后删除副本。
 
 2026-12-20 数据库由 `0016_backup_quarantine` 升到 `0018_import_file_name`，应用检查要求数据库版本匹配。若 Web 遇到问题，按控制备份单独回退 Web 指针并核验 HTTPS。后端无法直接换回旧版本，应评估兼容版本或在隔离目标演练恢复。控制备份位于 `/root/workspace/backups/flowtrace-20261220-0.1.3-4-ec02d67/`。保留线上新产生的账目。
 

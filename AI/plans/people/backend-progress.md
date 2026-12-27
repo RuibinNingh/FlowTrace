@@ -4,7 +4,7 @@
 > - 当前分支：`people-upgrade`，按用户要求从 `f0be066` 接续，迁移至 `0026_close_grace`。设计基线 `32a5462` 用于性能对比。
 > - 执行环境：Windows，独立 PostgreSQL，合成账号与账单。
 > - 交接入口：[接口契约](../../../contracts/api.md)、[OpenAPI](../../../contracts/openapi.json)、[人员模块](../../modules/people.md)、[本次验收](../../logs/2026-12-27_people-backend-acceptance.md)。
-> - 下一步：按[发布前验证](#发布前验证)完成备份副本和正式旧版三端检查。生产迁移、发布、推送均未进行。
+> - 已于 2026-12-27 上线，见[发布记录](../../logs/2026-12-27_people-release.md)。下面第 1 项已在生产备份副本上做完；第 2 项旧版只验证了数据层，Android 真机没有走。
 
 用户要求“帮我验收流迹新计划的后端计划”，并明确“从 `f0be066` 接着做”。[一期验证](../../logs/2026-12-26_people-backend-phase1.md)保留为原始记录。此次按[后端计划](backend-plan.md)三期核验。
 
