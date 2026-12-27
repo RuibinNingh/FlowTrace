@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flowtrace_server.admin.service import audit
 from flowtrace_server.api.schemas import StrictModel
 from flowtrace_server.attachments.models import Attachment
 from flowtrace_server.auth.dependencies import authenticated_request, get_session
@@ -111,6 +112,14 @@ def activities(
             query = query.where(BookActivity.seq < before)
         rows = list(session.scalars(query.order_by(BookActivity.seq.desc()).limit(limit + 1)))
         page, members = rows[:limit], bill_members(session, book_id)
+        writable = any(row.kind == "bill.deleted" for row in page)
+        if writable:
+            try:
+                book_grant(session, principal, book_id, write=True)
+            except ApiError as error:
+                if error.code not in {"scope_forbidden", "book_leaving"}:
+                    raise
+                writable = False
         persons = {
             UUID(payer["person_id"])
             for row in page
@@ -126,7 +135,8 @@ def activities(
                     "kind": row.kind,
                     "entity_id": row.entity_id,
                     "data": row.data,
-                    "can_restore": row.kind == "bill.deleted"
+                    "can_restore": writable
+                    and row.kind == "bill.deleted"
                     and _restorable(
                         session, principal, session.get(SyncEntity, row.entity_id), members
                     ),
@@ -136,7 +146,16 @@ def activities(
             "persons": {
                 identifier: name
                 for identifier, name in session.execute(
-                    select(Person.id, Person.name).where(Person.id.in_(persons))
+                    select(Person.id, Person.name).where(
+                        Person.id.in_(persons),
+                        select(SyncEntity.id)
+                        .where(
+                            SyncEntity.scope_id == book_id,
+                            SyncEntity.payer_person_id == Person.id,
+                            SyncEntity.deleted.is_(False),
+                        )
+                        .exists(),
+                    )
                 )
                 if name
             },
@@ -212,14 +231,14 @@ def restore_bill(
         scopes = lock_scopes(session, scope_set(session, principal, command) | {book_id})
         book_grant(session, principal, book_id, write=True)
         session.refresh(entity)
+        members = bill_members(session, book_id)
+        if not rights(session, entity, members=members).permits(principal.user_id, "money"):
+            raise ApiError("bill_not_yours", 403)
         restored = session.get(SyncEntity, restored_id(bill_id), populate_existing=True)
         if restored is not None:
             if restored.deleted or restored.scope_id != book_id:
                 raise ApiError("bill_already_restored", 409)
             return {"bill_id": restored.id, "replayed": True}
-        members = bill_members(session, book_id)
-        if not rights(session, entity, members=members).permits(principal.user_id, "money"):
-            raise ApiError("bill_not_yours", 403)
         if not _restorable(session, principal, entity, members):
             raise ApiError("restore_not_supported", 409)
         command = _command(session, principal, entity)
@@ -246,6 +265,7 @@ def restore_bill(
             for event in events
         ]
         write_changes(session, scopes, events)
+        audit(session, principal.user_id, "bill.restored", row.id)
         record_if_shared(
             session,
             book_id,

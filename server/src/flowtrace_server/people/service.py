@@ -25,11 +25,12 @@ from .models import (
 )
 
 
-def private_change(session, principal, command, digest, work, *, affected=set):
+def private_change(session, principal, command, digest, work, *, affected=set, project=None):
     """Run one replayable change of the caller's own list.
 
     ``affected`` names the books whose people change with it, and is asked again
     once they are locked. ``work`` gets the next revision and returns the result.
+    ``project`` checks current visibility on both fresh and replayed responses.
     """
     actor = principal.user_id
 
@@ -39,7 +40,8 @@ def private_change(session, principal, command, digest, work, *, affected=set):
         lock_scopes(session, {actor, *books})
         receipt = session.get(PersonReceipt, (actor, command.operation_id))
         if receipt is not None:
-            return replay_mutation(receipt, digest)
+            result = replay_mutation(receipt, digest)
+            return project(result) if project else result
         if not affected().issubset(books):
             raise RetryScopeSet
         result = work(books, bump_persons(session, actor))
@@ -52,7 +54,7 @@ def private_change(session, principal, command, digest, work, *, affected=set):
                 created_at=now(),
             )
         )
-        return result
+        return project(result) if project else result
 
     return run_transaction(session, write)
 
@@ -257,7 +259,7 @@ def read_people(session, principal, after):
             .where(BookMembership.book_id.in_(ids))
             .order_by(BookMembership.user_id)
         ):
-            active, closed = membership.active, user.closing_at is not None
+            active, closed = membership.active, user.erasure_started
             members[membership.book_id].append(
                 {
                     "user_id": user.id,

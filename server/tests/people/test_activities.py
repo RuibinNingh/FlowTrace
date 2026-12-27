@@ -9,7 +9,7 @@ from tests.people.test_closing import balance, own_book
 from tests.people.test_departure_relations import refund, upload
 from tests.people.test_favors import person
 from tests.people.test_people import clients, headers, invite, run_departure
-from tests.sync.helpers import account, actor, epoch, expense, money, operation, push
+from tests.sync.helpers import account, actor, epoch, expense, money, operation, push, share
 
 
 def told(client, book, who, **query):
@@ -169,6 +169,59 @@ def test_payer_moves_and_requests_are_told(postgres_engine, tmp_path):
             f"/api/v1/books/{book}/invites/{issued['id']}", headers=headers(bob)
         ).status_code in {200, 204}
         assert kinds(client, book, bob)[:2] == ["request.cancelled", "request.opened"]
+
+
+def test_activity_names_follow_the_books_current_people(postgres_engine, tmp_path):
+    alice, bob = actor(postgres_engine), actor(postgres_engine)
+    book, private = alice.book_id, own_book(postgres_engine, alice)
+    client, _ = clients(postgres_engine, tmp_path)
+    with client:
+        invite(client, book, alice, bob)
+        mother = person(client, alice)
+        payer = {"kind": "person", "person_id": mother}
+        identifier = bill(postgres_engine, alice, book, payer=payer)
+        assert told(client, book, bob)["persons"] == {mother: "妈妈"}
+        move = {"target_scope_id": str(private), "attachment_replacements": []}
+        result = update(postgres_engine, alice, book, identifier, expense(private), move=move)
+        assert result["status"] == "applied", result
+        renamed = client.patch(
+            f"/api/v1/persons/{mother}",
+            headers=headers(alice),
+            json={"operation_id": str(uuid4()), "name": "仅自己可见"},
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert told(client, book, bob)["persons"] == {}
+        bill(postgres_engine, alice, book, payer=payer)
+        assert told(client, book, bob)["persons"] == {mother: "仅自己可见"}
+
+
+def test_restore_uses_current_book_and_bill_rights_even_on_replay(postgres_engine, tmp_path):
+    alice, bob, viewer = (actor(postgres_engine) for _ in range(3))
+    book = alice.book_id
+    share(postgres_engine, alice, viewer, role="viewer")
+    share(postgres_engine, alice, bob)
+    client, _ = clients(postgres_engine, tmp_path)
+    with client:
+        old = bill(postgres_engine, alice, book)
+        erase(postgres_engine, alice, book, old)
+        assert (
+            client.patch(
+                f"/api/v1/books/{book}/me", headers=headers(alice), json={"open_edits": True}
+            ).status_code
+            == 204
+        )
+        assert told(client, book, bob)["items"][0]["can_restore"]
+        assert not told(client, book, viewer)["items"][0]["can_restore"]
+        assert restore(client, book, viewer, old).status_code == 403
+        assert restore(client, book, bob, old).status_code == 200
+        assert (
+            client.patch(
+                f"/api/v1/books/{book}/me", headers=headers(alice), json={"open_edits": False}
+            ).status_code
+            == 204
+        )
+        assert error(restore(client, book, bob, old)) == "bill_not_yours"
+        assert restore(client, book, alice, old).json()["replayed"]
 
 
 def test_leaving_empties_the_story_of_the_bills_that_left(postgres_engine, tmp_path):

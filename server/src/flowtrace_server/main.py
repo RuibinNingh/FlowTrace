@@ -152,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "book-leave-v1",
                 "favors-v1",
                 "account-close-v1",
+                "account-close-grace-v1",
                 "book-activity-v1",
             ],
         )

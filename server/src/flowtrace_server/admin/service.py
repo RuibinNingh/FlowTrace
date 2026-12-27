@@ -109,7 +109,12 @@ def protect_management_identity(
         remaining = session.scalar(
             select(func.count(func.distinct(User.id)))
             .join(AdminRole, User.id == AdminRole.user_id)
-            .where(User.enabled.is_(True), User.id != target_id, AdminRole.role.in_(recoverable))
+            .where(
+                User.enabled.is_(True),
+                User.closing_at.is_(None),
+                User.id != target_id,
+                AdminRole.role.in_(recoverable),
+            )
         )
         if not remaining:
             raise ApiError("last_admin_protected", 409)
@@ -118,7 +123,12 @@ def protect_management_identity(
             select(func.count())
             .select_from(AdminRole)
             .join(User, User.id == AdminRole.user_id)
-            .where(User.enabled.is_(True), User.id != target_id, AdminRole.role == "server_owner")
+            .where(
+                User.enabled.is_(True),
+                User.closing_at.is_(None),
+                User.id != target_id,
+                AdminRole.role == "server_owner",
+            )
         )
         if not remaining_owner:
             raise ApiError("last_owner_protected", 409)

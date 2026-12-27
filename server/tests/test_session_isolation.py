@@ -26,6 +26,15 @@ PUBLIC = {
 # Reads through its own connection, so the uncommitted fixture is invisible to
 # it over HTTP. Its session check has a separate test below.
 OWN_CONNECTION = {"/api/v1/sync/notify"}
+# Signs in with a password instead of a token. A complete request proves that
+# it turns a key away, which an empty one would not reach.
+COMPLETE = {
+    "/api/v1/auth/cancel-close": {
+        "username": "alice",
+        "password": "Synthetic-password-2026-only",
+        "close_request_id": str(uuid4()),
+    }
+}
 
 
 @pytest.fixture
@@ -57,7 +66,12 @@ def test_every_ordinary_route_rejects_an_ai_key(key):
             continue
         url = re.sub(r"\{[^}]+\}", str(uuid4()), path)
         for method in operations:
-            response = client.request(method.upper(), url, headers={**bearer(issued), **ORIGIN})
+            response = client.request(
+                method.upper(),
+                url,
+                headers={**bearer(issued), **ORIGIN},
+                json=COMPLETE.get(path),
+            )
             checked += 1
             if response.status_code == 422:  # The empty request stopped before authentication.
                 unreached.append((method, path))

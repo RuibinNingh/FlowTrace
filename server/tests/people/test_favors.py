@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from flowtrace_server.auth.service import now
 from flowtrace_server.people.models import Favor, PersonLink
 from tests.people.test_people import clients, headers, invite
-from tests.sync.helpers import actor, expense, operation, push
+from tests.sync.helpers import actor, expense, operation, push, revoke
 
 
 def person(client, user, name="妈妈"):
@@ -134,6 +134,32 @@ def test_favor_can_point_at_a_visible_bill_only(postgres_engine, tmp_path):
         "/api/v1/favors", headers=headers(owner), json=favor(mom, bill_id=bills[1])
     )
     assert error(foreign) == (404, "not_found")
+
+
+def test_lost_bill_access_keeps_favor_text_without_a_link(postgres_engine, tmp_path):
+    owner, friend = actor(postgres_engine), actor(postgres_engine)
+    client, _ = clients(postgres_engine, tmp_path)
+    with client:
+        invite(client, owner.book_id, owner, friend)
+        mom = person(client, friend)
+        created = operation(owner.book_id, "bill", expense(owner.book_id))
+        assert push(postgres_engine, owner, created)[0]["status"] == "applied"
+        url = "/api/v1/favors"
+        me = headers(friend)
+        body = favor(mom, bill_id=created["entity_id"])
+        saved = client.post(url, headers=me, json=body).json()
+        assert saved["favor"]["bill_id"] == created["entity_id"]
+        revoke(postgres_engine, owner, friend)
+        [item] = client.get(url, headers=me).json()["items"]
+        assert item["what"] == body["what"] and item["bill_id"] is None
+        replay = client.post(url, headers=me, json=body).json()
+        assert replay["revision"] == saved["revision"] and replay["favor"] == item
+        edited = client.patch(
+            f"{url}/{body['id']}",
+            headers=me,
+            json={"operation_id": str(uuid4()), "what": "后来还帮忙浇花"},
+        ).json()["favor"]
+        assert edited["what"] == "后来还帮忙浇花" and edited["bill_id"] is None
 
 
 def test_person_link_needs_consent_and_either_side_can_end_it(postgres_engine, tmp_path):

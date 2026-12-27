@@ -11,7 +11,12 @@ class ServiceUnavailable(Exception):
 
 
 def error_response(
-    status: int, code: str, message: str, *, category_id: str | None = None
+    status: int,
+    code: str,
+    message: str,
+    *,
+    category_id: str | None = None,
+    close_details: dict[str, str] | None = None,
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status,
@@ -20,7 +25,7 @@ def error_response(
                 "code": code,
                 "message": message,
                 "request_id": request_id_context.get() or "unavailable",
-                "details": {"category_id": category_id} if category_id else {},
+                "details": {"category_id": category_id} if category_id else close_details or {},
             }
         },
         headers={"Cache-Control": "no-store"},

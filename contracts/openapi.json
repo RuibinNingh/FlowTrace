@@ -649,7 +649,7 @@
             }
           },
           "409": {
-            "description": "Conflict",
+            "description": "account_close_pending",
             "content": {
               "application/json": {
                 "schema": {
@@ -4995,6 +4995,160 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "Request Timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/cancel-close": {
+      "post": {
+        "tags": [
+          "account-close"
+        ],
+        "summary": "Cancel Close",
+        "operationId": "cancel_close_api_v1_auth_cancel_close_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelClose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "400": {
             "description": "Bad Request",
@@ -20630,7 +20784,8 @@
                 "assets.write",
                 "books.manage",
                 "members.manage",
-                "data.transfer"
+                "data.transfer",
+                "favors.read"
               ]
             },
             "type": "array",
@@ -20716,11 +20871,12 @@
                 "assets.write",
                 "books.manage",
                 "members.manage",
-                "data.transfer"
+                "data.transfer",
+                "favors.read"
               ]
             },
             "type": "array",
-            "maxItems": 9,
+            "maxItems": 10,
             "minItems": 1,
             "title": "Permissions"
           },
@@ -20792,7 +20948,8 @@
                 "assets.write",
                 "books.manage",
                 "members.manage",
-                "data.transfer"
+                "data.transfer",
+                "favors.read"
               ]
             },
             "type": "array",
@@ -22889,6 +23046,36 @@
         ],
         "title": "BudgetReport"
       },
+      "CancelClose": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 3,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 12,
+            "title": "Password"
+          },
+          "close_request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Close Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password",
+          "close_request_id"
+        ],
+        "title": "CancelClose"
+      },
       "CategoryBudget": {
         "properties": {
           "category_id": {
@@ -23168,6 +23355,10 @@
       },
       "ClosePreview": {
         "properties": {
+          "grace_days": {
+            "type": "integer",
+            "title": "Grace Days"
+          },
           "books": {
             "items": {
               "$ref": "#/components/schemas/CloseBook"
@@ -23202,6 +23393,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "grace_days",
           "books",
           "account_count",
           "person_count",
@@ -23213,14 +23405,26 @@
         "properties": {
           "state": {
             "type": "string",
-            "const": "closing",
+            "const": "pending",
             "title": "State"
+          },
+          "close_request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Close Request Id"
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Due At"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "state"
+          "state",
+          "close_request_id",
+          "due_at"
         ],
         "title": "ClosingStarted"
       },

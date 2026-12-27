@@ -51,14 +51,15 @@
       <span class="copy">
         <span><span class="name">{{ user.username }}{% if mine %}<span class="tag">我</span>{% endif %}</span>
         <span class="sub">{% if managed %}{{ role_labels['server_owner'] if 'server_owner' in summary.roles else role_labels['service_admin'] if 'service_admin' in summary.roles else role_labels['recovery_admin'] }}{% if summary.roles|length > 1 %} · {{ summary.roles|length }} 项权限{% endif %}{% else %}普通用户{% endif %}</span></span>
-        <span class="value">{% if closing %}{{ '已注销' if user.closed_at else '正在注销' }}{% elif not user.enabled %}<span class="red">已停用</span>{% elif summary and summary.last_sync %}{{ stamp(summary.last_sync) }}{% else %}尚未同步{% endif %}</span>
+        <span class="value">{% if closing %}{{ '已注销' if user.closed_at else '等待注销' if user.close_due_at else '正在注销' }}{% elif not user.enabled %}<span class="red">已停用</span>{% elif summary and summary.last_sync %}{{ stamp(summary.last_sync) }}{% else %}尚未同步{% endif %}</span>
         {{ symbol('right') }}
       </span>
     </summary>
     <div class="sheet-body">
       <dl class="info">
         <div><dt>账号编号</dt><dd>{{ user.id }}</dd></div>
-        <div><dt>状态</dt><dd>{{ '已注销' if user.closed_at else '正在注销' if closing else '已启用' if user.enabled else '已停用' }}</dd></div>
+        <div><dt>状态</dt><dd>{{ '已注销' if user.closed_at else '等待注销' if user.close_due_at else '正在注销' if closing else '已启用' if user.enabled else '已停用' }}</dd></div>
+        {% if user.close_due_at %}<div><dt>到期清理</dt><dd>{{ stamp(user.close_due_at,true) }}<small class="sub">此前本人可用密码撤销</small></dd></div>{% endif %}
         {% if managed %}<div><dt>管理角色</dt><dd>{% for role in summary.roles %}{{ role_labels[role] }}{{ ' · ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
         <div><dt>注册时间</dt><dd>{{ stamp(user.created_at,true) }}</dd></div>
         {% if summary %}

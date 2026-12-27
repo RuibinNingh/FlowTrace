@@ -18,7 +18,13 @@ class User(Base):
     enabled: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     closing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    close_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    close_request_id: Mapped[UUID | None]
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def erasure_started(self) -> bool:
+        return self.closing_at is not None and self.close_request_id is None
 
 
 class AdminRole(Base):

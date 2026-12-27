@@ -61,6 +61,17 @@ parse文件最大5MiB，精确POST multipart总正文最大5MiB+64KiB；其他�
 
 `book-equal-v1` 提供邀请预览、列表、撤回，以及移出和邀请的第二人审批。发出邀请返回 `waiting`，旧的直接移出返回 `book_approval_required`。`people-v1` 提供 `GET /people` 和本人 `/persons`，人物写入携带 `operation_id`。
 
-`bill-attribution-v1` 提供 `GET /books/{id}/attributions` 从 UUID 游标补取已迁移账单的归属，`PATCH /books/{id}/me` 更新本人代记和编辑偏好。归属冲突返回 `bill_not_yours` 与 `part`。
+`bill-attribution-v1` 提供 `GET /books/{id}/attributions` 从 UUID 游标补取已迁移账单的归属，`PATCH /books/{id}/me` 更新本人代记和编辑偏好。使用 `POST /sync/push?answers=2` 时，归属冲突返回 `bill_not_yours` 与 `part`。缺省兼容行为见[同步契约](sync-v1.md)。
 
 `book-leave-v1` 提供 `GET /books/{id}/leave/preview` 查看影响、`POST /books/{id}/leave` 回归个人账本或经密码勾销，以及 `GET /books/{id}/departures/{did}/bills` 按 UUID 游标读取历史快照。退出异步处理时返回 HTTP 202 和 `state: running`，快照只对当前在册成员可见。将 `next` 原样作为下一页的 `after`。处理中可返回当前已完成的快照，待人员信息中的退出状态变为 `done` 再取完剩余页。
+
+## 人情、注销与账本动态
+
+以下路径沿用 `/api/v1` 前缀和普通应用会话。请求字段见 [OpenAPI](openapi.json)。
+
+- `favors-v1` 通过 `GET /favors?after=0&limit=1000` 按个人修订号增量读取，下一页用 `next`，取完记录 `revision`。用 `POST /favors` 创建，`PATCH` 或 `DELETE /favors/{id}` 修改或删除，均需 `operation_id`。上限 5,000 条有效记录。失去关联账单访问权后保留人情内容，返回的 `bill_id` 为空，包括请求重放。关联账单变化本身不推进人情修订号。
+- `POST /persons/{id}/link` 生成七天有效的一次性码，`DELETE` 撤回未使用的码。用 `POST /person-links/preview` 预览，`POST /person-links/accept` 接受。接受者可用 `GET /person-links` 查看已同意的关联，再用 `DELETE /person-links/{link_id}` 解除。
+- `account-close-v1` 通过 `GET /users/me/close` 预览（含 `grace_days`），`POST /users/me/close` 校验本人密码和登录名。`account-close-grace-v1` 下返回 HTTP 202、`state: pending`、`close_request_id` 和 `due_at`。立即撤销所有会话和密钥，30 天内不搬账、不删资料。最后一位服务器所有者或可恢复管理员受保护。
+- 等待期内用正确密码 `POST /auth/login` 返回 409 `account_close_pending`，`error.details` 含 `close_request_id`、`due_at`，不签发会话。用户确认后以 `username`、`password` 和本次 `close_request_id` 调用 `POST /auth/cancel-close`，成功 204，需重新登录。错密码、过期或申请不匹配不能撤销。到期后异步注销，共享快照保留原备注，本机账不清。
+- `book-activity-v1` 通过 `GET /books/{id}/activities?limit=50` 取最新动态，用 `before` 传入上页的 `next`，最多每页 100 条。仅当前在册成员可读。人物名字按本账本现存账单引用过滤。`can_restore` 根据当前权限与原账单状态判断。
+- `POST /books/{id}/deleted-bills/{bill_id}/restore` 按权限恢复可支持的误删账单，返回新编号 `bill_id` 和 `replayed`。同一原账单只创建一次，重放也检查当前写权。退款、报销、余额调整和退出快照不支持恢复。

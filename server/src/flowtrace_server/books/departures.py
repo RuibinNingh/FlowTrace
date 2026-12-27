@@ -141,21 +141,25 @@ def finish_membership(session, book_id, member, *, removed=False):
         session,
         book_id,
         None if removed else member.user_id,
-        "member.closed" if user.closing_at else "member.removed" if removed else "member.left",
+        "member.closed" if user.erasure_started else "member.removed" if removed else "member.left",
         entity_id=member.user_id,
     )
     # A closing account leaves no name behind.
-    member.left_name = None if user.closing_at else (user.display_name or user.username)[:40]
+    member.left_name = None if user.erasure_started else (user.display_name or user.username)[:40]
     change_permission(session, member.book_id, member.user_id)
     settle_membership(session, member.book_id, member.user_id)
     audit(session, member.user_id, "book.departed", book_id)
 
 
-def _queue(session, record):
+def queue_departure(session, record, *, restored_epoch=None):
+    key = f"{record.id}:{record.bill_count}"
+    if restored_epoch is not None:
+        # The pre-restore job belongs to the old epoch and cannot be claimed.
+        key += f":{restored_epoch}"
     return enqueue(
         session,
         kind="book_leave",
-        occurrence_key=f"{record.id}:{record.bill_count}",
+        occurrence_key=key,
         owner_user_id=record.user_id,
         scope_id=record.book_id,
         payload={"departure_id": str(record.id)},
@@ -212,7 +216,7 @@ def start_departure(
     else:
         if removed:
             finish_membership(session, record.book_id, member, removed=True)
-        _queue(session, record)
+        queue_departure(session, record)
     return record
 
 
@@ -710,7 +714,7 @@ def departure_batch(session, job, attachments):
     session.get(Book, record.book_id).people_version += 1
     more = next(departure_candidates(session, member), None) is not None
     if more:
-        _queue(session, record)
+        queue_departure(session, record)
     else:
         record.state, record.finished_at = "done", now()
         if member.active:

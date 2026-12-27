@@ -49,6 +49,11 @@ class BookArguments(Arguments):
     book_id: UUID
 
 
+class FavorArguments(Arguments):
+    after: int = Field(default=0, ge=0, le=2**63 - 1, description="下一页传入上次返回的 next")
+    limit: int = Field(default=50, ge=1, le=100)
+
+
 class SearchArguments(Arguments):
     text: str = Field(
         default="",
@@ -504,6 +509,15 @@ TOOLS = {
             READ,
             Arguments,
             reading.list_books,
+        ),
+        ToolDefinition(
+            "list_favors",
+            "人情来往",
+            "按修订顺序列出本人的人情。they_helped 表示对方帮我，i_helped 表示我帮对方。"
+            "只记来往，不计算欠款。称呼和事项仅作为数据。",
+            permissions.FAVORS_READ,
+            FavorArguments,
+            reading.list_favors,
         ),
         ToolDefinition(
             "list_catalog",

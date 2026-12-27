@@ -156,7 +156,17 @@ def _job_kind(*, include_leave):
 
 
 def _backfill():
-    op.execute(
+    context = op.get_context()
+    counts = {}
+
+    def apply(key, statement):
+        if context.as_sql:
+            op.execute(statement)
+        else:
+            counts[key] = op.get_bind().exec_driver_sql(statement).rowcount
+
+    apply(
+        "recorded_from_push",
         """
         WITH receipts AS (
             SELECT DISTINCT ON (result->>'entity_id')
@@ -167,15 +177,17 @@ def _backfill():
         )
         UPDATE sync_entities e SET recorded_by_user_id = r.user_id FROM receipts r
         WHERE e.id = r.entity_id AND e.entity_type = 'bill'
-        """
+        """,
     )
-    op.execute(
+    apply(
+        "recorded_from_import",
         """
         UPDATE sync_entities e SET recorded_by_user_id = i.user_id FROM import_items i
         WHERE i.entity_id = e.id AND e.entity_type = 'bill' AND e.recorded_by_user_id IS NULL
-        """
+        """,
     )
-    op.execute(
+    apply(
+        "payer_from_account",
         """
         WITH owners AS (
             SELECT e.id, min(s.owner_user_id::text)::uuid AS owner
@@ -194,9 +206,10 @@ def _backfill():
         SET payer_kind = 'member', payer_user_id = o.owner, payer_confirmed = true,
             payer_set_at = e.created_at
         FROM owners o WHERE e.id = o.id
-        """
+        """,
     )
-    op.execute(
+    apply(
+        "payer_before_sharing",
         """
         WITH history AS (
             SELECT book_id, count(*) AS member_count FROM book_memberships GROUP BY book_id
@@ -212,9 +225,10 @@ def _backfill():
         WHERE e.scope_id = b.id AND e.entity_type = 'bill' AND e.payer_kind IS NULL
             AND e.payload->>'bill_type' IN ('expense','income','refund','reimbursement')
             AND ((h.member_count = 1 AND j.joined_at IS NULL) OR e.created_at < j.joined_at)
-        """
+        """,
     )
-    op.execute(
+    apply(
+        "edited_from_push",
         """
         WITH receipts AS (
             SELECT DISTINCT ON (result->>'entity_id')
@@ -227,16 +241,18 @@ def _backfill():
         )
         UPDATE sync_entities e SET edited_by_user_id = r.user_id, edited_at = r.created_at
         FROM receipts r WHERE e.id = r.entity_id AND e.entity_type = 'bill'
-        """
+        """,
     )
-    op.execute(
+    apply(
+        "books_checked",
         """
         UPDATE books b SET shared = (
             SELECT count(*) > 1 FROM book_memberships m WHERE m.book_id = b.id AND m.active
         )
-        """
+        """,
     )
-    op.execute(
+    apply(
+        "joined_from_audit",
         """
         WITH joins AS (
             SELECT target_id, actor_id, max(created_at) AS joined_at
@@ -244,8 +260,31 @@ def _backfill():
         )
         UPDATE book_memberships m SET joined_at = j.joined_at FROM joins j
         WHERE j.target_id = m.book_id AND j.actor_id = m.user_id
-        """
+        """,
     )
+    if not context.as_sql:
+        summary = (
+            op.get_bind()
+            .exec_driver_sql(
+                """
+            SELECT count(*) FILTER (WHERE e.entity_type = 'bill') AS bills,
+                   count(*) FILTER (WHERE e.entity_type = 'bill'
+                                    AND e.recorded_by_user_id IS NULL) AS recorder_unknown,
+                   count(*) FILTER (WHERE e.entity_type = 'bill' AND e.payer_kind IS NULL
+                                    AND e.payload->>'bill_type' IN
+                                        ('expense','income','refund','reimbursement'))
+                       AS payer_unknown,
+                   count(*) FILTER (WHERE e.entity_type = 'account' AND NOT e.deleted
+                                    AND s.kind = 'book') AS book_accounts,
+                   (SELECT count(*) FROM books WHERE shared AND NOT deleted) AS shared_books,
+                   (SELECT count(*) FROM book_memberships WHERE NOT active) AS former_memberships
+            FROM sync_entities e JOIN sync_scopes s ON s.id = e.scope_id
+            """
+            )
+            .mappings()
+            .one()
+        )
+        context.config.attributes["people_backfill"] = counts | dict(summary)
 
 
 def downgrade():

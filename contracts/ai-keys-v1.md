@@ -19,14 +19,15 @@
 
 ## 权限
 
-`bills.read`、`assets.read`、`bills.write`、`catalog.write`、`delete`、`assets.write`、`books.manage`、`members.manage`、`data.transfer` 都可以授予。客户端按响应中的 `available_permissions` 显示选项。
+`bills.read`、`assets.read`、`bills.write`、`catalog.write`、`delete`、`assets.write`、`books.manage`、`members.manage`、`data.transfer`、`favors.read` 都可以授予。客户端按响应中的 `available_permissions` 显示选项。
 
 - 每把密钥都必须有 `bills.read`。
 - `delete` 需要至少一项修改权限；`assets.write` 需要 `assets.read`。
 - 密钥保存明确的权限清单，以后新增权限时不会自动获得。
 - 要么选择全部账本（包括以后新建的），要么列出 1 到 100 个自己能看到的账本。账本不存在和无权访问返回相同的错误。
 - 新建账本需要密钥覆盖全部账本。移动账单只需 `books.manage`，删除空账本不需要 `delete`。
-- 全部权限加全部账本是完全访问，创建时服务端校验登录密码。
+- 全部账本加原九项权限即须验证登录密码，无论是否另加 `favors.read`。旧密钥不自动获得新权限。
+- `list_favors` 仅向明确授予 `favors.read` 的密钥开放。人情独立于账本，按密钥所有人筛选，已删除的人情不返回。可传 `after`（上页 `next`）和 `limit`（1–100，默认 50）。返回 `items` 和 `next`，仅含称呼、日期、方向、事项与可选金额。没有合计、账单链接、关联账号、写入、删除和导出工具。
 
 ## 写入与撤销
 

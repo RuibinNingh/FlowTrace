@@ -23,12 +23,20 @@ from flowtrace_server.books.departures import (
 from flowtrace_server.books.membership import active_members
 from flowtrace_server.books.models import Book, BookMembership, SyncScope
 from flowtrace_server.imports.staging_models import ImportPublicationChunk
+from flowtrace_server.jobs.store import stamp
 from flowtrace_server.sync.attribution import account_scopes
 from flowtrace_server.sync.canonical import content_hash
 from flowtrace_server.sync.common import lock_scopes, write_changes
 from flowtrace_server.sync.models import LedgerEntry, SyncChange, SyncEntity
 
-from .closing import queue_step, register_closed
+from .closing import (
+    begin_close,
+    cancelled_register,
+    queue_grace,
+    queue_step,
+    register_closed,
+    withdraw_request,
+)
 from .models import BookDeparture, Person, PersonLink
 from .service import bump_persons
 
@@ -40,13 +48,25 @@ PHASES = ("leave", "clean", "erase", "personal", "record")
 
 def close_step(session, job, data_directory):
     payload = job.payload
+    user = session.get(User, job.owner_user_id)
+    if payload.get("phase") == "grace":
+        if not user.close_request_id or payload.get("request") != str(user.close_request_id):
+            return {"code": "close_request_obsolete"}
+        if user.close_request_id in cancelled_register(data_directory):
+            withdraw_request(session, user)
+            return {"code": "close_withdrawn"}
+        if stamp(session) < user.close_due_at:
+            # Even an early manual retry cannot shorten the grace period.
+            queue_grace(session, user)
+            return {"code": "close_waiting"}
+        begin_close(session, user)
+        return {"code": "account_close_progress"}
     if (
         not {"run", "step", "phase"} <= set(payload) <= {"run", "step", "phase", "after", "waited"}
         or payload["phase"] not in PHASES
     ):
         raise ApiError("job_payload_invalid", 422)
-    user = session.get(User, job.owner_user_id)
-    if user.closing_at is None:
+    if not user.erasure_started:
         raise ApiError("job_payload_invalid", 422)
     following = _STEPS[payload["phase"]](session, user, payload, data_directory)
     if following is None:

@@ -15,6 +15,7 @@ def migrate(connection, action, revision):
     config = migration_config()
     config.attributes["connection"] = connection
     getattr(command, action)(config, revision)
+    return config.attributes.get("people_backfill")
 
 
 def test_backfill_keeps_financial_content_and_frozen_events(postgres_engine):
@@ -36,7 +37,9 @@ def test_backfill_keeps_financial_content_and_frozen_events(postgres_engine):
         frozen = connection.execute(changes, {"bill": bill_id}).all()
         migrate(connection, "downgrade", "0021_ai_changes")
         assert connection.execute(saved, keys).all() == before
-        migrate(connection, "upgrade", "head")
+        counts = migrate(connection, "upgrade", "head")
+        assert counts["recorded_from_push"] >= 1 and counts["payer_from_account"] >= 1
+        assert all(type(count) is int and count >= 0 for count in counts.values())
         assert connection.execute(saved, keys).all() == before
         assert connection.execute(changes, {"bill": bill_id}).all() == frozen
     assert check_database(postgres_engine)
@@ -76,7 +79,9 @@ def test_preupgrade_import_can_be_undone_and_reimported_with_attribution(postgre
 
     with postgres_engine.begin() as connection:
         migrate(connection, "downgrade", "0021_ai_changes")
-        migrate(connection, "upgrade", "head")
+        counts = migrate(connection, "upgrade", "head")
+        assert counts["recorded_from_import"] >= 1 and counts["payer_unknown"] >= 1
+        assert counts["shared_books"] >= 1
     batch = UUID(imported.batch_id)
     with Session(postgres_engine) as session:
         row = session.get(SyncEntity, UUID(first))

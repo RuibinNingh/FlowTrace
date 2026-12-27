@@ -3,19 +3,21 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import now
 from flowtrace_server.sync import reader
 from flowtrace_server.sync.canonical import content_hash
-from flowtrace_server.sync.models import SyncSnapshot
+from flowtrace_server.sync.models import SyncEntity, SyncSnapshot
+from flowtrace_server.sync.projections import public_bill
 from flowtrace_server.sync.reader import create_snapshot, pull, snapshot_page, snapshot_status
 from flowtrace_server.sync.responses import PullResponse, SnapshotPageResponse, SnapshotStatus
 from flowtrace_server.sync.schemas import PullRequest, SnapshotPageRequest, SnapshotRequest
 
-from .helpers import actor, epoch, expense, operation, push, revoke, share
+from .helpers import account, actor, epoch, expense, operation, push, revoke, share
+from .test_receipt_tracking import receipt
 
 pytestmark = pytest.mark.postgres
 
@@ -72,6 +74,54 @@ def test_pull_immutable_pages_final_checkpoint_and_permission_binding(actors, po
     with Session(postgres_engine) as session:
         with pytest.raises(ApiError):
             pull(session, bob.principal, continuation)
+
+
+def test_snapshot_batches_private_links_and_cross_book_receipts(actors, postgres_engine):
+    alice, bob, other = actors
+    share(postgres_engine, alice, bob)
+    share(postgres_engine, other, alice)
+    private = account(postgres_engine, alice)
+    bills = [
+        operation(alice.book_id, "bill", expense(alice.book_id, private, amount="900"))
+        for _ in range(24)
+    ]
+    assert all(row["status"] == "applied" for row in push(postgres_engine, alice, bills))
+    first = bills[0]["entity_id"]
+    for command in (
+        receipt(alice, first, amount="30"),
+        receipt(other, first, amount="70"),
+        receipt(other, first, amount="120", kind="reimbursement"),
+    ):
+        assert push(postgres_engine, alice, command)[0]["status"] == "applied"
+    with Session(postgres_engine) as session:
+        reference = public_bill(session, session.get(SyncEntity, UUID(first)))
+    request = snapshot_body(postgres_engine, bob).model_copy(
+        update={"scope_ids": [str(alice.book_id)]}
+    )
+    queries = []
+
+    def count_queries(conn, cursor, statement, parameters, context, executemany):
+        if "FROM sync_entities" in statement:
+            queries.append(statement)
+
+    event.listen(postgres_engine, "before_cursor_execute", count_queries)
+    try:
+        with Session(postgres_engine) as session:
+            status = create_snapshot(session, bob.principal, request)
+    finally:
+        event.remove(postgres_engine, "before_cursor_execute", count_queries)
+    assert len(queries) <= 5
+    with Session(postgres_engine) as session:
+        page = snapshot_page(
+            session,
+            bob.principal,
+            UUID(status["snapshot_id"]),
+            page_body(bob, status["first_page_token"]),
+        )
+    data = next(row["data"] for row in page["items"] if row["entity_id"] == first)
+    assert data == reference
+    assert data["source_summary"]["remaining_source_minor"] == "680"
+    assert str(private) not in str(page) and str(other.book_id) not in str(page)
 
 
 def test_snapshot_manifest_pages_are_complete_frozen_and_hashable(actors, postgres_engine):

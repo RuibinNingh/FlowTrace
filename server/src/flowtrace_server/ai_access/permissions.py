@@ -9,6 +9,7 @@ ASSETS_WRITE = "assets.write"
 BOOKS_MANAGE = "books.manage"
 MEMBERS_MANAGE = "members.manage"
 DATA_TRANSFER = "data.transfer"
+FAVORS_READ = "favors.read"
 
 # In display order.
 ALL_PERMISSIONS = (
@@ -21,6 +22,7 @@ ALL_PERMISSIONS = (
     BOOKS_MANAGE,
     MEMBERS_MANAGE,
     DATA_TRANSFER,
+    FAVORS_READ,
 )
 
 
@@ -37,4 +39,6 @@ def is_coherent(permissions: frozenset[str]) -> bool:
 
 
 def is_full_access(permissions: frozenset[str], all_books: bool) -> bool:
-    return all_books and permissions == frozenset(ALL_PERMISSIONS)
+    # Older clients can still request every ledger permission. Adding an
+    # optional private read must not remove their password requirement.
+    return all_books and (set(ALL_PERMISSIONS) - {FAVORS_READ}) <= permissions

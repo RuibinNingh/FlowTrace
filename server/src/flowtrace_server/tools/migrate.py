@@ -1,6 +1,8 @@
 """Explicit migration command included in the wheel; never runs during API startup."""
 
 import argparse
+import json
+from time import monotonic
 
 from alembic import command
 
@@ -15,7 +17,11 @@ def main() -> None:
     config = migration_config()
     try:
         if args.action == "upgrade":
+            started = monotonic()
             command.upgrade(config, "head")
+            if counts := config.attributes.get("people_backfill"):
+                counts["upgrade_ms"] = round((monotonic() - started) * 1000)
+                print("people_backfill=" + json.dumps(counts, sort_keys=True))
         else:
             from flowtrace_server.persistence.database import check_database
 

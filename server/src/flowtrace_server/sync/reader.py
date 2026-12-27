@@ -34,7 +34,7 @@ from .common import (
     visible_scopes,
 )
 from .models import PullPage, PullSession, SnapshotPage, SyncChange, SyncEntity, SyncSnapshot
-from .projections import account_links, entity_event, event_dict
+from .projections import account_links, entity_event, event_dict, snapshot_facts
 
 
 def _authorized_vector(session, principal, requested=None):
@@ -304,11 +304,16 @@ def _snapshot_items(session, principal, scopes, identifiers):
         .where(SyncEntity.scope_id.in_(identifiers), SyncEntity.deleted.is_(False))
         .order_by(SyncEntity.scope_id, SyncEntity.entity_type, SyncEntity.id)
         .limit(MAX_SNAPSHOT_ITEMS + 1)
-    )
+    ).all()
+    if len(entities) > MAX_SNAPSHOT_ITEMS:
+        raise ApiError("snapshot_limit", 413)
+    facts = snapshot_facts(session, entities)
     for entity in entities:
         items.append(
             event_dict(
-                entity_event(session, entity), scopes[entity.scope_id].revision, len(items) % 200
+                entity_event(session, entity, facts=facts),
+                scopes[entity.scope_id].revision,
+                len(items) % 200,
             )
         )
         if len(items) > MAX_SNAPSHOT_ITEMS or monotonic() - started > MATERIALIZE_SECONDS:

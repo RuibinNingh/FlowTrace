@@ -23,7 +23,7 @@ from flowtrace_server.people.models import BookRequest
 from flowtrace_server.sync.models import LedgerEntry, SyncEntity
 
 pytestmark = pytest.mark.postgres
-READ, ASSETS, BILLS, CATALOG, DELETE, ACCOUNTS, BOOKS, MEMBERS, DATA = ALL_PERMISSIONS
+READ, ASSETS, BILLS, CATALOG, DELETE, ACCOUNTS, BOOKS, MEMBERS, DATA, FAVORS = ALL_PERMISSIONS
 ROLES = ("owner", "editor", "viewer", "former", "excluded")
 OWNER, EDIT, VIEW = {"owner"}, {"owner", "editor"}, {"owner", "editor", "viewer"}
 ANY = set(ROLES)  # Concerns only what belongs to the user.
@@ -45,6 +45,7 @@ def reads(tool, needed, roles, arguments=lambda w: {}):
 
 CASES = [
     reads("list_books", {READ}, ANY),
+    reads("list_favors", {FAVORS}, ANY),
     reads("list_catalog", {READ}, VIEW, lambda w: {"book_id": w["book"]}),
     reads("search_bills", {READ}, VIEW, lambda w: {"book_ids": [w["book"]]}),
     reads("get_bill", {READ}, VIEW, lambda w: {"bill_id": w["bill"]}),

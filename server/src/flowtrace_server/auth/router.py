@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from flowtrace_server.api.schemas import StrictModel
+from flowtrace_server.api.schemas import ErrorResponse, StrictModel
 from flowtrace_server.auth.dependencies import (
     CLIENT_PURPOSES,
     authenticated_request,
@@ -117,7 +117,12 @@ def registration(
     return web_result(request, response, tokens) if body.client_kind == "web" else tokens
 
 
-@router.post("/auth/login", response_model=LoginTokens, response_model_exclude_none=True)
+@router.post(
+    "/auth/login",
+    response_model=LoginTokens,
+    response_model_exclude_none=True,
+    responses={409: {"model": ErrorResponse, "description": "account_close_pending"}},
+)
 def login(
     body: LoginInput, request: Request, response: Response, session: Session = Depends(get_session)
 ):

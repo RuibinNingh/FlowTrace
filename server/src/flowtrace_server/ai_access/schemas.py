@@ -16,12 +16,13 @@ Permission = Literal[
     "books.manage",
     "members.manage",
     "data.transfer",
+    "favors.read",
 ]
 
 
 class AiKeyInput(StrictModel):
     name: str = Field(min_length=1, max_length=60)
-    permissions: list[Permission] = Field(min_length=1, max_length=9)
+    permissions: list[Permission] = Field(min_length=1, max_length=10)
     all_books: bool = False
     book_ids: list[UUID] = Field(default=[], max_length=100)
     days: Literal[30, 90, 365] = 90

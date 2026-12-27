@@ -12,6 +12,17 @@ class ApiError(Exception):
         self.status = status
 
 
+class ClosePending(ApiError):
+    """Disclosed only after successful password verification."""
+
+    def __init__(self, user):
+        super().__init__("account_close_pending", 409)
+        self.details = {
+            "close_request_id": str(user.close_request_id),
+            "due_at": user.close_due_at.isoformat(),
+        }
+
+
 class CategoryConflict(ApiError):
     """Only raised for an existing category in an authorized, writable book."""
 
@@ -21,6 +32,8 @@ class CategoryConflict(ApiError):
 
 
 PEOPLE_ERRORS = {
+    "account_close_pending": "账号正在等待注销，可在到期前撤销申请",
+    "close_request_invalid": "这次注销申请已失效",
     "avatar_too_large": "头像太大，请裁剪后再试",
     "book_approval_required": "需要另一位成员同意",
     "book_has_members": "还有其他成员在这本账里",
@@ -51,4 +64,5 @@ async def api_error_handler(request: Request, exc: ApiError):
         exc.code,
         PEOPLE_ERRORS.get(exc.code) or messages.get(exc.status, "请求无法完成"),
         category_id=str(exc.category_id) if isinstance(exc, CategoryConflict) else None,
+        close_details=exc.details if isinstance(exc, ClosePending) else None,
     )

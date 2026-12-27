@@ -73,3 +73,7 @@ create 仅当 UUID 未被使用；update/delete 要求 base_revision 匹配。`r
 ## 账单归属和人员通知
 
 账单写入可携带 `payer`，接受 `member` 加 `user_id`、`person` 加 `person_id`，或 `unknown`，缺省在更新时保留既有归属。归属有独立的列，账单正文、导入来源哈希及已生成同步页保持兼容。公开投影外层可新增 `attribution`，携带付款人与接手状态、写入时间、记录人、编辑人和对应时间。人员、资料或人物变化也会推进通知令牌。旧账使用按账本分页的归属接口补齐。
+
+推送查询参数 `answers` 缺省为 1。对已生成的拒绝回执，旧版响应将 `bill_not_yours`、`book_leaving`、`payer.invalid`、`payer.not_allowed` 和 `payer.account_mismatch` 映射为 `revision_conflict`（409），以便用户放弃修改。传入 `answers=2` 可读取原错误与可用的 `part`。该参数不参与操作哈希，不改存储的回执。
+
+新建快照以同一事务内的可见支出为范围，跨账本回款只提供源币汇总。单笔读取与批量快照共用公开投影。账号注销需要清除私人内容时，相关作用域权限版本前进，旧下载页失效，客户端按既有撤权流程重新获取。

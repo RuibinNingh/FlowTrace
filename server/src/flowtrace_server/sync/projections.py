@@ -1,9 +1,10 @@
 """Immutable least-privilege projections shared by changes and snapshots."""
 
 from copy import deepcopy
+from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from flowtrace_server.books.models import SyncScope
@@ -64,20 +65,80 @@ def allocated_to(session: Session, source_id: UUID, *, exclude: UUID | None = No
     return checked_minor(sum(allocated_by_type(session, source_id, exclude=exclude).values()))
 
 
-def public_bill(session: Session, entity: SyncEntity) -> dict:
+@dataclass(frozen=True)
+class SnapshotFacts:
+    private_owners: dict[UUID, UUID | None]
+    allocations: dict[UUID, dict[str, int]]
+
+
+def snapshot_facts(session: Session, entities: list[SyncEntity]) -> SnapshotFacts:
+    """Read only the references needed by this snapshot, in its repeatable-read transaction."""
+    accounts, expenses = set(), []
+    for entity in entities:
+        if entity.entity_type == "bill":
+            accounts.update(account_links(entity.payload).values())
+            if entity.payload["bill_type"] == "expense":
+                expenses.append(entity.id)
+    owners, totals = {}, {}
+    if accounts:
+        owners.update(
+            session.execute(
+                text(
+                    "SELECT a.id, s.owner_user_id FROM sync_entities a "
+                    "JOIN sync_scopes s ON s.id = a.scope_id "
+                    "WHERE a.id = ANY(:accounts) AND s.kind = 'user'"
+                ),
+                {"accounts": list(accounts)},
+            ).all()
+        )
+    if expenses:
+        # A refund may live in a different book. Project its amount against the
+        # visible source only, without loading its book, note or account.
+        for source, kind, amount in session.execute(
+            text(
+                """
+                SELECT (a->>'source_bill_id')::uuid, r.payload->>'bill_type',
+                       sum((a->>'source_amount_minor')::bigint)
+                FROM sync_entities r
+                CROSS JOIN LATERAL jsonb_array_elements(r.payload->'allocations') a
+                WHERE r.entity_type = 'bill' AND NOT r.deleted
+                  AND r.payload->>'bill_type' IN ('refund', 'reimbursement')
+                  AND (a->>'source_bill_id')::uuid = ANY(:expenses)
+                GROUP BY 1, 2
+                """
+            ),
+            {"expenses": expenses},
+        ):
+            totals.setdefault(source, {"refund": 0, "reimbursement": 0})[kind] = checked_minor(
+                int(amount)
+            )
+    return SnapshotFacts(owners, totals)
+
+
+def public_bill(
+    session: Session, entity: SyncEntity, *, facts: SnapshotFacts | None = None
+) -> dict:
     payload = deepcopy(entity.payload)
     payload.pop("preserve_hidden_financial_links", None)
     hidden, payers = [], set()
     for field, account_id in account_links(payload).items():
-        account = session.get(SyncEntity, account_id)
-        scope = session.get(SyncScope, account.scope_id) if account else None
-        if scope is not None and scope.kind == "user":
-            hidden.append(field)
-            payers.add(str(scope.owner_user_id))
-            if field == "fee.account_id":
-                payload["fee"]["account_id"] = None
-            else:
-                payload[field] = None
+        if facts is None:
+            account = session.get(SyncEntity, account_id)
+            scope = session.get(SyncScope, account.scope_id) if account else None
+            if scope is None or scope.kind != "user":
+                continue
+            owner = scope.owner_user_id
+        else:
+            if account_id not in facts.private_owners:
+                continue
+            owner = facts.private_owners[account_id]
+        hidden.append(field)
+        if owner is not None:
+            payers.add(str(owner))
+        if field == "fee.account_id":
+            payload["fee"]["account_id"] = None
+        else:
+            payload[field] = None
     allocations, redacted = [], 0
     for item in payload["allocations"]:
         source = session.get(SyncEntity, UUID(item["source_bill_id"]))
@@ -88,7 +149,11 @@ def public_bill(session: Session, entity: SyncEntity) -> dict:
     payload["allocations"] = allocations
     remaining, summary = None, None
     if payload["bill_type"] == "expense":
-        allocated = allocated_by_type(session, entity.id)
+        allocated = (
+            allocated_by_type(session, entity.id)
+            if facts is None
+            else facts.allocations.get(entity.id, {"refund": 0, "reimbursement": 0})
+        )
         refunded, reimbursed = allocated["refund"], allocated["reimbursement"]
         remaining = str(
             checked_minor(parse_minor(payload["money"]["amount_minor"]) - refunded - reimbursed)
@@ -171,9 +236,11 @@ def private_finance(session: Session, entity: SyncEntity, user_id: UUID) -> dict
     return BillPrivateFinance.model_validate(data).model_dump()
 
 
-def entity_data(session: Session, entity: SyncEntity) -> dict:
+def entity_data(
+    session: Session, entity: SyncEntity, *, facts: SnapshotFacts | None = None
+) -> dict:
     if entity.entity_type == "bill":
-        return public_bill(session, entity)
+        return public_bill(session, entity, facts=facts)
     payload = (
         management_payload(entity.entity_type, entity.payload)
         if entity.entity_type in MANAGEMENT_NEW_FIELDS
@@ -185,14 +252,16 @@ def entity_data(session: Session, entity: SyncEntity) -> dict:
     return data
 
 
-def entity_event(session: Session, entity: SyncEntity) -> PendingEvent:
+def entity_event(
+    session: Session, entity: SyncEntity, *, facts: SnapshotFacts | None = None
+) -> PendingEvent:
     return PendingEvent(
         entity.scope_id,
         entity.entity_type,
         entity.id,
         entity.revision,
         entity.deleted,
-        None if entity.deleted else entity_data(session, entity),
+        None if entity.deleted else entity_data(session, entity, facts=facts),
     )
 
 

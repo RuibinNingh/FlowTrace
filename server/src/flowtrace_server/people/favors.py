@@ -10,6 +10,7 @@ from flowtrace_server.admin.service import audit
 from flowtrace_server.auth.dependencies import authenticated_request, get_session
 from flowtrace_server.auth.errors import ApiError
 from flowtrace_server.auth.service import assert_active_principal, now
+from flowtrace_server.books.models import Book, BookMembership
 from flowtrace_server.persistence.mutation import mutation_hash
 from flowtrace_server.sync.common import (
     CommandRejected,
@@ -17,6 +18,7 @@ from flowtrace_server.sync.common import (
     run_transaction,
     visible_entity,
 )
+from flowtrace_server.sync.models import SyncEntity
 
 from .models import Favor, Person, PersonState
 from .schemas import FavorCreate, FavorInfo, FavorPage, FavorPatch, FavorResult, PersonMutation
@@ -48,6 +50,35 @@ def favor_info(row):
         },
         "bill_id": row.bill_id,
     }
+
+
+def _visible_links(session, actor, items):
+    """A favour remains private to its author even if the linked bill moves away."""
+    ids = {UUID(str(item["bill_id"])) for item in items if item.get("bill_id")}
+    if not ids:
+        return items
+    visible = {
+        str(identifier)
+        for identifier in session.scalars(
+            select(SyncEntity.id)
+            .join(Book, Book.id == SyncEntity.scope_id)
+            .join(BookMembership, BookMembership.book_id == Book.id)
+            .where(
+                SyncEntity.id.in_(ids),
+                SyncEntity.entity_type == "bill",
+                SyncEntity.deleted.is_(False),
+                Book.deleted.is_(False),
+                BookMembership.user_id == actor,
+                BookMembership.active.is_(True),
+            )
+        )
+    }
+    return [
+        item | {"bill_id": None}
+        if item.get("bill_id") and str(item["bill_id"]) not in visible
+        else item
+        for item in items
+    ]
 
 
 def _set_amount(row, amount):
@@ -113,8 +144,12 @@ def mutate_favor(session, principal, action, command, identifier):
             favor=FavorInfo.model_validate(favor_info(row)),
         ).model_dump(mode="json")
 
+    def project(result):
+        [item] = _visible_links(session, actor, [result["favor"]])
+        return result | {"favor": item}
+
     digest = mutation_hash("favor." + action, identifier, command)
-    return private_change(session, principal, command, digest, work)
+    return private_change(session, principal, command, digest, work, project=project)
 
 
 @router.get("", response_model=FavorPage)
@@ -140,7 +175,9 @@ def favors(
         )
         return {
             "revision": str(state.revision if state else 0),
-            "items": [favor_info(row) for row in rows[:limit]],
+            "items": _visible_links(
+                session, principal.user_id, [favor_info(row) for row in rows[:limit]]
+            ),
             "next": str(rows[limit - 1].revision) if len(rows) > limit else None,
         }
 

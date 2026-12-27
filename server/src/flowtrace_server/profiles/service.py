@@ -72,7 +72,7 @@ def share_book(session, viewer_id: UUID, subject_id: UUID) -> bool:
 
 
 def user_name(user):
-    if user.closing_at is not None:
+    if user.erasure_started:
         return CLOSED_NAME
     return user.display_name or user.username
 

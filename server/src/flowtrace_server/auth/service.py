@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from flowtrace_server.auth.dependencies import CLIENT_PURPOSES, Principal
-from flowtrace_server.auth.errors import ApiError
+from flowtrace_server.auth.errors import ApiError, ClosePending
 from flowtrace_server.auth.models import AdminRole, Invite, RefreshToken, User, UserSession
 from flowtrace_server.books.models import Book, BookMembership, SyncScope
 
@@ -101,7 +101,11 @@ def register(session: Session, username: str, password: str, invite_token: str) 
 def verify_password(session: Session, username: str, password: str, admin: bool = False) -> User:
     user = session.scalar(select(User).where(User.username == username).with_for_update())
     valid = PASSWORDS.verify(password, user.password_hash if user else DUMMY_HASH)
-    if user is None or not valid or not user.enabled or user.closing_at is not None:
+    if user is None or not valid or not user.enabled:
+        raise ApiError("invalid_credentials", 401)
+    if user.closing_at is not None:
+        if not admin and user.close_due_at is not None and user.close_due_at > now():
+            raise ClosePending(user)
         raise ApiError("invalid_credentials", 401)
     if admin and not roles_for(session, user.id).intersection(
         {"service_admin", "recovery_admin", "server_owner"}

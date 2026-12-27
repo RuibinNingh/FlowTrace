@@ -112,11 +112,28 @@ def service(origins=()):
     )
     stopped = Event()
 
+    def elapse():
+        """A file named ``elapse`` in the run folder ends every waiting closure."""
+        if not (run / "elapse").exists():
+            return
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "UPDATE users SET closing_at = closing_at - interval '744 hours', "
+                "close_due_at = close_due_at - interval '744 hours' "
+                "WHERE close_request_id IS NOT NULL"
+            )
+            connection.exec_driver_sql(
+                "UPDATE background_jobs SET available_at = now() "
+                "WHERE kind = 'account_close' AND status = 'pending'"
+            )
+        (run / "elapse").unlink()
+
     def work():
         worker = Worker(engine, settings)
         try:
             while not stopped.wait(0.25):
                 try:
+                    elapse()
                     worker.run_once()
                 except Exception:
                     logging.getLogger("people-live").exception("worker")

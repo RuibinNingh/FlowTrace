@@ -142,6 +142,8 @@ def test_invalid_requests_create_nothing(case, changes, status, code):
 
 
 def test_full_access_needs_the_current_password(case):
+    legacy = [p for p in ALL_PERMISSIONS if p != "favors.read"]
+    assert case.create(permissions=legacy).status_code == 403
     everything = {"permissions": list(ALL_PERMISSIONS)}
     for password in ({}, {"password": "Wrong-password-2026"}):
         response = case.create(**everything, **password)

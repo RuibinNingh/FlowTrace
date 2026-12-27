@@ -1,7 +1,7 @@
 """Read-only answers for AI tools.
 
-Every function starts from ``authorize_scope`` or ``visible_scopes``, which apply
-both the user's current role and the key's limits. Amounts leave as decimal text.
+Ledger queries use ``authorize_scope`` or ``visible_scopes``. Private favours
+require an independent grant. Amounts leave as decimal text.
 """
 
 from datetime import timedelta
@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flowtrace_server.ai_access.permissions import FAVORS_READ
 from flowtrace_server.assets import configuration as config
 from flowtrace_server.assets.service import read_history, read_overview
 from flowtrace_server.auth.dependencies import Principal
@@ -22,7 +23,7 @@ from flowtrace_server.domain import search
 from flowtrace_server.domain.calendar_rules import business_date
 from flowtrace_server.domain.money import DomainError, Money, parse_display
 from flowtrace_server.domain.timezone_rules import instant_business_date
-from flowtrace_server.people.models import Person
+from flowtrace_server.people.models import Favor, Person
 from flowtrace_server.profiles.service import user_name
 from flowtrace_server.reports.service import read_book_report
 from flowtrace_server.sync.attribution import rights
@@ -116,6 +117,46 @@ def _accounts(session: Session, principal: Principal) -> list[SyncEntity]:
         return []
     scopes = [scope.id for scope in visible_scopes(session, principal)]
     return _ordered(_entities(session, scopes, "account"))
+
+
+def list_favors(session: Session, principal: Principal, after: int, limit: int) -> dict:
+    def read():
+        if not principal.grant or FAVORS_READ not in principal.grant.permissions:
+            raise ApiError("tool_unavailable", 403)
+        rows = session.execute(
+            select(Favor, Person.name)
+            .join(Person, Person.id == Favor.person_id)
+            .where(
+                Favor.user_id == principal.user_id,
+                Person.user_id == principal.user_id,
+                Favor.deleted.is_(False),
+                Favor.revision > after,
+            )
+            .order_by(Favor.revision, Favor.id)
+            .limit(limit + 1)
+        ).all()
+        return {
+            "items": [
+                {
+                    "person": name,
+                    "direction": row.direction,
+                    "what": row.what,
+                    "day": row.day.isoformat(),
+                    "amount": None
+                    if row.amount_minor is None
+                    else {
+                        "amount": Money(
+                            row.currency, row.currency_scale, row.amount_minor
+                        ).display(),
+                        "currency": row.currency,
+                    },
+                }
+                for row, name in rows[:limit]
+            ],
+            "next": str(rows[limit - 1][0].revision) if len(rows) > limit else None,
+        }
+
+    return _snapshot(session, principal, read)
 
 
 def list_books(session: Session, principal: Principal) -> dict:
@@ -247,7 +288,7 @@ class _Names:
         if member is None:
             return None
         user = self.session.get(User, user_id)
-        if not member.active and (user is None or user.closing_at is None):
+        if not member.active and (user is None or not user.erasure_started):
             return member.left_name
         return user_name(user) if user else None
 
