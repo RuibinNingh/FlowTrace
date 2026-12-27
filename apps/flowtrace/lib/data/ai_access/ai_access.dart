@@ -11,7 +11,8 @@ abstract final class AiPermission {
       assetsWrite = 'assets.write',
       booksManage = 'books.manage',
       membersManage = 'members.manage',
-      dataTransfer = 'data.transfer';
+      dataTransfer = 'data.transfer',
+      favorsRead = 'favors.read';
   static const all = [
     billsRead,
     assetsRead,
@@ -22,6 +23,7 @@ abstract final class AiPermission {
     booksManage,
     membersManage,
     dataTransfer,
+    favorsRead,
   ];
 
   /// `delete` only covers what one of these may already change.

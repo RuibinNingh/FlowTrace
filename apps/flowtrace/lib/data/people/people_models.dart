@@ -424,7 +424,9 @@ typedef LeavePreview = ({int count, List<({String type, Money money})> totals});
 typedef ClosingBook = ({String id, String name, bool erased, int count});
 
 /// 注销前服务器说清楚会发生什么；[blocked] 不为空时现在还不能注销。
+/// [days] 是申请以后还能反悔几天。
 typedef ClosePreview = ({
+  int days,
   List<ClosingBook> books,
   int accounts,
   int persons,

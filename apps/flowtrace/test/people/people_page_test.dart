@@ -581,6 +581,7 @@ void main() {
       expect(find.byKey(ValueKey('close-book-${MadeUp.home}')), findsOneWidget);
       expect(find.byKey(const Key('close-counting')), findsNothing);
       expect(find.textContaining('阿宁会接着记'), findsWidgets);
+      expect(find.text('30 天后删掉，之前都能反悔'), findsOneWidget);
       FtButton go() =>
           tester.widget<FtButton>(find.byKey(const Key('close-go')));
       expect(go().onPressed, isNull);

@@ -618,10 +618,10 @@ void main() {
       told = await ning.people.source!.news(deco);
       expect(told.items.first.kind, 'bill.restored');
 
-      // 注销：我的账带走，别人的钱和花销一分不动，名字也不留。
+      // 注销要等 30 天。没到期以前什么都不变，还能反悔。
       final others = (await ning.spent(), await ning.balance(purse));
       final plan = await man.people.source!.closing();
-      expect(plan.blocked, isNull);
+      expect((plan.blocked, plan.days), (null, 30));
       expect(plan.books.singleWhere((one) => one.id == deco).erased, isFalse);
       final gone = man.me; // 登出以后就不是这个编号了。
       const secret = 'a-new-password-1';
@@ -629,20 +629,63 @@ void main() {
         man.people.source!.closeAccount(username: 'aning', password: secret),
         _refused('close_name_mismatch'),
       );
-      await man.people.source!.closeAccount(
+      Future<void> leave() async {
+        final due = await man.people.source!.closeAccount(
+          username: 'xiaoman',
+          password: secret,
+        );
+        expect(due.difference(DateTime.now()).inHours, closeTo(30 * 24, 1));
+        await expectLater(
+          man.people.source!.profile(),
+          throwsA(isA<ApiFailure>()),
+        );
+      }
+
+      Future<ClosePending> pending() async {
+        try {
+          await man.identity.signIn(username: 'xiaoman', password: secret);
+        } on ClosePending catch (error) {
+          return error;
+        }
+        fail('等注销的账号登录进来了');
+      }
+
+      final mine = (await man.spent(), await man.balance(card));
+      await leave();
+      await sync([ning]);
+      expect(
+        ning.people.book(deco)!.member(gone)?.state,
+        isNot(MemberState.closed),
+      );
+      expect((await ning.spent(), await ning.balance(purse)), others);
+      final asked = await pending();
+      await man.identity.keepAccount(
         username: 'xiaoman',
         password: secret,
+        closing: asked.closing,
       );
-      await expectLater(
-        man.people.source!.profile(),
-        throwsA(isA<ApiFailure>()),
-      );
+      while (man.app.switchingSpace ||
+          man.app.space?.id != man.identity.accountSpace?.id) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(man.me, gone);
+      await sync([man, ning]);
+      expect((await man.spent(), await man.balance(card)), mine);
+
+      // 再申请一次，等到期：我的账带走，别人的钱和花销一分不动，名字也不留。
+      await leave();
+      expect((await pending()).closing, isNot(asked.closing));
+      final elapse = File('${config['run']}/elapse')..writeAsStringSync('');
+      await _until(() async => !elapse.existsSync());
       await _until(() async {
         await ning.sync();
-        return ning.people.book(deco)!.member(gone)?.state ==
-            MemberState.closed;
+        if (ning.people.book(deco)!.member(gone)?.state != MemberState.closed) {
+          return false;
+        }
+        // 退出后就显示已注销。随后清理共享历史还会让下载中的分页失效。
+        await sync([ning]);
+        return true;
       });
-      await sync([ning]);
       expect((await ning.spent(), await ning.balance(purse)), others);
       expect(await ning.sees(found), isFalse);
       expect((await ning.who()).user(gone, deco), '已注销的人');

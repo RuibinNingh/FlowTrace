@@ -171,6 +171,7 @@ final class HttpPeopleSource implements PeopleSource {
               count: row['bill_count']! as int,
             ),
         ],
+        days: data['grace_days']! as int,
         accounts: data['account_count']! as int,
         persons: data['person_count']! as int,
         blocked: data['blocked'] as String?,
@@ -179,13 +180,16 @@ final class HttpPeopleSource implements PeopleSource {
   }
 
   @override
-  Future<void> closeAccount({
+  Future<DateTime> closeAccount({
     required String username,
     required String password,
-  }) => _send('POST', '/users/me/close', {
-    'confirm_username': username,
-    'password': password,
-  });
+  }) async {
+    final data = await _send('POST', '/users/me/close', {
+      'confirm_username': username,
+      'password': password,
+    });
+    return _read(() => DateTime.parse(data['due_at']! as String));
+  }
 
   // ---------------------------------------------------------------- 我的人物
 

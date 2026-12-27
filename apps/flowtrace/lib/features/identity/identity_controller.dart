@@ -192,6 +192,39 @@ final class IdentityController extends ChangeNotifier {
     serverIdentity = identity;
   }
 
+  /// 撤销还没到期的注销申请，再照常登录。
+  Future<void> keepAccount({
+    required String username,
+    required String password,
+    required String closing,
+  }) async {
+    if (busy) throw const ApiFailure('busy', '当前操作尚未完成。');
+    final generation = ++_generation;
+    busy = true;
+    message = null;
+    _changed();
+    try {
+      _requireTransport();
+      await api.request(
+        server!,
+        'POST',
+        '/auth/cancel-close',
+        body: {
+          'username': username.trim(),
+          'password': password,
+          'close_request_id': closing,
+        },
+      );
+      _checkGeneration(generation);
+    } finally {
+      if (generation == _generation) {
+        busy = false;
+        _changed();
+      }
+    }
+    await signIn(username: username, password: password);
+  }
+
   Future<void> signIn({
     required String username,
     required String password,

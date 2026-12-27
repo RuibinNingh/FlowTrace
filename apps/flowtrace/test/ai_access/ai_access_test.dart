@@ -127,7 +127,7 @@ final class _Server {
         final body = (jsonDecode(request.body) as Map).cast<String, Object?>();
         created.add(body);
         if (loseAnswer) throw http.ClientException('lost');
-        final all = (body['permissions'] as List).length == 9;
+        final all = (body['permissions'] as List).length >= 9;
         if (all && body['all_books'] == true && body['password'] != 'right') {
           return rig.error('reauthentication_failed', 403);
         }
@@ -325,6 +325,50 @@ void main() {
   );
 
   testWidgets(
+    'an older server offers no favours and full access still asks for the password',
+    (tester) => run(tester, () async {
+      await tap(tester, find.byKey(const Key('ai-key-new')));
+      expect(
+        find.byKey(const ValueKey('ai-permission-${AiPermission.favorsRead}')),
+        findsNothing,
+      );
+      await tap(tester, find.byKey(const ValueKey('ai-preset-full')));
+      await tap(tester, find.byKey(const Key('ai-key-create')));
+      expect(find.text('这把密钥可以操作你的全部账本'), findsOneWidget);
+      expect(find.textContaining('人情'), findsNothing);
+      await tester.enterText(
+        find.byKey(const Key('ai-full-password')),
+        'right',
+      );
+      await tap(tester, find.byKey(const Key('ai-full-create')));
+      expect(
+        server.created.single['permissions'],
+        isNot(contains(AiPermission.favorsRead)),
+      );
+    }, before: () => server.grantable = AiPreset.full.permissions.toList()),
+  );
+
+  testWidgets(
+    'every permission fits a narrow screen with large text',
+    (tester) => run(tester, () async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tap(tester, find.byKey(const Key('ai-key-new')));
+      await tap(tester, find.byKey(const ValueKey('ai-preset-full')));
+      await tap(
+        tester,
+        find.byKey(const ValueKey('ai-permission-${AiPermission.favorsRead}')),
+      );
+      expect(on(tester, AiPermission.favorsRead), isFalse);
+      await tap(tester, find.byKey(const Key('ai-key-create')));
+      expect(find.text('这把密钥可以操作你的全部账本'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap(tester, find.text('取消'));
+    }),
+  );
+
+  testWidgets(
     'every permission in chosen books only is not full access',
     (tester) => run(tester, () async {
       await tap(tester, find.byKey(const Key('ai-key-new')));
@@ -416,7 +460,21 @@ void main() {
       AiPreset.of(AiPreset.full.permissions, allBooks: false),
       AiPreset.custom,
     );
-    expect(AiPreset.full.permissions, AiPermission.all.toSet());
+    // The private favours come on top; with or without them it is full access.
+    expect({
+      ...AiPreset.full.permissions,
+      AiPermission.favorsRead,
+    }, AiPermission.all.toSet());
+    for (final permissions in [
+      AiPreset.full.permissions,
+      AiPermission.all.toSet(),
+    ]) {
+      expect(AiPreset.of(permissions, allBooks: true), AiPreset.full);
+    }
+    expect(
+      AiPreset.of({'bills.read', 'favors.read'}, allBooks: true),
+      AiPreset.custom,
+    );
     expect(aiPermissionText.keys, AiPermission.all);
   });
 

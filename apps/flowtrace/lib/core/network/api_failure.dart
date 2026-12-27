@@ -1,4 +1,4 @@
-final class ApiFailure implements Exception {
+base class ApiFailure implements Exception {
   const ApiFailure(
     this.code,
     this.message, {
@@ -75,6 +75,8 @@ final class ApiFailure implements Exception {
           'favor_limit' => '记得太多了，先删掉几件不用的。',
           'name_invalid' => '名字要在 1 到 20 个字之间，不能有特殊符号。',
           'password_incorrect' => '密码不对，什么都没有动。',
+          'account_close_pending' => '这个账号申请了注销，还没到期。',
+          'close_request_invalid' => '反悔的期限过了，或者已经处理过了。请重新登录看看。',
           'close_name_mismatch' => '登录名不对，什么都没有动。',
           'last_admin_protected' ||
           'last_owner_protected' => '服务器只剩你一个管理员了，先让另一个人当管理员。',
@@ -94,4 +96,25 @@ final class ApiFailure implements Exception {
         status: status,
         requestId: sanitizedRequestId(requestId),
       );
+}
+
+/// 密码对，但这个账号正在等注销。到 [dueAt] 以前拿 [closing] 去撤销，
+/// 就能接着用。
+final class ClosePending extends ApiFailure {
+  const ClosePending(this.closing, this.dueAt, {super.requestId})
+    : super('account_close_pending', '这个账号申请了注销，还没到期。', status: 409);
+
+  /// 哪一次申请。
+  final String closing;
+  final DateTime dueAt;
+
+  static ClosePending? tryParse(Object? details, {String? requestId}) {
+    if (details is! Map) return null;
+    final closing = ApiFailure.sanitizedRequestId(details['close_request_id']);
+    final due = details['due_at'];
+    final at = due is String ? DateTime.tryParse(due) : null;
+    return closing == null || at == null
+        ? null
+        : ClosePending(closing, at, requestId: requestId);
+  }
 }

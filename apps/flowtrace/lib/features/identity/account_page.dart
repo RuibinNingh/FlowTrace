@@ -35,6 +35,9 @@ class _AccountPageState extends State<AccountPage> {
   /// 正在看的那台设备。
   String? _device;
   String? _error;
+
+  /// 刚才登录的账号正在等注销，还能反悔。
+  ClosePending? _pending;
   _Board? _board;
 
   /// 服务器会改昵称和头像时才有。
@@ -64,6 +67,7 @@ class _AccountPageState extends State<AccountPage> {
     _password.clear();
     _invite.clear();
     _error = null;
+    _pending = null;
     _form.currentState?.reset();
   }
 
@@ -109,9 +113,12 @@ class _AccountPageState extends State<AccountPage> {
     setState(() {
       _submitting = true;
       _error = null;
+      _pending = null;
     });
     try {
       await action();
+    } on ClosePending catch (pending) {
+      if (mounted) setState(() => _pending = pending);
     } on ApiFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
@@ -133,6 +140,16 @@ class _AccountPageState extends State<AccountPage> {
       _invite.clear();
     });
   }
+
+  /// 不注销了：撤销申请，用刚才填的登录名和密码接着登录。
+  Future<void> _keep(ClosePending pending) => _perform(() async {
+    await identity.keepAccount(
+      username: _username.text,
+      password: _password.text,
+      closing: pending.closing,
+    );
+    _password.clear();
+  });
 
   Future<bool> _confirm(String title, String body) async {
     final navigator = Navigator.of(context, rootNavigator: true);
@@ -559,6 +576,7 @@ class _AccountPageState extends State<AccountPage> {
                     : (value) => setState(() {
                         _register = value;
                         _error = null;
+                        _pending = null;
                       }),
               ),
         children: [
@@ -567,7 +585,19 @@ class _AccountPageState extends State<AccountPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (identity.busy) const LinearProgressIndicator(),
-              if (_error != null || identity.message != null)
+              if (_pending case final pending?)
+                Padding(
+                  padding: const EdgeInsets.only(top: FlowSpace.x2),
+                  child: FtBanner(
+                    key: const Key('close-pending'),
+                    message:
+                        '这个账号申请了注销，${_day(pending.dueAt)}以后就清掉。'
+                        '现在还能反悔，账都在。',
+                    action: '不注销了',
+                    onAction: disabled ? null : () => _keep(pending),
+                  ),
+                )
+              else if (_error != null || identity.message != null)
                 Padding(
                   padding: const EdgeInsets.only(top: FlowSpace.x2),
                   child: FtBanner(

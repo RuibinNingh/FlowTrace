@@ -22,6 +22,7 @@ const aiPermissionText = <String, (String, String, String?)>{
   ),
   AiPermission.membersManage: ('管理成员', '邀请、改角色、移出', '可以让别人看到账本，或把人移出。'),
   AiPermission.dataTransfer: ('导入导出', '批量导入，导出账单', '可以一次写入大量账单，或取走整本账。'),
+  AiPermission.favorsRead: ('查看人情', '你和谁的来往，只能看', '人情平时只有你看得到，打开后也会发给 AI。'),
 };
 
 /// 灯下面的两个字。
@@ -35,6 +36,7 @@ const aiPermissionTag = <String, String>{
   AiPermission.booksManage: '账本',
   AiPermission.membersManage: '成员',
   AiPermission.dataTransfer: '进出',
+  AiPermission.favorsRead: '人情',
 };
 
 /// 权限排成一排灯。[fixed] 里的现在不能改。
@@ -78,14 +80,16 @@ enum AiPreset {
   final String label;
   final Set<String> permissions;
 
-  /// Full access also needs every book; the server checks the same rule.
+  /// Full access also needs every book, with or without the private favours;
+  /// the server checks the same rule and asks for the password.
   static AiPreset of(Set<String> permissions, {required bool allBooks}) =>
       values.firstWhere(
         (preset) =>
             preset != custom &&
-            (preset != full || allBooks) &&
-            preset.permissions.length == permissions.length &&
-            preset.permissions.containsAll(permissions),
+            (preset == full
+                ? allBooks
+                : preset.permissions.length == permissions.length) &&
+            permissions.containsAll(preset.permissions),
         orElse: () => custom,
       );
 }

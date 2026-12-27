@@ -185,6 +185,13 @@ final class ApiClient {
         final code = error is Map && error['code'] is String
             ? error['code'] as String
             : 'request_failed';
+        if (code == 'account_close_pending') {
+          final pending = ClosePending.tryParse(
+            (error as Map)['details'],
+            requestId: requestId,
+          );
+          if (pending != null) throw pending;
+        }
         // Only a bounded protocol code is retained; never a server message/input.
         throw ApiFailure.server(
           RegExp(r'^[a-z0-9_]{1,64}$').hasMatch(code) ? code : 'request_failed',

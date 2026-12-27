@@ -54,7 +54,15 @@ class _AiKeyCreatePageState extends State<AiKeyCreatePage> {
       _all = false;
     }
     _preset = preset;
-    if (preset != AiPreset.custom) _permissions = preset.permissions;
+    if (preset != AiPreset.custom) {
+      _permissions = {
+        ...preset.permissions,
+        // An older server does not know this one.
+        if (preset == AiPreset.full &&
+            widget.grantable.contains(AiPermission.favorsRead))
+          AiPermission.favorsRead,
+      };
+    }
   });
 
   void _toggle(String permission) => setState(() {
@@ -94,7 +102,8 @@ class _AiKeyCreatePageState extends State<AiKeyCreatePage> {
     if (_full) {
       final created = await showDialog<_Created>(
         context: context,
-        builder: (_) => _FullAccessDialog(create: _send),
+        builder: (_) =>
+            _FullAccessDialog(create: _send, permissions: _permissions),
       );
       if (mounted && created != null) setState(() => _created = created);
       return;
@@ -348,7 +357,8 @@ class _Risks extends StatelessWidget {
 }
 
 class _FullAccessDialog extends StatefulWidget {
-  const _FullAccessDialog({required this.create});
+  const _FullAccessDialog({required this.create, required this.permissions});
+  final Set<String> permissions;
   final Future<_Created> Function(String password) create;
   @override
   State<_FullAccessDialog> createState() => _FullAccessDialogState();
@@ -424,7 +434,9 @@ class _FullAccessDialogState extends State<_FullAccessDialog> {
             if (_details)
               _Risks([
                 for (final permission in AiPermission.all)
-                  if (aiPermissionText[permission]!.$3 != null) permission,
+                  if (widget.permissions.contains(permission) &&
+                      aiPermissionText[permission]!.$3 != null)
+                    permission,
               ]),
             const SizedBox(height: FlowSpace.x2),
             TextField(

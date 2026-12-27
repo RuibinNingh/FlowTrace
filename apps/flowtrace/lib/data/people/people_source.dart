@@ -12,7 +12,7 @@ abstract final class PeopleFeature {
   static const attribution = 'bill-attribution-v1';
   static const leave = 'book-leave-v1';
   static const favors = 'favors-v1';
-  static const close = 'account-close-v1';
+  static const close = 'account-close-grace-v1';
   static const activity = 'book-activity-v1';
 }
 
@@ -43,9 +43,10 @@ abstract interface class PeopleSource {
     bool stopAi = false,
   });
 
-  /// 注销会带走什么，和真的注销。注销后这里的登录立刻失效。
+  /// 注销会带走什么，和申请注销。申请后这里的登录立刻失效，返回哪天开始清理，
+  /// 在那之前可以反悔。
   Future<ClosePreview> closing();
-  Future<void> closeAccount({
+  Future<DateTime> closeAccount({
     required String username,
     required String password,
   });

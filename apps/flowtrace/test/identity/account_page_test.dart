@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -204,6 +205,136 @@ Future<void> _checkNewLoginForm(
 }
 
 void main() {
+  testWidgets('a closing account can be kept with the password just typed', (
+    tester,
+  ) async {
+    const closing = '018f0000-0000-7000-8000-0000000000c1';
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final rig = (await tester.runAsync(_signedOutPage))!;
+    var waiting = true;
+    rig.protocol.intercept = (request) async {
+      final path = request.url.path;
+      if (path.endsWith('/auth/cancel-close')) {
+        expect(jsonDecode(request.body), {
+          'username': 'Alice',
+          'password': 'Synthetic-password-123',
+          'close_request_id': closing,
+        });
+        waiting = false;
+        return http.Response('', 204);
+      }
+      if (path.endsWith('/auth/login') && waiting) {
+        return rig.protocol.jsonResponse({
+          'error': {
+            'code': 'account_close_pending',
+            'message': 'must never echo this',
+            'details': {
+              'close_request_id': closing,
+              'due_at': '2027-01-26T04:00:00Z',
+            },
+          },
+        }, 409);
+      }
+      return null;
+    };
+    try {
+      await _openAccount(tester, rig, signedIn: false);
+      await tester.enterText(find.byKey(const Key('auth-username')), 'Alice');
+      await tester.enterText(
+        find.byKey(const Key('auth-password')),
+        'Synthetic-password-123',
+      );
+      await tester.ensureVisible(find.byKey(const Key('submit-auth')));
+      await tester.tap(find.byKey(const Key('submit-auth')));
+      await _until(
+        tester,
+        () => find.byKey(const Key('close-pending')).evaluate().isNotEmpty,
+        reason: 'The pending closure was not explained.',
+      );
+      await tester.pumpAndSettle();
+      expect(rig.protocol.identity.account, isNull);
+      expect(find.textContaining('1月26日以后就清掉'), findsOneWidget);
+      expect(find.textContaining('must never echo'), findsNothing);
+      await tester.ensureVisible(find.text('不注销了'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('不注销了'));
+      await _until(
+        tester,
+        () =>
+            rig.protocol.identity.online &&
+            !rig.protocol.identity.busy &&
+            !rig.app.switchingSpace,
+        reason: 'Keeping the account did not sign in.',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('close-pending')), findsNothing);
+      expect(find.byKey(const Key('sign-out')), findsOneWidget);
+      expect(rig.protocol.count('/auth/cancel-close'), 1);
+      expect(rig.protocol.count('/auth/login'), 2);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await _disposePage(tester, rig);
+    }
+  });
+
+  testWidgets('keeping too late says so and does not sign in', (tester) async {
+    tester.view.physicalSize = const Size(390, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final rig = (await tester.runAsync(_signedOutPage))!;
+    rig.protocol.intercept = (request) async {
+      final path = request.url.path;
+      if (path.endsWith('/auth/cancel-close')) {
+        return rig.protocol.error('close_request_invalid', 409);
+      }
+      if (path.endsWith('/auth/login')) {
+        return rig.protocol.jsonResponse({
+          'error': {
+            'code': 'account_close_pending',
+            'message': '',
+            'details': {
+              'close_request_id': '018f0000-0000-7000-8000-0000000000c1',
+              'due_at': '2027-01-26T04:00:00Z',
+            },
+          },
+        }, 409);
+      }
+      return null;
+    };
+    try {
+      await _openAccount(tester, rig, signedIn: false);
+      await tester.enterText(find.byKey(const Key('auth-username')), 'Alice');
+      await tester.enterText(
+        find.byKey(const Key('auth-password')),
+        'Synthetic-password-123',
+      );
+      await tester.ensureVisible(find.byKey(const Key('submit-auth')));
+      await tester.tap(find.byKey(const Key('submit-auth')));
+      await _until(
+        tester,
+        () => find.byKey(const Key('close-pending')).evaluate().isNotEmpty,
+        reason: 'The pending closure was not explained.',
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('不注销了'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('不注销了'));
+      await _until(
+        tester,
+        () => find.textContaining('反悔的期限过了').evaluate().isNotEmpty,
+        reason: 'The refusal was not explained.',
+      );
+      expect(find.byKey(const Key('close-pending')), findsNothing);
+      expect(rig.protocol.identity.account, isNull);
+      expect(rig.protocol.identity.busy, isFalse);
+      expect(rig.protocol.count('/auth/login'), 1);
+    } finally {
+      await _disposePage(tester, rig);
+    }
+  });
+
   testWidgets(
     'switching before login clears credentials and remembers the self-hosted address',
     (tester) async {

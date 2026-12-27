@@ -4,10 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../app/app_controller.dart';
 import '../../data/people/people_models.dart';
+import '../../domain/ledger/calendar_rules.dart';
 import '../../ui/ui.dart';
 import '../people/people_shell.dart';
 
-/// 注销账号：先说清楚每本账会怎样，再要登录名和密码。做了就不能找回。
+/// 注销账号：先说清楚每本账会怎样，再要登录名和密码。到期以前登录时还能反悔。
 class CloseAccountPage extends StatefulWidget {
   const CloseAccountPage({required this.app, super.key});
   final AppController app;
@@ -48,18 +49,22 @@ class _CloseAccountPageState extends State<CloseAccountPage> with PeopleDoing {
   }
 
   Future<void> _close() async {
+    DateTime? due;
     final done = await perform(
-      () => _app.people.source!.closeAccount(
+      () async => due = await _app.people.source!.closeAccount(
         username: _name.text.trim(),
         password: _password.text,
       ),
     );
     if (!done || !mounted) return;
+    final day = momentWords(due!, isoBusinessDate(DateTime.now()));
     _password.clear();
     final navigator = Navigator.of(context);
-    showFtToast(context, '账号注销了');
+    showFtToast(context, '已申请注销');
     navigator.popUntil((route) => route.isFirst);
-    await _app.identity?.signOut(because: '账号已注销。服务器正在清理，几分钟内完成。');
+    await _app.identity?.signOut(
+      because: '已申请注销，$day以后清掉。在那之前还能反悔：重新登录，点“不注销了”。',
+    );
   }
 
   /// 和谁一起记的。
@@ -102,7 +107,7 @@ class _CloseAccountPageState extends State<CloseAccountPage> with PeopleDoing {
           lead: '归你的',
           value: preview == null ? '' : '$count',
           unit: preview == null ? null : '笔',
-          text: '都会删掉，不能找回',
+          text: preview == null ? '到期以后删掉' : '${preview.days} 天后删掉，之前都能反悔',
           turn: true,
         ),
         picture: count == 0
@@ -233,8 +238,9 @@ class _CloseAccountPageState extends State<CloseAccountPage> with PeopleDoing {
                       onChanged: (_) => setState(() {}),
                     ),
                     const PeopleSay(
-                      '马上就生效，没有反悔的时间。所有设备都会退出，'
-                      '已经存在设备上的账要卸载应用或清除网站数据才会消失。',
+                      '提交后所有设备马上退出，连着的 AI 也断开。到期以前重新登录，点'
+                      '“不注销了”就行，账都还在；到期以后就找不回来了。已经存在设备上的账'
+                      '不会跟着删，要卸载应用或清除网站数据才会消失。',
                     ),
                   ],
                 ),

@@ -241,6 +241,7 @@ final class MadeUpPeople implements PeopleSource {
                 : (await _mine(id)).length,
           ),
       ],
+      days: 30,
       accounts: view.accounts.length,
       persons: _persons.length,
       blocked: blocked,
@@ -248,7 +249,7 @@ final class MadeUpPeople implements PeopleSource {
   }
 
   @override
-  Future<void> closeAccount({
+  Future<DateTime> closeAccount({
     required String username,
     required String password,
   }) async {
@@ -260,6 +261,7 @@ final class MadeUpPeople implements PeopleSource {
       _no('password_incorrect', '密码不对，什么都没有动。');
     }
     closed = true;
+    return DateTime.now().add(const Duration(days: 30));
   }
 
   // ---------------------------------------------------------------- 人物
