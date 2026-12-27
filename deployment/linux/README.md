@@ -94,6 +94,17 @@ journalctl -u flowtrace-backup.service -n 12 --no-pager -o cat
 
 后续恢复必须提供全新、无表的隔离测试DB和全新附件目标，使用独立`Settings(environment="test")`及PG17的`pg_restore`，调用现有`flowtrace_server.backups.cli restore-isolated`或`restore_isolated`。不要将生产DSN传给隔离恢复，不向已有目录合并，不自动重新生成/重发旧金融请求。恢复库会更换sync epoch、撤销旧会话并冻结旧设备，源生产身份不变。生产切换需另按目标状态审阅。
 
+### 含账号注销的版本
+
+从 `0024_account_close` 起，服务数据目录中的 `closed-accounts.txt` 只记录已注销的用户编号。它独立于数据库和附件备份，应随每次注销更新受控副本，权限限制为服务身份可读写。恢复使用最新副本，不能用旧备份日期对应的清单覆盖它。
+
+从 `0026_close_grace` 起，注销申请后要等 30 天。同一目录里的 `cancelled-closures.txt` 记录撤销过的申请编号，和前一份清单一起保管、一起恢复。缺了它，旧备份里已经撤销的申请会继续等待，到期后真的清理。备份之后才提交、还没到期的申请不在旧备份里，恢复后要由本人重新申请。
+
+1. 保持恢复目标对外关闭，确认目标是独立数据库、独立目录和独立 worker。核对恢复报告和新同步代次，按目标版本执行迁移和 `python -m flowtrace_server.tools.migrate check`。从旧库升级时保存 `people_backfill` 计数。
+2. 把两份最新清单复制到恢复目标的 `FLOWTRACE_DATA_DIRECTORY` 下并核对内容。若服务曾有注销记录却找不到最新清单，停止切换，先找回清单。旧备份不包含之后的注销决定。
+3. 仅在指向恢复目标的环境中运行 `python -m flowtrace_server.tools.replay_closures`。该命令登记清单中重新出现或中途停止的注销，补回相关未结束的退出，并保护最后的管理身份。命令失败时保持目标离线，核实目标版本、清单和管理身份后再处理。
+4. 运行目标专用 worker。检查 `account_close` 和 `book_leave` 作业，核对 `closed-accounts.txt` 中仍有用户行的账号均有 `closed_at` 且已禁用，还没到期的申请仍在等待，其他成员余额与快照正确。重跑命令应返回 `closures_queued=0`。仍在处理的账号也会跳过，单凭零新增无法证明清理完成。
+
 密钥、PG角色、systemd、Nginx不包含在逻辑包中，须独立保管。初始root-only配置归档位于`/root/workspace/backups/flowtrace-deploy-20261024T102650Z/production-config.tar.gz`，含本次环境/账号文件及原生PG配置；证书备份同目录的`home-certificate/`。这些仍与生产同机，尚无FlowTrace异机备份/告警接入，不能把其他服务Guard绿色当作已覆盖FlowTrace。
 
 ## HTTPS、路由与续期

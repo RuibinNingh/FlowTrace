@@ -120,4 +120,4 @@ P4独立候选wheel在 `server/dist/assets/`，140192bytes/96个包资源逐字�
 
 测试须显式 `FLOWTRACE_ENVIRONMENT=test`、`FLOWTRACE_TEST_DATABASE_URL`，且 loopback/`flowtrace_test_` 数据库名；不配置为 skip，不作 PG 通过。身份合成数据用外层事务/request savepoint 清理。当前 TestClient 对 httpx 有一条弃用告警。运行/发行命令见 [服务端 README](../../server/README.md)。未执行 Linux/systemd/Nginx，不能以 Windows 结果证明 Linux。完整后台/朋友试用仍按计划门槛。
 
-`0022_people` 引入资料、成员审批、人物、账单归属和退出快照。就绪仍要求部署版迁移完全匹配。账号头像进入数据库备份。接口入口及限制见[一起记的人](people.md)。
+`0022_people` 引入资料、成员审批、人物、账单归属和退出快照。`tools.migrate upgrade` 本次经过该迁移时输出 `people_backfill` 的回填与未归属数量、共用账户、离开成员关系、共享账本数和升级总耗时（毫秒）。`0023_favors`、`0024_account_close`、`0025_activities` 依次加入人情和人物链接、注销、动态与误删恢复，`0026_close_grace` 给注销加上 30 天等待期。就绪要求部署版迁移完全匹配。头像随数据库备份，注销清单单独保存。见[一起记的人](people.md)。

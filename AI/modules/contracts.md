@@ -64,3 +64,5 @@ P4新增[资产/币种契约](../../contracts/assets-v1.md)与[冻结目录](../
 一次后续schema表达检查发现实际OpenAPI仍列`source_summary:null`，而原runtime/合同只允许缺失兼容。新增测试直接递归断言实际属性无null branch，先失败后以标准`SkipJsonSchema[None]`修正生成来源，重新导出后21/21通过。33组模型接受结果/序列化摘要前后相同，旧缺失与显式null拒绝均保持；actual41/113/47及P0不变。此为单属性schema修复，没有新PG/HTTP/425全量重跑；独立回执`outputs/validation/P4/receipt-tracking-schema-receipt.json`保留红绿及新旧wheel摘要。
 
 共享账本一期增加[账单归属样例](../../contracts/fixtures/ledger/attribution-cases.json)，覆盖归属、两类写权限及代记截止时间。服务端按 OpenAPI 导出接口形状，旧同步类型集合保持兼容。
+
+二、三期接口见[API](../../contracts/api.md)，包含人情、链接、注销、动态及恢复误删。旧版拒绝响应见[同步契约](../../contracts/sync-v1.md)，注销重放与退出协作见[作业契约](../../contracts/jobs.md)。

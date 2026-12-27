@@ -86,6 +86,8 @@ git check-ignore -v -- work/qianji-research/session-completion.json work/tools/j
 
 ## 当前缺口
 
+2026-12-27 [一起记的人后端验收](../logs/2026-12-27_people-backend-acceptance.md)使用合成数据。正式交付前还需授权的生产备份副本迁移、原有退出成员与共用账户盘点、已发布 `0.4.0+10` 三端安装包的兼容检查；数据层兼容和新端三账号流程已在本机通过。万笔快照用同币种支出测得约 4.8 秒，未覆盖生产混合账单分布。上线后需独立保管两份最新注销清单。
+
 截至 0.1.4+5，原生更新已验证隔离 Windows x64 程序及 Android 14 x86_64 模拟器，设置版本取自运行包。旧网页刷新偶发的 Flutter 焦点异常在新版已修复。尚未覆盖 Android 实体设备、用户真实旧库、独立外网、断电和发布电脑签名身份迁机恢复。Windows 程序未做 Authenticode 签名，Android 沿用原 Alpha 调试证书。更新清单的签名私钥依赖当前 Windows 发布用户的 DPAPI，勿覆盖或重新初始化。见[本次记录](../logs/2026-12-20_client-updates.md)。以下按历史日期保留各包当时的限制。
 
 2026-10-27本次用户已明确要求三端及生产更新，0.1.2+3已实际上线Web与Windows/Android下载，包含前包UI和钱迹自动完整导入；前段“仅本地/未部署”属于UI包交付快照。来源abb4688、备份/完整hash与普通Windows隔离启动见[本包记录](../logs/2026-10-27_qianji-auto-import-production.md)。Android仍未做设备测试，Windows完整UI/真实旧库升级、独立外网、完整PWA多标签/离线和整机重启未补验；GitHub仍是旧Release。设置页“关于”的版本文案仍硬编码0.1.0，真实包版本为0.1.2+3（Web版本文件/APK元数据/Windows资源已核），列为非阻断展示待办，不据此回退或清空数据。
