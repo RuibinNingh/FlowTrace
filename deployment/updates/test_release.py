@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import zipfile
+from pathlib import Path
 
 import install_release as install
 import pytest
@@ -338,3 +339,37 @@ def test_backup_must_belong_to_a_fresh_verified_invocation(monkeypatch, status):
     else:
         with pytest.raises(ValueError):
             install.backup_database()
+
+
+def test_a_broken_transfer_is_read_again_but_wrong_bytes_are_not(monkeypatch):
+    import ssl
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "linux"))
+    from verify_client_release import steady
+
+    answers = [ssl.SSLError("record layer failure"), ConnectionResetError(), "digest"]
+
+    def read():
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    assert steady(read) == "digest" and not answers
+
+    def broken():
+        answers.append(1)
+        raise ssl.SSLError("record layer failure")
+
+    with pytest.raises(ssl.SSLError):
+        steady(broken, attempts=3)
+    assert len(answers) == 3
+
+    def wrong():
+        answers.append(1)
+        raise ValueError("checksum mismatch")
+
+    answers.clear()
+    with pytest.raises(ValueError):
+        steady(wrong)
+    assert len(answers) == 1

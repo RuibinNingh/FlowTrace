@@ -160,14 +160,19 @@ def public_files(folder, release):
 
 
 def check_live(path, expected):
+    from verify_client_release import steady
+
     url = ORIGIN + path
-    with build_opener(ProxyHandler({})).open(url, timeout=30) as response:
-        require(
-            response.status == 200
-            and response.geturl() == url
-            and response.read(len(expected) + 1) == expected,
-            "Published bytes differ: " + path,
-        )
+
+    def read():
+        with build_opener(ProxyHandler({})).open(url, timeout=30) as response:
+            return (
+                response.status == 200
+                and response.geturl() == url
+                and response.read(len(expected) + 1) == expected
+            )
+
+    require(steady(read), "Published bytes differ: " + path)
 
 
 def switch_release(*, old_web, new_web, previous, latest, delivery, verify_live):

@@ -37,7 +37,7 @@ OPTIONS = [
 
 def verify_live(folder, release, public):
     sys.path.insert(0, str(HERE.parent / "linux"))
-    from verify_client_release import verify_release
+    from verify_client_release import steady, verify_release
 
     files = names(release["version"])
     result = verify_release(
@@ -62,12 +62,15 @@ def verify_live(folder, release, public):
     if "windows_setup" in release:
         name = artifacts(release)["windows_setup"]
         url = f"{ORIGIN}/downloads/{release['version'].replace('+', '-')}/{name}"
-        with build_opener(ProxyHandler({})).open(url, timeout=30) as response:
-            require(
-                hashlib.file_digest(response, "sha256").hexdigest()
-                == release["windows_setup"]["sha256"],
-                "Incorrect live Windows installer",
-            )
+
+        def read():
+            with build_opener(ProxyHandler({})).open(url, timeout=30) as response:
+                return hashlib.file_digest(response, "sha256").hexdigest()
+
+        require(
+            steady(read) == release["windows_setup"]["sha256"],
+            "Incorrect live Windows installer",
+        )
         result["downloads"].append(name)
     result["update_manifest_sha256"] = hashlib.sha256(data).hexdigest()
     return result

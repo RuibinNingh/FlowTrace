@@ -2,8 +2,11 @@
 
 import argparse
 from hashlib import file_digest
+from http.client import IncompleteRead
 import json
 from pathlib import Path
+from ssl import SSLError
+import sys
 from urllib.parse import quote
 from urllib.request import ProxyHandler, build_opener
 from zipfile import BadZipFile, ZipFile
@@ -12,6 +15,21 @@ from zipfile import BadZipFile, ZipFile
 PRODUCTION_ORIGIN = "https://home.ruibin-ningh.top:18473"
 MANIFEST = "flowtrace-release.json"
 WORKER = "flutter_service_worker.js"
+
+
+def steady(read, attempts=5):
+    """Read again after a broken transfer. Wrong content is never read twice.
+
+    The server reaches its own public name through the router, and that path now
+    and then breaks a long download in the middle.
+    """
+    for left in reversed(range(attempts)):
+        try:
+            return read()
+        except (SSLError, ConnectionError, IncompleteRead) as error:
+            if not left:
+                raise
+            print(f"Transfer broke off, reading again: {error}", file=sys.stderr, flush=True)
 
 
 def verify_release(origin, web_zip, windows_zip, android_apk, windows_name, android_name, capabilities):
@@ -24,6 +42,13 @@ def verify_release(origin, web_zip, windows_zip, android_apk, windows_name, andr
             response.close()
             raise ValueError(f"{path or '/'}: unexpected HTTP response")
         return response
+
+    def remote_digest(path):
+        def read():
+            with fetch(path) as response:
+                return file_digest(response, "sha256").hexdigest()
+
+        return steady(read)
 
     with fetch("health/ready") as response:
         if json.load(response).get("status") != "ok":
@@ -44,9 +69,7 @@ def verify_release(origin, web_zip, windows_zip, android_apk, windows_name, andr
                 if response.read(len(expected) + 1) != expected:
                     raise ValueError(f"{path or '/'}: does not match frozen Web package")
         for path, expected in manifest["resources"].items():
-            with fetch(path) as response:
-                actual = file_digest(response, "sha256").hexdigest()
-            if actual != expected["sha256"]:
+            if remote_digest(path) != expected["sha256"]:
                 raise ValueError(f"{path}: Web resource checksum mismatch")
 
     with fetch(f"{download_dir}/SHA256SUMS.txt") as response:
@@ -60,9 +83,8 @@ def verify_release(origin, web_zip, windows_zip, android_apk, windows_name, andr
             expected = file_digest(local_file, "sha256").hexdigest()
         if checksums.get(name) != expected:
             raise ValueError(f"{name}: published checksum does not match frozen package")
-        with fetch(f"{download_dir}/{name}") as response:
-            if file_digest(response, "sha256").hexdigest() != expected:
-                raise ValueError(f"{name}: downloaded file checksum mismatch")
+        if remote_digest(f"{download_dir}/{name}") != expected:
+            raise ValueError(f"{name}: downloaded file checksum mismatch")
 
     return {
         "version": build,
