@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:uuid/uuid.dart';
+
 import '../../core/config/data_space.dart';
 import '../local/local_repository.dart';
 
@@ -27,6 +29,12 @@ final class ClientDiagnostics {
     'sync_conflict',
     'sync_receipt',
     'recovery_required',
+    'operation_started',
+    'operation_step',
+    'operation_finished',
+    'operation_interrupted',
+    'receipt_observed',
+    'recovery_checked',
   };
   static const codes = {
     'network_unavailable',
@@ -59,6 +67,23 @@ final class ClientDiagnostics {
     'epoch_changed',
     'sync_failed',
     'validation_error',
+    'invalid_response',
+    'internal_error',
+    'preflight_failed',
+    'sync_busy',
+    'resync_required',
+  };
+  static const phases = {
+    'request',
+    'validate',
+    'authorize',
+    'read',
+    'write',
+    'commit',
+    'reconcile',
+    'complete',
+    'recovery',
+    'unknown',
   };
   static const _categories = {
     'health',
@@ -74,6 +99,7 @@ final class ClientDiagnostics {
   static final _uuid = RegExp(
     r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
   );
+  static const _ids = Uuid();
 
   String _key(DataSpace space) => 'diagnostics.v1.${space.id}.ring';
 
@@ -96,8 +122,12 @@ final class ClientDiagnostics {
       'event': raw['event'],
     };
     for (final name in [
+      'event_id',
       'operation_id',
       'request_id',
+      'attempt_id',
+      'case_id',
+      'parent_event_id',
       'scope_id',
       'entity_id',
     ]) {
@@ -109,6 +139,12 @@ final class ClientDiagnostics {
       value['category'] = raw['category'];
     }
     if (_methods.contains(raw['method'])) value['method'] = raw['method'];
+    if (phases.contains(raw['phase'])) value['phase'] = raw['phase'];
+    if (raw['retryable'] is bool) value['retryable'] = raw['retryable'];
+    final sequence = raw['sequence'];
+    if (sequence is int && sequence >= 0 && sequence <= 1000000) {
+      value['sequence'] = sequence;
+    }
     final status = raw['status'];
     if (status is int && status >= 100 && status <= 599) {
       value['status'] = status;
@@ -142,6 +178,9 @@ final class ClientDiagnostics {
     String event, {
     String? operationId,
     String? requestId,
+    String? attemptId,
+    String? caseId,
+    String? parentEventId,
     String? scopeId,
     String? entityId,
     String? code,
@@ -149,13 +188,21 @@ final class ClientDiagnostics {
     int? durationMs,
     String? category,
     String? method,
+    String? phase,
+    bool? retryable,
+    int? sequence,
+    String? eventId,
   }) async {
     try {
       if (!events.contains(event)) return false;
       final projected = _project({
         'version': 1,
+        'event_id': eventId ?? _ids.v4(),
         'time_utc': _now().toUtc().toIso8601String(),
         'event': event,
+        'attempt_id': attemptId,
+        'case_id': caseId,
+        'parent_event_id': parentEventId,
         'operation_id': operationId,
         'request_id': requestId,
         'scope_id': scopeId,
@@ -165,6 +212,9 @@ final class ClientDiagnostics {
         'duration_ms': durationMs,
         'category': category,
         'method': method,
+        'phase': phase,
+        'retryable': retryable,
+        'sequence': sequence,
       });
       if (projected == null) return false;
       await local.database.atomicWrite(() async {

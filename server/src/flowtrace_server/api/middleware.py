@@ -83,7 +83,14 @@ class RequestContextMiddleware:
             else:
                 await self.app(scope, receive, send_with_context)
         except Exception:
-            await run_in_threadpool(event, "request_failed", code="internal_error")
+            await run_in_threadpool(
+                event,
+                "request_failed",
+                code="internal_error",
+                phase="request",
+                retryable=True,
+                status_code=status,
+            )
             if not response_started:
                 await error_response(500, "internal_error", "服务处理失败")(
                     scope, receive, send_with_context
@@ -99,6 +106,7 @@ class RequestContextMiddleware:
                 method=scope.get("method", "UNKNOWN"),
                 route=route,
                 status_code=status,
+                phase="complete",
                 duration_ms=round((monotonic() - started) * 1000, 3),
             )
             request_id_context.reset(token)

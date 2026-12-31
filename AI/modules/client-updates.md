@@ -27,3 +27,6 @@ Windows、Android 的普通 Release 从 0.1.4+5 开始支持，旧版需要先�
 ## 发布与恢复
 
 正式发布通过 `python deployment/updates/release.py publish` 上传并验收，参数和回退次序见[手册](../../deployment/updates/README.md)。只更新客户端时保留实际后端、数据库和后台回执。生产状态以主机交付清单、独立回执和公开 HTTPS 实取为准。历史下载 URL 保留。签名身份恢复、设备和外网限制见[工作区缺口](workspace.md#当前缺口)。
+
+## 2026-12-31 本轮版本准备
+本轮将客户端版本从 `0.5.0+11` 提升到 `0.5.1+12`。发布入口仍为 `deployment/updates/release.py publish`，发布前需完成 Flutter 定向验证和提交，发布后需核对 `latest.json`、Web 资源、Windows 安装包、Android APK 及正式 HTTPS 服务就绪状态。

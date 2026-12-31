@@ -7,7 +7,7 @@ import threading
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from .import_codes import IMPORT_CODES, IMPORT_FIELDS, IMPORT_FORMATS
 from .policy import DiagnosticPolicy, collect
@@ -21,6 +21,7 @@ EVENTS = {
     "safe",
     "http_request",
     "request_failed",
+    "readiness_failed",
     "sync_commit",
     "sync_replay",
     "sync_conflict",
@@ -45,7 +46,22 @@ CODES = {
     "attachment_storage_unavailable",
     "diagnostic_unavailable",
     "tool_failed",
+    "migration_mismatch",
+    "database_unavailable",
 } | IMPORT_CODES
+
+_PHASES = {
+    "request",
+    "validate",
+    "authorize",
+    "read",
+    "write",
+    "commit",
+    "reconcile",
+    "complete",
+    "recovery",
+    "unknown",
+}
 
 
 def register_routes(routes) -> None:
@@ -76,7 +92,17 @@ def safe_payload(fields: dict, timestamp: datetime | None = None) -> dict:
     if not isinstance(fields.get("event"), str) or fields["event"] not in EVENTS:
         return {**payload, "event": "record_omitted"}
     payload["event"] = fields["event"]
-    for key in ("request_id", "operation_id", "scope_id", "entity_id", "stage_id"):
+    for key in (
+        "event_id",
+        "request_id",
+        "operation_id",
+        "attempt_id",
+        "case_id",
+        "scope_id",
+        "entity_id",
+        "stage_id",
+        "parent_event_id",
+    ):
         try:
             payload[key] = str(UUID(str(fields.get(key))))
         except (ValueError, TypeError, AttributeError):
@@ -96,6 +122,12 @@ def safe_payload(fields: dict, timestamp: datetime | None = None) -> dict:
         payload["route"] = route
     if isinstance(fields.get("code"), str) and fields["code"] in CODES:
         payload["code"] = fields["code"]
+    if isinstance(fields.get("phase"), str) and fields["phase"] in _PHASES:
+        payload["phase"] = fields["phase"]
+    if type(fields.get("retryable")) is bool:
+        payload["retryable"] = fields["retryable"]
+    if type(fields.get("sequence")) is int and 0 <= fields["sequence"] <= 1_000_000:
+        payload["sequence"] = fields["sequence"]
     for key, upper in (
         ("status_code", 599),
         ("size_bytes", 10 * 1024 * 1024),
@@ -187,7 +219,12 @@ def configure_logging(level: str, directory: Path | None = None, *, runtime_read
 
 
 def event(name: str, **fields: object) -> None:
-    safe = {"event": name, "request_id": request_id_context.get(), **fields}
+    safe = {
+        "event": name,
+        "event_id": str(uuid4()),
+        "request_id": request_id_context.get(),
+        **fields,
+    }
     try:
         LOGGER.info("", extra={"safe_fields": safe})
     except Exception:

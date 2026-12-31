@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/config/data_space.dart';
 import '../../core/network/api_failure.dart';
@@ -415,10 +416,14 @@ final class SyncEngine {
   }
 
   Future<SyncReport> _runLogged(SyncLease lease) async {
+    final attemptId = const Uuid().v4();
     await diagnostics.recordQuietly(
       lease.space,
       'sync_started',
       category: 'sync',
+      attemptId: attemptId,
+      phase: 'validate',
+      sequence: 1,
     );
     try {
       final report = await _run(lease);
@@ -426,6 +431,9 @@ final class SyncEngine {
         lease.space,
         'sync_completed',
         category: 'sync',
+        attemptId: attemptId,
+        phase: 'complete',
+        sequence: 2,
       );
       return report;
     } catch (error) {
@@ -433,6 +441,14 @@ final class SyncEngine {
         lease.space,
         'sync_failed',
         category: 'sync',
+        attemptId: attemptId,
+        phase: 'unknown',
+        retryable:
+            error is ApiFailure &&
+            (error.offline ||
+                (error.status ?? 0) >= 500 ||
+                error.status == 429),
+        sequence: 2,
         code: error is ApiFailure ? error.code : 'sync_failed',
         status: error is ApiFailure ? error.status : null,
       );

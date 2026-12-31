@@ -61,3 +61,6 @@ stderr结构化运维输出继续按进程阈值运行，正式DB audit不经此
 本机诊断页显示真实记录或空态，刷新不生成虚构记录；用户主动点击“复制脱敏诊断”后，`exportJsonl` 再投影全部持久记录，最多 64 KiB，复制标准 JSONL。页面绑定资料空间，换账号清空旧列表。四项客户端存储测试覆盖真实 SQLite 重开、并发限额、恶意既有数据再投影、诊断失败不影响已存业务；widget 测试覆盖空态、真实记录、主动复制与切换资料空间，换账号清列表修复后已单独重跑一项通过。客户端诊断不等于服务器正式审计，不作为同步成功判据。
 
 2026-10-21 新版普通 Flutter Web 在真实 Edge 完成设置→本机诊断→刷新→主动复制：3 条实际 HTTP 请求 UUID 记录，638 字节/4 行 JSONL，仅含白名单元数据；console error/warn 为空。最后确认退出并撤销本次合成 QA 会话，关闭测试标签。该结果与独立 IndexedDB harness 分开记录，详见 `outputs/validation/P2/attachment-client-receipt.json`。
+
+## 2026-12-31 本轮实现
+服务端诊断现在保留可选的 `event_id`、`attempt_id`、`case_id`、`parent_event_id`、`phase`、`retryable` 和 `sequence`，仍只接受 UUID、固定阶段和有界数值。`readiness_failed`、数据库就绪错误码已纳入白名单。请求异常和请求终态分别写入 `request`、`complete` 阶段。客户端同步开始、完成和失败事件带有尝试关联和可重试判断，诊断页按尝试或操作聚合并支持点击查看详情。诊断数据仍为尽力写入，不承载业务正文、令牌、密码、图片或原始异常。

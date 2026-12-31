@@ -35,6 +35,30 @@ def test_redaction_projection_does_not_accept_tokens_bodies_or_arbitrary_text(tm
     )
 
 
+def test_runtime_events_keep_replay_correlation_fields_and_readiness_events():
+    event_id, attempt_id, case_id = (str(uuid4()) for _ in range(3))
+    record = safe_payload(
+        {
+            "event": "readiness_failed",
+            "event_id": event_id,
+            "attempt_id": attempt_id,
+            "case_id": case_id,
+            "phase": "recovery",
+            "retryable": False,
+            "sequence": 2,
+            "code": "database_unavailable",
+        }
+    )
+    assert record["event"] == "readiness_failed"
+    assert record["event_id"] == event_id
+    assert record["attempt_id"] == attempt_id
+    assert record["case_id"] == case_id
+    assert record["phase"] == "recovery"
+    assert record["retryable"] is False
+    assert record["sequence"] == 2
+    assert record["code"] == "database_unavailable"
+
+
 def test_rotation_retention_and_total_cap_preserve_complete_json_records(tmp_path):
     limits = Limits(file_bytes=512, total_bytes=1536, record_bytes=256, export_bytes=1024)
     store = DiagnosticStore(tmp_path / "logs", limits)

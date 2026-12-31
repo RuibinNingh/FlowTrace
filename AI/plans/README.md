@@ -1,5 +1,7 @@
 # 跨轮计划约定
 
+2026-12-31 新增[运行日志与错误复盘计划](runtime-logging-replay/plan.md)，恢复入口为[其进度](runtime-logging-replay/progress.md)。计划先冻结脱敏事件契约，再接入生命周期、案例导出和隔离重放。
+
 2026-12-27 [一起记的人与账号资料计划](people/plan.md)已随 0.5.0+11 上线。分[后端](people/backend-plan.md)和[前端](people/frontend-plan.md)两份，规则见[讨论记录](people/decisions.md)，另有[可点击示例](people/prototype/index.html)。接续先读[总进度](people/progress.md)和[后端验收进度](people/backend-progress.md)。
 
 2026-12-23 新增[功能升级计划](feature-upgrade/plan.md)，包含备注标签搜索、AI 接入和液态玻璃，尚未实施。接续先读[其进度](feature-upgrade/progress.md)。

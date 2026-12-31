@@ -189,3 +189,6 @@ Web语义树由FlowTraceApp根组件生命周期持有公共`ensureSemantics`句
 随后单笔确认适配42项接入`AppController.receiptCommands`，最终完整 **764通过/5默认live跳过（49秒）**、完整分析无问题（6.6秒）。`create`只保存一笔新到账，固定ID重复点击只能找回完全相同原create；fresh source/权限/预览金融一致性在本机同事务复核，失败回滚。commit返回窗口身份变更抑制迟到成功且保留已提交旧账，远端revision前进即使正文复原也不认旧create；两项先红后修并独立复核。业务范围与限制见[退款报销](reimbursements.md)。
 
 Android本地专项已验证默认OEM系统picker选图/取消/10MiB+1拒绝，以及修复QA只读事务后第二attempt同APK无重装force-stop/COLD恢复，原数据库SHA完全不变；原第一次QA BEGIN IMMEDIATE失败保留。这不是新回款UI、服务端网络或完整P3/P4旅程。普通main已恢复并实际冷启，最终固定包/安装状态见[Android专项](../../tests/e2e/android/README.md)。
+
+## 2026-12-31 本轮实现
+本机诊断页继续绑定当前资料空间。日志记录增加事件 ID、尝试 ID、阶段、序号和可重试标记，页面按尝试或操作聚合时间线，点击记录查看关联请求、操作和案例标识。复制出口仍使用脱敏 JSONL，诊断写入失败不影响正式业务结果。

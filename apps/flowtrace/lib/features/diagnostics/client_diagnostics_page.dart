@@ -102,6 +102,72 @@ class _ClientDiagnosticsPageState extends State<ClientDiagnosticsPage> {
     return time == null ? '时间未知' : time.toString().substring(0, 19);
   }
 
+  String _value(Object? value) => value?.toString() ?? 'unknown';
+
+  Future<void> _showDetails(Map<String, Object?> record) async {
+    if (!mounted || !widget.isCurrent()) return;
+    await showFtSheet<void>(
+      context,
+      title: _labels[record['event']] ?? 'Other activity',
+      builder: (context) => FtPad(
+        bottom: FlowSpace.x4,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FtKeyValues([
+              FtKeyValue('Time', _time(record['time_utc'])),
+              if (record['phase'] != null)
+                FtKeyValue('Phase', _value(record['phase'])),
+              if (record['code'] != null)
+                FtKeyValue(
+                  'Error',
+                  _value(record['code']),
+                  tone: FtTone.danger,
+                ),
+              if (record['retryable'] != null)
+                FtKeyValue(
+                  'Retryable',
+                  record['retryable'] == true ? 'Yes' : 'No',
+                ),
+            ]),
+            const SizedBox(height: FlowSpace.x4),
+            Text(
+              'Related IDs',
+              style: FlowText.label.copyWith(color: context.ft.ink2),
+            ),
+            const SizedBox(height: FlowSpace.x2),
+            SelectableText(
+              [
+                if (record['case_id'] != null) 'case_id: ${record['case_id']}',
+                if (record['attempt_id'] != null)
+                  'attempt_id: ${record['attempt_id']}',
+                if (record['operation_id'] != null)
+                  'operation_id: ${record['operation_id']}',
+                if (record['request_id'] != null)
+                  'request_id: ${record['request_id']}',
+                if (record['sequence'] != null)
+                  'sequence: ${record['sequence']}',
+              ].join('\\n'),
+              style: FlowText.caption.copyWith(color: context.ft.ink2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Map<String, List<Map<String, Object?>>> _groupRecords(
+    List<Map<String, Object?>> records,
+  ) {
+    final groups = <String, List<Map<String, Object?>>>{};
+    for (final record in records.reversed) {
+      final key =
+          record['attempt_id'] ?? record['operation_id'] ?? record['event'];
+      groups.putIfAbsent(key?.toString() ?? 'other', () => []).add(record);
+    }
+    return groups;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!widget.isCurrent()) {
@@ -149,21 +215,33 @@ class _ClientDiagnosticsPageState extends State<ClientDiagnosticsPage> {
           const Center(child: CircularProgressIndicator()),
         if (records?.isEmpty == true) const FtEmpty(title: '暂无本机诊断记录'),
         if (records != null)
-          for (final record in records.reversed)
-            FtLedgerRow(
-              title: _labels[record['event']] ?? '其他活动',
-              subtitle: _time(record['time_utc']),
-              leading: FtGlyph(
-                '',
-                icon: switch (record['event']) {
-                  'sync_failed' ||
-                  'sync_conflict' ||
-                  'attachment_upload_failed' => Icons.info_outline_rounded,
-                  'http_response' => Icons.language_rounded,
-                  _ => Icons.history_rounded,
-                },
+          for (final group in _groupRecords(records).entries) ...[
+            if (group.value.length > 1)
+              FtSectionHeader(
+                group.key == 'other' ? '一组时间线' : '复盘组 ${group.value.length} 条',
               ),
-            ),
+            for (final record in group.value)
+              FtLedgerRow(
+                title: _labels[record['event']] ?? '其他活动',
+                subtitle: [
+                  _time(record['time_utc']),
+                  if (record['phase'] != null) record['phase'],
+                  if (record['code'] != null) record['code'],
+                ].join(' · '),
+                tag: record['retryable'] == true ? '可重试' : null,
+                onTap: () => _showDetails(record),
+                leading: FtGlyph(
+                  '',
+                  icon: switch (record['event']) {
+                    'sync_failed' ||
+                    'sync_conflict' ||
+                    'attachment_upload_failed' => Icons.info_outline_rounded,
+                    'http_response' => Icons.language_rounded,
+                    _ => Icons.history_rounded,
+                  },
+                ),
+              ),
+          ],
       ],
     );
   }
