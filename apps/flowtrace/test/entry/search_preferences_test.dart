@@ -151,7 +151,9 @@ void main() {
         expect(row.title, '合成隐私晚餐');
         expect(row.detail, startsWith('餐饮 / 晚餐'));
         final day = tester.widget<FtDayBlock>(find.byType(FtDayBlock));
-        expect((day.day, day.word), ('15', '11月'));
+        // Bills from another year name it.
+        final month = DateTime.now().year == 2026 ? '11月' : '26年11月';
+        expect((day.day, day.word), ('15', month));
         expect(row.leading, isNull);
         expect(
           tester.widget<Text>(find.text('90,071,992,547,409.93')).style!.color,

@@ -54,7 +54,13 @@ def test_recovery_only_portal_is_distinct_from_service_authority(admin_system):
     assert "恢复管理员" in page.text
     assert "暂无成功校验回执" in page.text
     assert 'href="/admin/users"' not in page.text
-    for route in ("/admin/users", "/admin/invites", "/admin/audit", "/admin/diagnostics/export"):
+    for route in (
+        "/admin/users",
+        "/admin/invites",
+        "/admin/audit",
+        "/admin/problems",
+        "/admin/diagnostics/export",
+    ):
         assert client.get(route).status_code == 403
     assert (
         client.post(

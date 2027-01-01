@@ -73,7 +73,7 @@ from flowtrace_server.configuration import service as configuration_service
 from flowtrace_server.configuration.runtime import read_runtime_configuration
 from flowtrace_server.configuration.schemas import ConfigurationRollbackCommand
 from flowtrace_server.diagnostics.policy import current_policy
-from flowtrace_server.diagnostics.store import DiagnosticStore
+from flowtrace_server.diagnostics.store import export_all, find_requests, recent_problems
 from flowtrace_server.jobs import administration as job_admin
 from flowtrace_server.persistence.database import check_database
 from flowtrace_server.persistence.models import ServerState
@@ -1938,6 +1938,31 @@ def recovery_instructions(request: Request, session: Session = Depends(get_sessi
     return render(request, "recovery", username=session.get(User, principal.user_id).username)
 
 
+@router.get("/problems")
+def problems_page(request: Request, session: Session = Depends(get_session)):
+    administrator(request, session)
+    wanted, notice, found = request.query_params.get("request_id", "").strip()[:36], None, []
+    policy = current_policy()
+    if policy is None or not policy.settled():
+        notice = "诊断记录没有开启，或暂时不可读。可在服务设置里打开。"
+    else:
+        try:
+            if wanted:
+                found = find_requests(policy.directory, frozenset({str(UUID(wanted))}))
+            else:
+                # A crash is written twice: once with its cause, once as a request.
+                found = [
+                    item
+                    for item in recent_problems(policy.directory)
+                    if item["event"] != "http_request" or item.get("code") != "internal_error"
+                ][:50]
+        except ValueError:
+            notice = "请求编号不完整，请从问题报告里整段复制。"
+        except OSError:
+            notice = "诊断记录暂时不可读，请稍后再试。"
+    return render(request, "problems", problems=found, request_id=wanted, notice=notice)
+
+
 @router.get("/diagnostics/export")
 def export_diagnostics(request: Request, session: Session = Depends(get_session)):
     principal = administrator(request, session)
@@ -1945,12 +1970,10 @@ def export_diagnostics(request: Request, session: Session = Depends(get_session)
     assert_active_principal(session, principal)
     require_admin(session, principal)
     policy = current_policy()
-    if not request.app.state.settings.diagnostics_enabled or policy is None or not policy.enabled():
+    if not request.app.state.settings.diagnostics_enabled or policy is None or not policy.settled():
         raise ApiError("diagnostic_unavailable", 503)
     try:
-        content = DiagnosticStore(
-            request.app.state.settings.data_directory / "diagnostics"
-        ).export()
+        content = export_all(policy.directory)
     except OSError:
         raise ApiError("diagnostic_unavailable", 503) from None
     audit(session, principal.user_id, "diagnostics.export", count=content.count(b"\n") - 1)

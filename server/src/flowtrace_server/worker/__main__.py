@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from flowtrace_server.config import Settings
 from flowtrace_server.configuration.runtime import read_runtime_configuration
+from flowtrace_server.diagnostics import event
+from flowtrace_server.diagnostics.policy import bind_diagnostics
 from flowtrace_server.persistence.database import build_engine, check_database
 
 from .runtime import Worker
@@ -44,7 +46,9 @@ def main():
                             session
                         ).values.worker_poll_seconds
                 worker.run_once()
-            except Exception:
+            except Exception as error:
+                with bind_diagnostics(worker.diagnostic_policy):
+                    event("job_failed", error=error, code="worker_iteration_failed")
                 if args.once:
                     parser.exit(1, "worker_iteration_unavailable\n")
             if args.once:

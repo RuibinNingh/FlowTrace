@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from flowtrace_server.api.errors import ServiceUnavailable
 from flowtrace_server.auth.errors import ApiError
+from flowtrace_server.diagnostics import annotate
 
 # Sessions of the FlowTrace apps. Only these may call the ordinary API; an
 # administrator page session or an AI key must never pass as one of them.
@@ -89,6 +90,7 @@ def authenticated_request(session: Session, request: Request) -> Principal:
     from flowtrace_server.auth.service import authenticate_access, digest
 
     principal = authenticate_access(session, access_from_request(request))
+    annotate(user_id=str(principal.user_id))
     if principal.purpose == "api_web" and request.method not in {"GET", "HEAD", "OPTIONS"}:
         require_origin(request)
         supplied = request.headers.get("x-csrf-token", "")

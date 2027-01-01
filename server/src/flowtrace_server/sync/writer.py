@@ -233,6 +233,16 @@ def push_operations(
                     operation_id=operation.operation_id,
                     entity_id=operation.entity_id,
                     scope_id=operation.scope_id,
+                    code="revision_conflict",
+                )
+            else:
+                event(
+                    "sync_rejected",
+                    operation_id=operation.operation_id,
+                    entity_id=operation.entity_id,
+                    scope_id=operation.scope_id,
+                    code=result["error"]["code"],
+                    status_code=result["error"]["http_status"],
                 )
         except Exception:
             # A diagnostic sink cannot turn an already committed receipt into

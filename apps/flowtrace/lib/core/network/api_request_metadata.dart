@@ -20,6 +20,7 @@ final class ApiRequestMetadata {
     this.requestId,
     this.operationId,
     this.status,
+    this.failure,
   });
 
   final ApiCategory category;
@@ -29,7 +30,11 @@ final class ApiRequestMetadata {
   final int? status;
   final int durationMs;
 
+  /// The server's error code, or why no answer arrived. Null when it worked.
+  final String? failure;
+
   static const _methods = {'GET', 'POST', 'PUT', 'PATCH', 'DELETE'};
+  static final _code = RegExp(r'^[a-z0-9_.]{1,64}$');
   static final _uuid = RegExp(
     r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$',
   );
@@ -42,6 +47,7 @@ final class ApiRequestMetadata {
     durationMs: durationMs,
     requestId: requestId,
     status: status,
+    failure: failure,
     operationId: value != null && value.length == 36 && _uuid.hasMatch(value)
         ? value
         : null,
@@ -68,6 +74,7 @@ final class ApiRequestMetadata {
     required int durationMs,
     String? requestId,
     int? status,
+    String? failure,
   }) {
     if (!_methods.contains(method)) return null;
     final normalized = requestId != null && requestId.length == 36
@@ -81,6 +88,7 @@ final class ApiRequestMetadata {
           ? normalized
           : null,
       status: status != null && status >= 100 && status <= 599 ? status : null,
+      failure: failure != null && _code.hasMatch(failure) ? failure : null,
     );
   }
 }

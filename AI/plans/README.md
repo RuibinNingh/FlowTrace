@@ -1,6 +1,6 @@
 # 跨轮计划约定
 
-2026-12-31 新增[运行日志与错误复盘计划](runtime-logging-replay/plan.md)，恢复入口为[其进度](runtime-logging-replay/progress.md)。计划先冻结脱敏事件契约，再接入生命周期、案例导出和隔离重放。
+2027-01-01 [问题报告计划](runtime-logging-replay/plan.md)取代原“运行日志与错误复盘计划”，恢复入口为[其进度](runtime-logging-replay/progress.md)。目标是出错后导出一个能看懂原因的文件，已实现，随 `0.6.0+13` 发布。
 
 2026-12-27 [一起记的人与账号资料计划](people/plan.md)已随 0.5.0+11 上线。分[后端](people/backend-plan.md)和[前端](people/frontend-plan.md)两份，规则见[讨论记录](people/decisions.md)，另有[可点击示例](people/prototype/index.html)。接续先读[总进度](people/progress.md)和[后端验收进度](people/backend-progress.md)。
 

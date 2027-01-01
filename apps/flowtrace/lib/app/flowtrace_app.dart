@@ -12,7 +12,7 @@ import '../features/shared/account_guard.dart';
 import '../features/data_tools/app_data_tools_page.dart';
 import '../features/identity/account_page.dart';
 import '../features/people/join_page.dart';
-import '../features/diagnostics/client_diagnostics_page.dart';
+import '../features/diagnostics/problem_report_page.dart';
 import '../features/sync/sync_page.dart';
 import '../features/updates/update_prompt.dart';
 import '../platform/updates/client_updates.dart';
@@ -87,6 +87,7 @@ class _FlowTraceAppState extends State<FlowTraceApp>
   @override
   void initState() {
     super.initState();
+    _navigation.onPage = controller.pageOpened;
     // Before the app's own observer, so an invitation is not taken for a page.
     WidgetsBinding.instance.addObserver(this);
     controller.addListener(_openInvite);
@@ -246,27 +247,12 @@ class _FlowTraceAppState extends State<FlowTraceApp>
   );
 
   Map<String, WidgetBuilder> get _routes => {
-    '/diagnostics': (_) {
-      final captured = controller.space;
-      return AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) {
-          if (captured == null ||
-              !captured.verified ||
-              controller.space?.id != captured.id) {
-            return Scaffold(
-              appBar: AppBar(title: const Text('本机诊断')),
-              body: const Center(child: Text('登录账号后查看对应的本机诊断记录。')),
-            );
-          }
-          return ClientDiagnosticsPage(
-            diagnostics: controller.diagnostics,
-            space: captured,
-            isCurrent: () => controller.space?.id == captured.id,
-          );
-        },
-      );
-    },
+    '/diagnostics': (_) => ProblemReportPage(
+      app: controller,
+      version: () async => kIsWeb
+          ? await shellVersion()
+          : (await widget.updates?.current())?.toString(),
+    ),
     '/ui-gallery': (_) => const UiGalleryPage(),
     '/settings': (_) => SettingsPage(
       controller: controller,
@@ -298,11 +284,15 @@ class _FlowTraceAppState extends State<FlowTraceApp>
 final class _UpdateNavigation extends NavigatorObserver {
   final routes = <Route<dynamic>>[];
   VoidCallback? onChanged;
+
+  /// The named page now on top; pages without a name are not reported.
+  void Function(String? name)? onPage;
   int revision = 0;
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     ++revision;
     routes.add(route);
+    onPage?.call(route.settings.name);
     onChanged?.call();
   }
 
@@ -310,6 +300,7 @@ final class _UpdateNavigation extends NavigatorObserver {
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     ++revision;
     routes.remove(route);
+    onPage?.call(previousRoute?.settings.name);
     onChanged?.call();
   }
 

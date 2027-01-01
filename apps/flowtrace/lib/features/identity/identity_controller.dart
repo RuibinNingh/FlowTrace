@@ -19,6 +19,8 @@ enum IdentityStatus { signedOut, restoring, online, offline, serverChanged }
 
 typedef IdentityRequestObserver =
     FutureOr<void> Function(DataSpace space, ApiRequestMetadata metadata);
+typedef SignInRequestObserver =
+    FutureOr<void> Function(DataSpace? space, ApiRequestMetadata metadata);
 
 /// Access tokens live only in memory; native refresh values live in a vault.
 /// Cached profile metadata does not grant online authorization.
@@ -49,6 +51,21 @@ final class IdentityController extends ChangeNotifier {
   final String? Function() csrfReader;
   final String deviceName;
   IdentityRequestObserver? onRequestMetadata;
+
+  /// Connecting, signing in and renewing a session, which may happen before
+  /// there is any account.
+  SignInRequestObserver? onSignInMetadata;
+
+  void _observeSignIn(ApiRequestMetadata metadata) {
+    final observer = onSignInMetadata;
+    if (_disposed || observer == null) return;
+    unawaited(
+      Future<void>.sync(
+        () => observer(accountSpace, metadata),
+      ).catchError((Object _) {}),
+    );
+  }
+
   ServerAddress? server;
   ServerIdentity? serverIdentity;
   IdentityAccount? account;
@@ -177,7 +194,12 @@ final class IdentityController extends ChangeNotifier {
   }
 
   Future<void> _loadServerIdentity(int generation, {String? expected}) async {
-    final data = await api.request(server!, 'GET', '/server-info');
+    final data = await api.request(
+      server!,
+      'GET',
+      '/server-info',
+      onMetadata: _observeSignIn,
+    );
     _checkGeneration(generation);
     final identity = ServerIdentity.fromJson(data);
     if (expected != null && identity.instanceId != expected) {
@@ -214,6 +236,7 @@ final class IdentityController extends ChangeNotifier {
           'password': password,
           'close_request_id': closing,
         },
+        onMetadata: _observeSignIn,
       );
       _checkGeneration(generation);
     } finally {
@@ -267,6 +290,7 @@ final class IdentityController extends ChangeNotifier {
             'device_name': deviceName,
             if (inviteToken != null) 'invite_token': inviteToken.trim(),
           },
+          onMetadata: _observeSignIn,
         );
         _checkGeneration(generation);
         final tokens = TokenPair.fromJson(values);
@@ -275,6 +299,7 @@ final class IdentityController extends ChangeNotifier {
           'GET',
           '/users/me',
           accessToken: tokens.access,
+          onMetadata: _observeSignIn,
         );
         _checkGeneration(generation);
         if (uuidField(profile, 'id') != tokens.userId ||
@@ -381,6 +406,7 @@ final class IdentityController extends ChangeNotifier {
           if (!isWeb) 'refresh_token': refresh,
         },
         csrfToken: isWeb ? csrfReader() : null,
+        onMetadata: _observeSignIn,
       );
       _checkGeneration(generation);
       final tokens = TokenPair.fromJson(result);

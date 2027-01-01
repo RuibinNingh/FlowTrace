@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/config/data_space.dart';
 import '../../core/network/api_failure.dart';
 import '../../features/identity/identity_controller.dart';
 import '../diagnostics/client_diagnostics.dart';
+import '../diagnostics/problem.dart';
 import '../local/app_database.dart';
 import 'group_engine.dart';
 import 'group_store.dart';
@@ -133,6 +133,10 @@ final class SyncEngine {
   beforePush;
   Future<SyncReport>? _running;
   bool _rebuilding = false;
+
+  /// What a run is doing now, for the problem report; null when none runs.
+  String? get step => _step;
+  String? _step;
   bool _readingConflict = false;
   bool _refreshingScopes = false;
   bool _reconcilingReceipts = false;
@@ -416,43 +420,37 @@ final class SyncEngine {
   }
 
   Future<SyncReport> _runLogged(SyncLease lease) async {
-    final attemptId = const Uuid().v4();
-    await diagnostics.recordQuietly(
-      lease.space,
-      'sync_started',
-      category: 'sync',
-      attemptId: attemptId,
-      phase: 'validate',
-      sequence: 1,
-    );
+    _step = 'check';
     try {
       final report = await _run(lease);
       await diagnostics.recordQuietly(
         lease.space,
         'sync_completed',
         category: 'sync',
-        attemptId: attemptId,
-        phase: 'complete',
-        sequence: 2,
       );
+      await diagnostics.resolved(lease.space, {
+        ProblemKind.sync,
+        ProblemKind.network,
+      });
       return report;
-    } catch (error) {
+    } catch (error, stack) {
+      await diagnostics.problem(
+        lease.space,
+        kind: ProblemKind.sync,
+        step: _step ?? 'unknown',
+        error: error,
+        stack: stack,
+      );
       await diagnostics.recordQuietly(
         lease.space,
         'sync_failed',
         category: 'sync',
-        attemptId: attemptId,
-        phase: 'unknown',
-        retryable:
-            error is ApiFailure &&
-            (error.offline ||
-                (error.status ?? 0) >= 500 ||
-                error.status == 429),
-        sequence: 2,
         code: error is ApiFailure ? error.code : 'sync_failed',
         status: error is ApiFailure ? error.status : null,
       );
       rethrow;
+    } finally {
+      _step = null;
     }
   }
 
@@ -612,6 +610,7 @@ final class SyncEngine {
       if (current == null || current.status != 'active') {
         throw const ApiFailure('resync_required', '本机备份已保留，请先处理恢复。');
       }
+      _step = 'pull';
       if (lease.supportsGroupPull) {
         await _pullIfBehind(lease, observed.stableHead);
       } else if (syncVector(jsonDecode(current.cursorsJson)).isEmpty) {
@@ -629,6 +628,7 @@ final class SyncEngine {
         final outgoing = syncObject(
           (syncObject(jsonDecode(frozen.body))['operations'] as List).single,
         );
+        _step = 'prepare';
         try {
           lease.check();
           await beforePush?.call(lease, outgoing);
@@ -643,6 +643,7 @@ final class SyncEngine {
           );
           rethrow;
         }
+        _step = 'push';
         try {
           final response = await lease.send(
             'POST',
@@ -741,6 +742,19 @@ final class SyncEngine {
             code: error.code,
             category: 'sync',
           );
+          // Two versions of one record are an ordinary choice for the person,
+          // shown on the sync page. Any other refusal is worth explaining.
+          if (error.code != 'revision_conflict') {
+            await diagnostics.problem(
+              lease.space,
+              kind: ProblemKind.rejected,
+              step: 'push',
+              code: error.code,
+              status: error.status,
+              requestId: error.requestId,
+              operationId: frozen.operationId,
+            );
+          }
           if (error.status == 403 || error.status == 404) await _scopes(lease);
         } on FormatException {
           await store.retryLater(
@@ -751,6 +765,7 @@ final class SyncEngine {
           rethrow;
         }
       }
+      _step = 'finish';
       final fresh = await _inspectScopes(lease);
       if (lease.supportsGroupPull) {
         await _pullIfBehind(lease, fresh.stableHead);

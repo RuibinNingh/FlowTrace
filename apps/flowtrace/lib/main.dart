@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
@@ -24,11 +27,30 @@ final _deviceName = kIsWeb
       };
 
 void main() {
-  if (kIsWeb) {
-    FlowTraceWebBinding();
-  } else {
+  if (!kIsWeb) {
     WidgetsFlutterBinding.ensureInitialized();
+    final controller = _start();
+    PlatformDispatcher.instance.onError = (error, stack) {
+      controller.reportCrash(error, stack, rendering: false);
+      return false; // Printed as before.
+    };
+    return;
   }
+  // The Web engine keeps PlatformDispatcher.onError but never calls it.
+  AppController? controller;
+  runZonedGuarded(
+    () {
+      FlowTraceWebBinding();
+      controller = _start();
+    },
+    (error, stack) {
+      controller?.reportCrash(error, stack, rendering: false);
+      Zone.root.handleUncaughtError(error, stack); // Printed as before.
+    },
+  );
+}
+
+AppController _start() {
   registerBundledLicenses();
   final database = AppDatabase();
   final controller = AppController(
@@ -40,7 +62,15 @@ void main() {
       deviceName: _deviceName,
     ),
   );
+  final shown = FlutterError.onError;
+  FlutterError.onError = (details) {
+    shown?.call(details);
+    if (!details.silent) {
+      controller.reportCrash(details.exception, details.stack, rendering: true);
+    }
+  };
   runApp(FlowTraceApp(controller: controller, updates: createClientUpdates()));
   controller.initialize();
   controller.autoSync.start();
+  return controller;
 }

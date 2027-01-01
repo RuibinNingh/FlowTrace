@@ -187,3 +187,38 @@ def test_real_live_http_stays_successful_when_policy_probe_cannot_read_schema(
         assert result.status_code == 200 and result.json() == {"status": "ok"}
         assert connection.execute(text("SELECT 1")).scalar_one() == 1
         connection.rollback()
+
+
+def test_an_administrator_finds_the_cause_by_the_number_in_a_report(
+    postgres_engine, tmp_path, committed_config_actor
+):
+    principal, _, _ = committed_config_actor
+    settings = settings_for(postgres_engine, tmp_path)
+    with Session(postgres_engine) as session:
+        username = session.get(User, principal.user_id).username
+    app = create_app(settings)
+
+    @app.get("/broken")
+    def broken():
+        UserSession.missing_attribute  # noqa: B018
+
+    from flowtrace_server.auth.models import UserSession
+
+    with TestClient(app) as client:
+        login(client, username, password=PASSWORD)
+        assert "最近没有出错" in client.get("/admin/problems").text
+        number = client.get("/broken").headers["x-request-id"]
+        listed = client.get("/admin/problems")
+        assert listed.text.count("AttributeError") >= 1 and number in listed.text
+        found = client.get("/admin/problems", params={"request_id": f" {number} "})
+        assert found.status_code == 200 and "AttributeError" in found.text
+        assert "missing_attribute" not in found.text
+        probe = app.state.diagnostic_policy._reader._probe_slot
+        assert probe.acquire(timeout=2)
+        busy = client.get("/admin/problems", params={"request_id": number})
+        probe.release()
+        assert "没有开启" in busy.text and "没有这次请求的记录" not in busy.text
+        other = client.get("/admin/problems", params={"request_id": str(uuid4())})
+        assert "没有这次请求的记录" in other.text
+        wrong = client.get("/admin/problems", params={"request_id": "<script>1</script>"})
+        assert "请求编号不完整" in wrong.text and "<script>1" not in wrong.text

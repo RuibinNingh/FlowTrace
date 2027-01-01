@@ -7,12 +7,13 @@ exceptions, malformed values and absent configuration all disable collection.
 
 import logging
 import threading
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Callable
 
-from .store import DiagnosticStore
+from .store import PROBLEM_LIMITS, PROBLEMS, DiagnosticStore
 
 
 class DiagnosticPolicy:
@@ -30,6 +31,7 @@ class DiagnosticPolicy:
         self._reader = runtime_reader
         self._factory = store_factory
         self._store = None
+        self._problems = None
         self._closed = False
         self._minimum_level = logging.getLevelNamesMapping()[minimum_level]
         self._initialization_lock = threading.Lock()
@@ -43,6 +45,21 @@ class DiagnosticPolicy:
             # Never send a DSN/native exception through logging, including the
             # same collector whose policy lookup just failed.
             return False
+
+    def settled(self) -> bool:
+        """The same answer, asked again while the single probe is busy.
+
+        Dropping a routine record then is fine; losing a problem, or telling
+        someone that collection is off, is not.
+        """
+        for attempt in range(4):
+            if attempt:
+                time.sleep(0.05)
+            if self._closed or not self._os_enabled or self._reader is None:
+                return False
+            if self.enabled():
+                return True
+        return False
 
     def append(self, fields: dict, *, level: int = logging.INFO) -> bool:
         if self._closed or not self._os_enabled or level < self._minimum_level:
@@ -58,6 +75,21 @@ class DiagnosticPolicy:
             # The callback is checked after the cross-process file lock, so a
             # queued append cannot rely on a stale pre-lock true decision.
             return self._store.append(fields, guard=self.enabled)
+        except Exception:
+            DiagnosticStore.notice_failure()
+            return False
+
+    def append_problem(self, fields: dict) -> bool:
+        """A busy settings probe may drop routine records, not a problem."""
+        if self._closed or not self._os_enabled:
+            return False
+        try:
+            if not self.settled():
+                return False
+            with self._initialization_lock:
+                if self._problems is None:
+                    self._problems = DiagnosticStore(self.directory / PROBLEMS, PROBLEM_LIMITS)
+            return self._problems.append(fields)
         except Exception:
             DiagnosticStore.notice_failure()
             return False
@@ -99,8 +131,14 @@ def current_policy() -> DiagnosticPolicy | None:
 
 
 def collect(fields: dict, *, level: int = logging.INFO) -> bool:
+    from . import is_problem
+
     policy = current_policy()
-    return policy.append(fields, level=level) if policy is not None else False
+    if policy is None:
+        return False
+    if is_problem(fields):
+        return policy.append_problem(fields)
+    return policy.append(fields, level=level)
 
 
 class RuntimeDiagnosticReader:

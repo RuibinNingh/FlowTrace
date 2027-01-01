@@ -1,0 +1,28 @@
+<header><h1 aria-label="出错记录">出错记录 <small>UTC</small></h1></header>
+<form class="filter-form" method="get" action="/admin/problems">
+  <label>请求编号<input name="request_id" value="{{ request_id }}" maxlength="36" placeholder="问题报告里的请求编号"></label>
+  <button class="secondary">查找</button>{% if request_id %}<a class="text-link" href="/admin/problems">看全部</a>{% endif %}
+</form>
+{% if notice %}<p class="notice error" role="alert">{{ notice }}</p>{% endif %}
+{{ ui.section('这次请求' if request_id else '最近出错') }}
+{% for item in problems %}
+  <details class="record" data-sheet="出错详情" {% if request_id %}open{% endif %}>
+    <summary class="row">
+      <span class="glyph" aria-hidden="true">错</span>
+      <span class="copy"><span><span class="name">{{ item.error_type or item.code or item.status_code or item.event }}</span>
+        <small class="sub">{{ item.timestamp[:19]|replace('T',' ') }} · {{ item.route or item.job or item.event }}</small></span>
+        <span class="value {{ 'red' if (item.status_code or 500) >= 500 }}">{{ item.status_code or '' }}</span>{{ ui.symbol('right') }}
+      </span>
+    </summary>
+    <div class="sheet-body">
+      <dl class="info">
+        {% for name,value in [('请求',((item.method or '') ~ ' ' ~ (item.route or ''))|trim),('任务',item.job),('错误码',item.code),('异常',item.error_type),('起因',item.cause_type),('数据库错误',item.sqlstate),('约束',item.constraint),('请求编号',item.request_id),('同步操作',item.operation_id)] if value %}
+        <div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+        {% if item.frames %}<div><dt>位置</dt><dd>{% for frame in item.frames %}{{ frame }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>{% endif %}
+      </dl>
+    </div>
+  </details>
+{% else %}{% if not notice %}<p class="empty">{{ '没有这次请求的记录，可能已超过保留时间。' if request_id else '最近没有出错。' }}</p>{% endif %}{% endfor %}
+<p class="note">最多显示 50 条，保留 30 天。只有异常类型和代码位置，没有账单内容。</p>
+<a class="text-link" href="/admin/diagnostics/export">导出全部诊断</a>

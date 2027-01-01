@@ -38,6 +38,7 @@ from flowtrace_server.backups.service import (
     verify_backup,
 )
 from flowtrace_server.configuration.models import ConfigurationHead
+from flowtrace_server.diagnostics import event
 from flowtrace_server.diagnostics.policy import bind_diagnostics, build_diagnostic_policy
 from flowtrace_server.imports.parsers import canonical
 from flowtrace_server.imports.staging import stage_work_context
@@ -370,6 +371,7 @@ class Worker:
                 else not isinstance(error, ApiError)
                 or (kind in {"book_leave", "account_close"} and error.status == 503)
             )
+            event("job_failed", error=error, code=code, job=kind, entity_id=lease.job_id)
             try:
                 with Session(self.engine) as session, session.begin():
                     store.fail(session, lease, code, transient=transient)

@@ -33,6 +33,7 @@ from flowtrace_server.config import Settings
 from flowtrace_server.currencies.router import router as currencies_router
 from flowtrace_server.diagnostics import configure_logging, register_routes
 from flowtrace_server.diagnostics.policy import build_diagnostic_policy
+from flowtrace_server.diagnostics.router import router as diagnostics_router
 from flowtrace_server.exports.router import router as exports_router
 from flowtrace_server.imports.router import router as imports_router
 from flowtrace_server.imports.staging_router import router as import_stages_router
@@ -154,6 +155,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "account-close-v1",
                 "account-close-grace-v1",
                 "book-activity-v1",
+                "problem-lookup-v1",
             ],
         )
 
@@ -179,6 +181,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(imports_router)
     app.include_router(import_stages_router)
     app.include_router(exports_router)
+    app.include_router(diagnostics_router)
     app.include_router(admin_router)
     app.mount(
         "/admin/static",

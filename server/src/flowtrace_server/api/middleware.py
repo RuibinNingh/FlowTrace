@@ -6,8 +6,11 @@ from starlette.concurrency import run_in_threadpool
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from flowtrace_server.api.errors import error_response
-from flowtrace_server.diagnostics import event, request_id_context
+from flowtrace_server.diagnostics import event, request_details_context, request_id_context
 from flowtrace_server.diagnostics.policy import bind_diagnostics
+
+# Asked many times a minute while everything is fine; only a failure is news.
+QUIET_ROUTES = {"/api/v1/sync/notify", "/health/live", "/health/ready"}
 
 
 class RequestContextMiddleware:
@@ -26,6 +29,8 @@ class RequestContextMiddleware:
     async def _http(self, scope: Scope, receive: Receive, send: Send) -> None:
         request_id = str(uuid4())
         token = request_id_context.set(request_id)
+        details: dict = {}
+        details_token = request_details_context.set(details)
         started = monotonic()
         status = 500
         response_started = False
@@ -82,13 +87,14 @@ class RequestContextMiddleware:
                 await self.app(scope, replay_body, send_with_context)
             else:
                 await self.app(scope, receive, send_with_context)
-        except Exception:
+        except Exception as error:
             await run_in_threadpool(
                 event,
                 "request_failed",
+                error=error,
                 code="internal_error",
-                phase="request",
-                retryable=True,
+                method=scope.get("method", "UNKNOWN"),
+                route=getattr(scope.get("route"), "path", "unmatched"),
                 status_code=status,
             )
             if not response_started:
@@ -100,13 +106,15 @@ class RequestContextMiddleware:
                 await send({"type": "http.response.body", "body": b"", "more_body": False})
         finally:
             route = getattr(scope.get("route"), "path", "unmatched")
-            await run_in_threadpool(
-                event,
-                "http_request",
-                method=scope.get("method", "UNKNOWN"),
-                route=route,
-                status_code=status,
-                phase="complete",
-                duration_ms=round((monotonic() - started) * 1000, 3),
-            )
+            if status >= 400 or route not in QUIET_ROUTES:
+                await run_in_threadpool(
+                    event,
+                    "http_request",
+                    method=scope.get("method", "UNKNOWN"),
+                    route=route,
+                    status_code=status,
+                    code=details.get("code") if status >= 400 else None,
+                    duration_ms=round((monotonic() - started) * 1000, 3),
+                )
+            request_details_context.reset(details_token)
             request_id_context.reset(token)

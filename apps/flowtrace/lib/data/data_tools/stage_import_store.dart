@@ -170,6 +170,16 @@ final class StageImportRecord {
 
 /// All source chunks exist durably before the first HTTP request. The limits
 /// apply to actual retained BLOB and JSON bytes, including unacknowledged work.
+typedef StageImportProblem =
+    void Function({
+      required String step,
+      Object? error,
+      StackTrace? stack,
+      String? code,
+      int? row,
+      String? field,
+    });
+
 final class StageImportStore {
   StageImportStore(
     this.local, {
@@ -177,6 +187,7 @@ final class StageImportStore {
     this.sourceBytesLimit = stageImportSpaceBytes,
     this.commandCountLimit = stageImportMaxCommands,
     this.commandBytesLimit = stageImportCommandBytes,
+    this.onProblem,
   }) {
     if (sourceCountLimit < 1 ||
         sourceCountLimit > stageImportMaxSources ||
@@ -189,6 +200,9 @@ final class StageImportStore {
       throw ArgumentError('本机暂存预算无效。');
     }
   }
+
+  /// Told about failures for the problem report.
+  final StageImportProblem? onProblem;
   final LocalRepository local;
   final int sourceCountLimit,
       sourceBytesLimit,

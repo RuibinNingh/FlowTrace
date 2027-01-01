@@ -19,6 +19,7 @@ internal class ImageExportBridge(
         val token: String,
         val uri: Uri,
         val finalName: String,
+        val report: Boolean,
         @Volatile var phase: String = "chosen",
     )
 
@@ -27,6 +28,7 @@ internal class ImageExportBridge(
     private val lock = Any()
     private var pickerResult: MethodChannel.Result? = null
     private var pickerToken: String? = null
+    private var pickerReport: String? = null
     private var selection: Selection? = null
     @Volatile private var closed = false
 
@@ -40,7 +42,7 @@ internal class ImageExportBridge(
             return
         }
         when (call.method) {
-            "choose" -> choose(result)
+            "choose" -> choose(call, result)
             "stage" -> stage(call, result)
             "commit" -> commit(call, result)
             "discard" -> discard(call, result)
@@ -48,7 +50,13 @@ internal class ImageExportBridge(
         }
     }
 
-    private fun choose(result: MethodChannel.Result) {
+    /** A problem report is one plain text file; everything else is a zip. */
+    private fun choose(call: MethodCall, result: MethodChannel.Result) {
+        val report = call.argument<String>("reportName")
+        if (report != null && !REPORT_NAME.matches(report)) {
+            result.error("image_export_invalid_destination", "文件名无效。", null)
+            return
+        }
         if (pickerResult != null || synchronized(lock) { selection != null }) {
             result.error("image_export_busy", "已有图片导出尚未结束。", null)
             return
@@ -56,17 +64,23 @@ internal class ImageExportBridge(
         val token = UUID.randomUUID().toString()
         pickerResult = result
         pickerToken = token
+        pickerReport = report
         // A failed/interrupted write never looks like a completed archive.
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/zip"
-            putExtra(Intent.EXTRA_TITLE, "flowtrace-images-${token.take(8)}.partial.zip")
+            type = if (report == null) "application/zip" else "text/plain"
+            putExtra(
+                Intent.EXTRA_TITLE,
+                report?.replace(".txt", ".partial.txt")
+                    ?: "flowtrace-images-${token.take(8)}.partial.zip",
+            )
         }
         try {
             activity.startActivityForResult(intent, REQUEST_CODE)
         } catch (_: Exception) {
             pickerResult = null
             pickerToken = null
+            pickerReport = null
             result.error("image_export_picker_unavailable", "无法打开系统保存位置。", null)
         }
     }
@@ -75,8 +89,10 @@ internal class ImageExportBridge(
         if (requestCode != REQUEST_CODE) return false
         val reply = pickerResult
         val token = pickerToken
+        val report = pickerReport
         pickerResult = null
         pickerToken = null
+        pickerReport = null
         val uri = data?.data
         if (reply == null || token == null) return true
         if (resultCode != Activity.RESULT_OK || uri == null) {
@@ -88,7 +104,9 @@ internal class ImageExportBridge(
             return true
         }
         synchronized(lock) {
-            selection = Selection(token, uri, "flowtrace-images-${token.take(8)}.zip")
+            selection = Selection(
+                token, uri, report ?: "flowtrace-images-${token.take(8)}.zip", report != null,
+            )
         }
         reply.success(token)
         return true
@@ -104,8 +122,10 @@ internal class ImageExportBridge(
         val bytes = call.argument<ByteArray>("bytes")
         if (chosen == null || chosen.phase != "chosen" || bytes == null ||
             bytes.size !in 4..MAX_ZIP_BYTES ||
-            bytes[0] != 0x50.toByte() || bytes[1] != 0x4b.toByte() ||
-            bytes[2] != 0x03.toByte() || bytes[3] != 0x04.toByte()
+            (!chosen.report && (
+                bytes[0] != 0x50.toByte() || bytes[1] != 0x4b.toByte() ||
+                    bytes[2] != 0x03.toByte() || bytes[3] != 0x04.toByte()
+                ))
         ) {
             result.error("image_export_invalid_destination", "图片导出请求已失效。", null)
             return
@@ -202,6 +222,7 @@ internal class ImageExportBridge(
 
     companion object {
         private const val REQUEST_CODE = 62031
+        private val REPORT_NAME = Regex("flowtrace-report-[0-9]{8}-[0-9]{6}\\.txt")
         private const val MAX_ZIP_BYTES = 21 * 1024 * 1024
     }
 }

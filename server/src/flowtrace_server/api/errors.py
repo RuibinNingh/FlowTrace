@@ -3,7 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from flowtrace_server.diagnostics import request_id_context
+from flowtrace_server.diagnostics import annotate, request_id_context
 
 
 class ServiceUnavailable(Exception):
@@ -18,6 +18,7 @@ def error_response(
     category_id: str | None = None,
     close_details: dict[str, str] | None = None,
 ) -> JSONResponse:
+    annotate(code=code)
     return JSONResponse(
         status_code=status,
         content={

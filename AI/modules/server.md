@@ -98,7 +98,7 @@ P4候选迁移 `0006_assets_currencies` 只新增私有配置状态/组/偏好/�
 
 ## 诊断与验证
 
-HTTP 新建 request ID 并返回 `X-Request-ID`；结构化 stdout 只记白名单，不含 SQL 参数、query、body、令牌、账目或原始异常。安全错误模型同步导出 OpenAPI。JSON 写正文实际累计超过 1 MiB 在解析前拒绝；唯一二进制上传路由由附件流式累计 10 MiB，不使用通用 JSON 预读。诊断有界私有 JSONL/脱敏导出见诊断模块。
+HTTP 新建 request ID 并返回 `X-Request-ID`；结构化 stdout 只记白名单，不含 SQL 参数、query、body、令牌、账目或原始异常。安全错误模型同步导出 OpenAPI。JSON 写正文实际累计超过 1 MiB 在解析前拒绝；唯一二进制上传路由由附件流式累计 10 MiB，不使用通用 JSON 预读。诊断有界私有 JSONL/脱敏导出见诊断模块。自 2027-01-01 起，500 和拒绝会留下异常类型、代码位置和错误码，本人可经 `/api/v1/diagnostics/lookup` 查自己的请求。
 
 账本时区校验和领域均使用锁定 tzdata 资源，当前 Python 为 2026.5/IANA 2026e。后台先转 UTC 再格式化，含 +08 输入回归。Dart 时区库差异见领域模块，不声称所有历史规则一致。
 

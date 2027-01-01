@@ -142,6 +142,12 @@ final class AutoSyncController extends ChangeNotifier
   bool _started = false, _running = false, _again = false, _disposed = false;
   bool _wasRunnable = false;
 
+  /// 最近一次同步没有完成，还没有再成功过。
+  bool get failing => _failures > 0;
+
+  /// 本机多了一处还没传上去的改动。
+  void Function()? onQueued;
+
   bool get started => _started;
 
   /// 由应用入口调用一次。测试里不调用，避免后台计时器。
@@ -176,6 +182,7 @@ final class AutoSyncController extends ChangeNotifier
     final grew = pendingCount > pending;
     pending = pendingCount;
     needsRecovery = !active;
+    if (grew) onQueued?.call();
     if (grew && _started) _schedule(debounce);
     _setPhase(_derivePhase());
   }

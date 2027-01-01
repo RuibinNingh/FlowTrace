@@ -635,7 +635,7 @@ class _MePageState extends State<MePage> {
               FtTile(
                 key: const Key('me-help'),
                 label: '帮助与反馈',
-                value: '诊断、开源许可',
+                value: '问题报告、开源许可',
                 onTap: _help,
               ),
             ],
@@ -651,8 +651,8 @@ class _MePageState extends State<MePage> {
     builder: (sheet) => Column(
       children: [
         FtPickItem(
-          title: '本机诊断',
-          subtitle: '查看连接与同步记录，复制给开发者',
+          title: '问题报告',
+          subtitle: '看看出过什么问题，导出给开发者',
           onTap: () {
             Navigator.pop(sheet);
             Navigator.pushNamed(context, '/diagnostics');

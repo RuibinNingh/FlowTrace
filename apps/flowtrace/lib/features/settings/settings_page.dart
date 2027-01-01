@@ -155,8 +155,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
             FtListItem(
-              title: '本机诊断',
-              subtitle: '查看连接与同步记录，复制给开发者',
+              title: '问题报告',
+              subtitle: '看看出过什么问题，导出给开发者',
               onTap: () => Navigator.pushNamed(context, '/diagnostics'),
             ),
           ],

@@ -5,12 +5,17 @@ base class ApiFailure implements Exception {
     this.status,
     this.offline = false,
     this.requestId,
+    this.cause,
   });
   final String code;
   final String message;
   final int? status;
   final bool offline;
   final String? requestId;
+
+  /// Why nothing usable came back: timeout, unreachable, certificate or
+  /// interrupted. For the problem report only; the code stays the same.
+  final String? cause;
 
   static String? sanitizedRequestId(Object? value) {
     if (value is! String || value.length != 36) return null;

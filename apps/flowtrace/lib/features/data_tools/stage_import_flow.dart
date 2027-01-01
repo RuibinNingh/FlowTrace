@@ -1553,10 +1553,10 @@ class StageImportFlow extends ChangeNotifier {
         _transientFailures = 0;
         _message = null;
       }
-    } catch (error) {
+    } catch (error, stack) {
       if (generation == _generation &&
           (lease == null || lease.data.isCurrent())) {
-        _fail(error);
+        _fail(error, stack);
         // An accepted job may outlive its HTTP response. Re-read the
         // authoritative stage, never auto-submit an apply or undo.
         if (_selected?.batchId != null &&
@@ -1593,7 +1593,11 @@ class StageImportFlow extends ChangeNotifier {
     }
   }
 
-  void _fail(Object error) {
+  void _fail(Object error, [StackTrace? stack]) {
+    // A refusal with its own explanation on the page is not a fault.
+    if (error is! ApiFailure || error.offline || (error.status ?? 0) >= 500) {
+      store.onProblem?.call(step: 'upload', error: error, stack: stack);
+    }
     if (error is ApiFailure) {
       final request = ApiFailure.sanitizedRequestId(error.requestId);
       _lastFailure =
@@ -1977,6 +1981,15 @@ class StageImportFlow extends ChangeNotifier {
     if (found.isEmpty && remote.status == 'failed') {
       final code = _jobs?.forAction('parse')?.errorCode ?? 'request_failed';
       found.add(StageProblem(code: code, reason: _plainReason(code)));
+    }
+    if (_problemsVersion != record.version && found.isNotEmpty) {
+      final first = found.first;
+      store.onProblem?.call(
+        step: 'parse',
+        code: first.code,
+        row: first.line,
+        field: first.field,
+      );
     }
     _problems = found;
     _problemsVersion = record.version;

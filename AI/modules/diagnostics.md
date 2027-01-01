@@ -1,12 +1,34 @@
 # 运行诊断与脱敏导出
 
 > - 职责：按应用/请求隔离的受控辅助诊断、有界文件收集、多进程串行轮换/清理和独立字段投影导出。
-> - 入口：`server/src/flowtrace_server/diagnostics/`、`/admin/diagnostics/export`；客户端 `data/diagnostics/`、`features/diagnostics/`、设置的本机诊断页。
-> - 不变量：诊断非业务回执；不保存令牌/正文/原图；失败不改判已提交业务；正式回执/审计仍必须同事务持久。
-> - 必跑测试：标准 `python -m pytest tests/test_diagnostic_policy.py tests/test_diagnostics.py tests/configuration/test_diagnostic_collection.py tests/test_attachments.py`；含Windows spawn时禁止无main guard的`pytest.main`包装器；页面另用独立浏览器。
+> - 入口：`server/src/flowtrace_server/diagnostics/`、`POST /api/v1/diagnostics/lookup`、后台 `/admin/problems` 与 `/admin/diagnostics/export`；客户端 `data/diagnostics/`、`features/diagnostics/problem_report_page.dart`（“问题报告”）。
+> - 不变量：诊断非业务回执；不保存令牌/正文/原图/异常文字；问题与正常活动分开存；失败不改判已提交业务；正式回执/审计仍必须同事务持久。
+> - 必跑测试：标准 `python -m pytest tests/test_diagnostic_policy.py tests/test_diagnostics.py tests/test_problem_records.py tests/configuration/test_diagnostic_collection.py tests/configuration/test_diagnostic_http.py tests/test_attachments.py`；含Windows spawn时禁止无main guard的`pytest.main`包装器；页面另用独立浏览器。
 > - 相关：[服务端](server.md)、[后台](admin.md)、[附件](attachments.md)、[日志设计依据](../../.agents/skills/repo-collaboration-logging/references/runtime-logging.md)。
 
 **2026-12-20 续作** 客户端诊断页用本地时间列出事件，界面不显示请求和操作编号，复制时仍按原脱敏规则生成诊断。
+
+## 问题报告（自 0.6.0+13 起，现行规则）
+
+目标是出错后导出一个文件，只看它就知道错在哪一步、为什么、该改哪里。与下文旧记录不一致时以本节为准。
+
+**服务端**
+
+- `diagnostics/failure.py` 的 `describe(error)` 只取异常类型、起因类型、本项目内的 `文件:行号 函数`（最多 10 层）、SQLSTATE 和约束名，从不读取异常文字。读出时 `project()` 再校验一遍。
+- 错误码按 `[a-z0-9_.]{1,64}` 校验，不再手抄名单。`http_request` 带上拒绝的错误码；中间件、MCP 入口、后台任务和同步写入都会记下原因。
+- 问题单独存在 `diagnostics/errors/`，30 天、4 MiB，不和请求记录抢容量。成功的 `/sync/notify` 和健康检查不记。
+- 每条记录带用户编号，只用来判断“是不是本人的请求”，导出和页面都不显示。
+- `POST /api/v1/diagnostics/lookup`（能力 `problem-lookup-v1`）一次查 1–20 个请求编号，只返回本人的；别人的编号和不存在的编号结果相同。收集关闭时返回 `available=false`。
+- 后台 `/admin/problems` 列最近 50 条，也能按请求编号查。导出超过 1 MiB 时舍弃最旧的，文件里写明。
+- 收集开关的探针同一时刻只放行一个。正常记录遇忙就丢；`settled()` 会再问几次，用于写入问题、回答客户端、后台页面和导出。
+
+**客户端**
+
+- 存储键为 `diagnostics.v2.<空间|device>.activity|problems`。活动 300 条、96 KiB，连续相同的成功合成一行；问题 50 个、256 KiB、30 天，24 小时内相同的合并计数，断网整月合成一条。每个问题带上之前的 15 条活动。未登录时的草稿空间算作 `device`。旧的 v1 记录不再读取。
+- 来源：同步（检查、拉取、上传前准备、上传、收尾）、登录和刷新会话、附件、导入解析、页面渲染和未捕获的程序错误。网络失败区分超时、连不上、证书和中途断开，Web 只能写“连不上”。
+- 未捕获的错误：原生用 `PlatformDispatcher.onError`；Web 引擎保存这个回调但从不调用，所以 `main.dart` 在 Web 上用 `runZonedGuarded`。
+- 报告是 `flowtrace-report-日期-时间.txt`，前半给人看，后半是同样内容的 JSON 行。联网且已登录时附上服务器对同一请求的记录。Web 走下载，Windows 走保存框，Android 走系统文件选择。
+- Web 正式包的位置是 `main.dart.js:行:列`，要用同一提交重新构建才能对应源码；原生正式包直接是源码文件和行号。
 
 ## 当前记录与容量
 
@@ -54,13 +76,6 @@ stderr结构化运维输出继续按进程阈值运行，正式DB audit不经此
 
 ## 客户端本机诊断
 
-`ClientDiagnostics(LocalRepository).recordQuietly(space,event,...)` 只接受固定事件、有限错误码/类别/方法、规范 UUID operation_id/request_id/scope_id/entity_id，以及有界状态/耗时；写入错误返回 false，不向正式业务抛错。记录保存在该资料空间的 `diagnostics.v1.{space.id}.ring` appSettings，最多 100 条/32 KiB，超过时移除最旧记录。未知/嵌套自由文本不能进入投影；记录损坏只影响辅助诊断，不改业务回执。
+现行规则见本页“问题报告”一节。2026-12-20 至 2026-12-31 的旧诊断页（100 条环形记录、复制 JSONL、按尝试聚合）已由它取代。
 
-`ApiClient` 的安全 metadata callback 提供实际 `X-Request-ID`、状态、耗时与固定路由类别，身份层捕获原资料空间/generation并丢弃迟到身份记录；同步操作将 UUID operation_id 传入关联。附件仅在实际暂存/上传/校验下载/撤权后记录相应元数据。API 不传原 URL/query、body、图片、token 或 header 集合。
-
-本机诊断页显示真实记录或空态，刷新不生成虚构记录；用户主动点击“复制脱敏诊断”后，`exportJsonl` 再投影全部持久记录，最多 64 KiB，复制标准 JSONL。页面绑定资料空间，换账号清空旧列表。四项客户端存储测试覆盖真实 SQLite 重开、并发限额、恶意既有数据再投影、诊断失败不影响已存业务；widget 测试覆盖空态、真实记录、主动复制与切换资料空间，换账号清列表修复后已单独重跑一项通过。客户端诊断不等于服务器正式审计，不作为同步成功判据。
-
-2026-10-21 新版普通 Flutter Web 在真实 Edge 完成设置→本机诊断→刷新→主动复制：3 条实际 HTTP 请求 UUID 记录，638 字节/4 行 JSONL，仅含白名单元数据；console error/warn 为空。最后确认退出并撤销本次合成 QA 会话，关闭测试标签。该结果与独立 IndexedDB harness 分开记录，详见 `outputs/validation/P2/attachment-client-receipt.json`。
-
-## 2026-12-31 本轮实现
-服务端诊断现在保留可选的 `event_id`、`attempt_id`、`case_id`、`parent_event_id`、`phase`、`retryable` 和 `sequence`，仍只接受 UUID、固定阶段和有界数值。`readiness_failed`、数据库就绪错误码已纳入白名单。请求异常和请求终态分别写入 `request`、`complete` 阶段。客户端同步开始、完成和失败事件带有尝试关联和可重试判断，诊断页按尝试或操作聚合并支持点击查看详情。诊断数据仍为尽力写入，不承载业务正文、令牌、密码、图片或原始异常。
+写入失败返回 false，不向正式业务抛错，也不能用来判断账目是否提交。页面绑定资料空间，换账号先清空旧列表。

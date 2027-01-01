@@ -78,8 +78,8 @@ async def _call_tool(ctx, params):
                 result = call_tool(
                     session, scope["flowtrace.principal"], params.name, params.arguments
                 )
-        except Exception:  # Never let the SDK describe or log an unexpected error.
-            event("request_failed", code="internal_error")
+        except Exception as error:  # Never let the SDK describe or log an unexpected error.
+            event("request_failed", code="internal_error", error=error)
             result = failure("internal_error", "服务处理失败，请稍后再试。")
         event(
             "mcp_tool",

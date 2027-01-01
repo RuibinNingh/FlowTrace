@@ -20,6 +20,9 @@ from flowtrace_server.persistence.private_files import (
     regular_file,
 )
 
+# Problems live in their own directory: 30 days and their own space.
+PROBLEMS = "errors"
+
 NAME = re.compile(r"flowtrace-([0-9]{4}-[0-9]{2}-[0-9]{2})\.jsonl(?:\.([1-3]))?\Z")
 
 
@@ -47,6 +50,9 @@ class Limits:
             and 0 < self.lock_seconds <= 2
         ):
             raise ValueError("diagnostic_limits_invalid")
+
+
+PROBLEM_LIMITS = Limits(total_bytes=4 * 1024 * 1024, retention_days=30)
 
 
 class DiagnosticStore:
@@ -106,7 +112,9 @@ class DiagnosticStore:
             except (OSError, ValueError):
                 continue  # Unfamiliar files/links are neither exported nor deleted.
             output.append((day, path, info.st_size))
-        return sorted(output, key=lambda item: (item[0], item[1].name))
+        # Oldest first. Within a day ".3" is older than ".1", and the file
+        # without a suffix is the one still being written.
+        return sorted(output, key=lambda i: (i[0], -int(NAME.fullmatch(i[1].name)[2] or 0)))
 
     def _clean(self, today: date, reserved: int = 0) -> None:
         oldest = today - timedelta(days=self.limits.retention_days - 1)
@@ -172,31 +180,78 @@ class DiagnosticStore:
             self.notice_failure()
             return False
 
-    def export(self) -> bytes:
+    def recent(
+        self, limit: int, *, matching: frozenset[str] | None = None
+    ) -> tuple[list[tuple[datetime, dict]], bool]:
+        """Newest first, so whatever does not fit is always the oldest.
+
+        ``matching`` keeps only records of those request ids.
+        """
         from . import safe_payload
 
-        output = bytearray(
-            b'{"format":"flowtrace-diagnostics-v1","sanitized":true,"bounded":true}\n'
-        )
-        footer = b'{"export_truncated":true}\n'
+        needles = None if matching is None else [value.encode() for value in matching]
+        output, used = [], 0
         with self.locked():
-            for _, path, size in self.managed():
+            for _, path, size in reversed(self.managed()):
                 if size > self.limits.file_bytes:
                     continue
                 with private_open(path, self.root) as stream:
-                    while line := stream.readline(self.limits.record_bytes + 1):
-                        if len(line) > self.limits.record_bytes or not line.endswith(b"\n"):
-                            break
-                        try:
-                            original = json.loads(line)
-                            stamp = datetime.fromisoformat(original["timestamp"])
-                            if stamp.tzinfo is None:
-                                continue
-                            sanitized = safe_payload(original, stamp)
-                        except (ValueError, TypeError, KeyError):
+                    lines = stream.read(self.limits.file_bytes + 1).splitlines()
+                for line in reversed(lines):
+                    if len(line) > self.limits.record_bytes:
+                        continue
+                    if needles is not None and not any(n in line for n in needles):
+                        continue
+                    try:
+                        original = json.loads(line)
+                        stamp = datetime.fromisoformat(original["timestamp"])
+                        if stamp.tzinfo is None:
                             continue
-                        encoded = (json.dumps(sanitized, separators=(",", ":")) + "\n").encode()
-                        if len(output) + len(encoded) + len(footer) > self.limits.export_bytes:
-                            return bytes(output) + footer
-                        output.extend(encoded)
-        return bytes(output)
+                        record = safe_payload(original, stamp)
+                    except (ValueError, TypeError, KeyError):
+                        continue
+                    if matching is not None and record.get("request_id") not in matching:
+                        continue
+                    used += len(json.dumps(record, separators=(",", ":"))) + 1
+                    if used > limit:
+                        return output, True
+                    output.append((stamp, record))
+        return output, False
+
+    def export(self) -> bytes:
+        return render(self.recent(self.limits.export_bytes - 256))
+
+
+def render(*parts: tuple[list[tuple[datetime, dict]], bool]) -> bytes:
+    """One chronological JSONL file. Account ids stay on the server."""
+    records = sorted((r for found, _ in parts for r in found), key=lambda item: item[0])
+    lines = [{"format": "flowtrace-diagnostics-v1", "sanitized": True, "bounded": True}]
+    lines += [{k: v for k, v in record.items() if k != "user_id"} for _, record in records]
+    if any(truncated for _, truncated in parts):
+        lines.append({"export_truncated": True, "dropped": "oldest"})
+    return "".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines).encode()
+
+
+def _pair(root: Path) -> tuple[DiagnosticStore, DiagnosticStore]:
+    return DiagnosticStore(root / PROBLEMS, PROBLEM_LIMITS), DiagnosticStore(root)
+
+
+def export_all(root: Path) -> bytes:
+    """Problems first; routine records only fill the space they leave."""
+    problems, routine = _pair(root)
+    limit = routine.limits.export_bytes - 256
+    found = problems.recent(limit * 3 // 4)
+    used = sum(len(json.dumps(r, separators=(",", ":"))) + 1 for _, r in found[0])
+    return render(found, routine.recent(limit - used))
+
+
+def recent_problems(root: Path, limit: int = 256 * 1024) -> list[dict]:
+    return [record for _, record in _pair(root)[0].recent(limit)[0]]
+
+
+def find_requests(root: Path, request_ids: frozenset[str]) -> list[dict]:
+    """Every record of these requests, oldest first."""
+    found = [
+        item for store in _pair(root) for item in store.recent(64 * 1024, matching=request_ids)[0]
+    ]
+    return [record for _, record in sorted(found, key=lambda item: item[0])]

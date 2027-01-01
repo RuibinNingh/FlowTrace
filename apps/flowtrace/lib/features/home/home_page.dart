@@ -257,6 +257,11 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  void _show(HomeTab tab) {
+    widget.app.pageOpened(tab.name);
+    setState(() => _tab = tab);
+  }
+
   Future<void> _entry({LedgerEntity? existing, LedgerDraft? draft}) async {
     final view = _quickEntryView;
     final id = draft?.bookId ?? (view == null ? null : _writeTo(view));
@@ -266,6 +271,7 @@ class _HomePageState extends State<HomePage> {
     if (FlowLayout.isWide(context) && _tab != HomeTab.ledger) {
       setState(() => _tab = HomeTab.ledger);
     }
+    widget.app.pageOpened('entry');
     await openEntry(
       context,
       app: widget.app,
@@ -498,7 +504,7 @@ class _HomePageState extends State<HomePage> {
                           key: const Key('home-desktop-shell'),
                           tab: _tab,
                           behind: _behindNav,
-                          onTab: (tab) => setState(() => _tab = tab),
+                          onTab: _show,
                           onEntry: canEntry ? () => _entry() : null,
                           picker: LensName.useful(view)
                               ? LensName(
@@ -529,8 +535,7 @@ class _HomePageState extends State<HomePage> {
                             FtNavItem('我的'),
                           ],
                           selected: _tab.index,
-                          onSelected: (index) =>
-                              setState(() => _tab = HomeTab.values[index]),
+                          onSelected: (index) => _show(HomeTab.values[index]),
                           onAdd: canEntry ? () => _entry() : null,
                         ),
                 ),

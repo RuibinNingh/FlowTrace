@@ -17,6 +17,13 @@ from .test_diagnostic_collection import settings_for
 from .test_service import command, save
 
 
+def probe(app):
+    """Health checks are not recorded, so count an ordinary request instead."""
+    app.add_api_route("/probe", lambda: {})
+    app.router.routes.insert(0, app.router.routes.pop())  # ahead of the lazy routers
+    return app
+
+
 def records(directory):
     return [
         json.loads(line)
@@ -34,33 +41,33 @@ def test_real_http_apps_read_committed_switch_and_keep_their_own_directory(
     settings_off = settings_for(postgres_engine, tmp_path).model_copy(
         update={"diagnostics_enabled": False}
     )
-    app_a, app_b, app_off = [create_app(s) for s in (settings_a, settings_b, settings_off)]
+    app_a, app_b, app_off = [probe(create_app(s)) for s in (settings_a, settings_b, settings_off)]
     directory_a = settings_a.data_directory / "diagnostics"
     directory_b = settings_b.data_directory / "diagnostics"
     with TestClient(app_b) as second, TestClient(app_off) as disabled:
         with TestClient(app_a) as first:
-            assert first.get("/health/live").status_code == 200
+            assert first.get("/probe").status_code == 200
             assert len(records(directory_a)) == 1
             assert not directory_b.exists()
-            assert second.get("/health/live").status_code == 200
+            assert second.get("/probe").status_code == 200
             assert len(records(directory_b)) == 1
             request = command(base, diagnostics_enabled=False)
             requests.append(request.request_id)
             with Session(postgres_engine) as session, session.begin():
                 save(session, principal, request)
-            assert first.get("/health/live").status_code == 200
-            assert second.get("/health/live").status_code == 200
+            assert first.get("/probe").status_code == 200
+            assert second.get("/probe").status_code == 200
             assert len(records(directory_a)) == len(records(directory_b)) == 1
             request = command(base + 1, diagnostics_enabled=True)
             requests.append(request.request_id)
             with Session(postgres_engine) as session, session.begin():
                 save(session, principal, request)
-            assert first.get("/health/live").status_code == 200
+            assert first.get("/probe").status_code == 200
             assert len(records(directory_a)) == 2
         # Closing one application disposes only that application's probe.
-        assert second.get("/health/live").status_code == 200
+        assert second.get("/probe").status_code == 200
         assert len(records(directory_b)) == 2
-        assert disabled.get("/health/live").status_code == 200
+        assert disabled.get("/probe").status_code == 200
         assert not (settings_off.data_directory / "diagnostics").exists()
     assert all(record["event"] == "http_request" for record in records(directory_a))
 
@@ -74,7 +81,7 @@ def test_async_http_diagnostic_probe_runs_outside_the_event_loop(tmp_path):
         release.wait(2)
         return True
 
-    app = create_app(Settings(_env_file=None, data_directory=tmp_path / str(uuid4())))
+    app = probe(create_app(Settings(_env_file=None, data_directory=tmp_path / str(uuid4()))))
     app.state.diagnostic_policy.close()
     app.state.diagnostic_policy = DiagnosticPolicy(
         tmp_path / str(uuid4()), os_enabled=True, runtime_reader=reader
@@ -84,7 +91,7 @@ def test_async_http_diagnostic_probe_runs_outside_the_event_loop(tmp_path):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as client:
-            request = asyncio.create_task(client.get("/health/live"))
+            request = asyncio.create_task(client.get("/probe"))
             try:
                 started = monotonic()
                 while not entered.is_set() and monotonic() - started < 1:

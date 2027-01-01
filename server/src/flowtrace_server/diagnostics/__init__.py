@@ -3,17 +3,20 @@
 import json
 import logging
 import math
+import re
 import threading
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from .import_codes import IMPORT_CODES, IMPORT_FIELDS, IMPORT_FORMATS
+from .failure import describe, project
+from .import_codes import IMPORT_FIELDS, IMPORT_FORMATS
 from .policy import DiagnosticPolicy, collect
 from .store import DiagnosticStore as DiagnosticStore
 
 request_id_context: ContextVar[str | None] = ContextVar("request_id", default=None)
+request_details_context: ContextVar[dict | None] = ContextVar("request_details", default=None)
 LOGGER = logging.getLogger("flowtrace")
 _configuration_lock = threading.Lock()
 SAFE_ROUTES = {"unmatched"}
@@ -25,6 +28,8 @@ EVENTS = {
     "sync_commit",
     "sync_replay",
     "sync_conflict",
+    "sync_rejected",
+    "job_failed",
     "attachment_staged",
     "attachment_completed",
     "attachment_gc",
@@ -32,36 +37,31 @@ EVENTS = {
     "import_parse_checked",
     "mcp_tool",
 }
-CODES = {
-    "internal_error",
-    "hash_mismatch",
-    "size_mismatch",
-    "image_invalid",
-    "image_format",
-    "image_dimensions",
-    "image_animated",
-    "image_capacity",
-    "upload_mismatch",
-    "upload_expired",
-    "attachment_storage_unavailable",
-    "diagnostic_unavailable",
-    "tool_failed",
-    "migration_mismatch",
-    "database_unavailable",
-} | IMPORT_CODES
+# Error codes are constants in this codebase. Checking the shape instead of a
+# copied list means a newly added code can never silently disappear.
+_NAME = re.compile(r"[a-z0-9_.]{1,64}\Z")
 
-_PHASES = {
-    "request",
-    "validate",
-    "authorize",
-    "read",
-    "write",
-    "commit",
-    "reconcile",
-    "complete",
-    "recovery",
-    "unknown",
-}
+# These, and a signed-in user's rejected request, are kept apart from routine
+# traffic so that ordinary requests cannot push them out.
+PROBLEM_EVENTS = {"request_failed", "readiness_failed", "job_failed", "sync_rejected"}
+
+
+def is_problem(fields: dict) -> bool:
+    if fields.get("event") in PROBLEM_EVENTS:
+        return True
+    status = fields.get("status_code")
+    return (
+        fields.get("event") == "http_request"
+        and type(status) is int
+        and (status >= 500 or (status >= 400 and fields.get("user_id") is not None))
+    )
+
+
+def annotate(**fields: object) -> None:
+    """Add to the current request's records. A copied thread context shares it."""
+    details = request_details_context.get()
+    if details is not None:
+        details.update(fields)
 
 
 def register_routes(routes) -> None:
@@ -96,12 +96,10 @@ def safe_payload(fields: dict, timestamp: datetime | None = None) -> dict:
         "event_id",
         "request_id",
         "operation_id",
-        "attempt_id",
-        "case_id",
+        "user_id",
         "scope_id",
         "entity_id",
         "stage_id",
-        "parent_event_id",
     ):
         try:
             payload[key] = str(UUID(str(fields.get(key))))
@@ -120,14 +118,10 @@ def safe_payload(fields: dict, timestamp: datetime | None = None) -> dict:
     route = fields.get("route")
     if isinstance(route, str) and len(route) <= 160 and route in SAFE_ROUTES:
         payload["route"] = route
-    if isinstance(fields.get("code"), str) and fields["code"] in CODES:
-        payload["code"] = fields["code"]
-    if isinstance(fields.get("phase"), str) and fields["phase"] in _PHASES:
-        payload["phase"] = fields["phase"]
-    if type(fields.get("retryable")) is bool:
-        payload["retryable"] = fields["retryable"]
-    if type(fields.get("sequence")) is int and 0 <= fields["sequence"] <= 1_000_000:
-        payload["sequence"] = fields["sequence"]
+    for key in ("code", "job"):
+        if isinstance(fields.get(key), str) and _NAME.match(fields[key]):
+            payload[key] = fields[key]
+    payload.update(project(fields))
     for key, upper in (
         ("status_code", 599),
         ("size_bytes", 10 * 1024 * 1024),
@@ -218,15 +212,20 @@ def configure_logging(level: str, directory: Path | None = None, *, runtime_read
     )
 
 
-def event(name: str, **fields: object) -> None:
+def event(name: str, *, error: BaseException | None = None, **fields: object) -> None:
+    details = request_details_context.get() or {}
     safe = {
         "event": name,
         "event_id": str(uuid4()),
         "request_id": request_id_context.get(),
+        "user_id": details.get("user_id"),
         **fields,
     }
     try:
-        LOGGER.info("", extra={"safe_fields": safe})
+        if error is not None:
+            safe.update(describe(error))
+        level = logging.ERROR if is_problem(safe) else logging.INFO
+        LOGGER.log(level, "", extra={"safe_fields": safe})
     except Exception:
         # Diagnostics are not a business receipt. Logging failure must not retry a committed write.
         pass

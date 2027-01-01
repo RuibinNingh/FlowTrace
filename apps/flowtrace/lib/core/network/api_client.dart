@@ -147,7 +147,7 @@ final class ApiClient {
     }
     final elapsed = Stopwatch()..start();
     int? status;
-    String? requestId;
+    String? requestId, failure;
     try {
       final response = await client
           .send(request)
@@ -208,15 +208,19 @@ final class ApiClient {
         response.statusCode,
         headers: response.headers,
       );
-    } on ApiFailure {
+    } on ApiFailure catch (error) {
+      failure = error.code;
       rethrow;
     } on FormatException {
+      failure = 'invalid_response';
       throw const ApiFailure('invalid_response', '服务器返回了无法识别的响应。');
-    } catch (_) {
-      throw const ApiFailure(
+    } catch (error) {
+      failure = _cause(error, answered: status != null);
+      throw ApiFailure(
         'network_unavailable',
         '暂时无法连接服务器，本机资料仍保留。请检查网络后重试。',
         offline: true,
+        cause: failure,
       );
     } finally {
       elapsed.stop();
@@ -227,6 +231,7 @@ final class ApiClient {
           durationMs: elapsed.elapsedMilliseconds,
           requestId: requestId,
           status: status,
+          failure: failure,
         );
         if (metadata != null) {
           // A failed/slow diagnostics sink cannot change a business response.
@@ -238,6 +243,19 @@ final class ApiClient {
         }
       }
     }
+  }
+
+  /// Only a fixed word. A browser does not say more than "unreachable".
+  static String _cause(Object error, {required bool answered}) {
+    if (error is TimeoutException) return 'timeout';
+    if (error is http.RequestAbortedException) return 'aborted';
+    final type = error.runtimeType.toString();
+    if (type.contains('Handshake') ||
+        type.contains('Tls') ||
+        type.contains('Certificate')) {
+      return 'certificate';
+    }
+    return answered ? 'interrupted' : 'unreachable';
   }
 
   void close() => client.close();

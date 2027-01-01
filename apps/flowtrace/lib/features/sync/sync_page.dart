@@ -547,6 +547,13 @@ class _SyncPageState extends State<SyncPage> {
             ),
       children: [
         if (_message != null) _said(),
+        if (widget.app.autoSync.failing && !_recovery)
+          FtBanner(
+            key: const Key('sync-why'),
+            message: '上次同步没有完成',
+            action: '看看原因',
+            onAction: () => Navigator.pushNamed(context, '/diagnostics'),
+          ),
         FtSplit(
           columns: [
             [

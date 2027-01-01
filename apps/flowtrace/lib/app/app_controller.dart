@@ -3,11 +3,17 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, setEquals, ValueNotifier;
+    show
+        defaultTargetPlatform,
+        kIsWeb,
+        setEquals,
+        TargetPlatform,
+        ValueNotifier;
 import 'package:http/http.dart' as http;
 
 import '../core/config/data_space.dart';
 import '../core/config/server_address.dart';
+import '../core/network/api_request_metadata.dart';
 import '../data/local/app_database.dart';
 import '../data/local/local_repository.dart';
 import '../data/ledger/ledger_repository.dart';
@@ -21,6 +27,8 @@ import '../data/attachments/attachment_repository.dart';
 import '../data/attachments/attachment_transfer.dart';
 import '../data/attachments/byte_store_platform.dart';
 import '../data/diagnostics/client_diagnostics.dart';
+import '../data/diagnostics/problem.dart';
+import '../data/diagnostics/problem_report.dart';
 import '../data/data_tools/data_tools_repository.dart';
 import '../data/data_tools/stage_import_store.dart';
 import '../data/people/invite_link.dart';
@@ -46,18 +54,138 @@ final class AppController extends ChangeNotifier {
     }
     preferences.addListener(_preferencesChanged);
     protection.addListener(autoSync.refresh);
-    identity?.onRequestMetadata = (captured, metadata) async {
-      await diagnostics.recordQuietly(
-        captured,
-        'http_response',
-        operationId: metadata.operationId,
-        requestId: metadata.requestId,
-        status: metadata.status,
-        durationMs: metadata.durationMs,
-        category: metadata.category.name,
-        method: metadata.method,
-      );
-    };
+    identity?.onRequestMetadata = _observeRequest;
+    identity?.onSignInMetadata = _observeRequest;
+    autoSync.onQueued = () =>
+        unawaited(diagnostics.recordQuietly(space, 'change_saved'));
+  }
+
+  Future<void> _observeRequest(
+    DataSpace? captured,
+    ApiRequestMetadata metadata,
+  ) async {
+    final failure = metadata.failure, status = metadata.status ?? 0;
+    // Stopped by the app itself, such as when it goes to the background.
+    if (failure == 'aborted') return;
+    await diagnostics.recordQuietly(
+      captured,
+      'http_response',
+      operationId: metadata.operationId,
+      requestId: metadata.requestId,
+      status: metadata.status,
+      durationMs: metadata.durationMs,
+      category: metadata.category.name,
+      method: metadata.method,
+      code: failure,
+    );
+    if (failure == null) {
+      await diagnostics.resolved(captured, {ProblemKind.network});
+      return;
+    }
+    // Synchronization reports its own failures, with the step it was at.
+    final synchronizing =
+        metadata.category == ApiCategory.sync ||
+        (metadata.category == ApiCategory.attachments &&
+            syncEngine.step != null);
+    if (synchronizing ||
+        (status < 500 &&
+            !networkCauses.contains(failure) &&
+            failure != 'invalid_response')) {
+      return;
+    }
+    await diagnostics.problem(
+      captured,
+      kind: ProblemKind.request,
+      step: metadata.category == ApiCategory.dataTools
+          ? 'data_tools'
+          : metadata.category.name,
+      code: failure,
+      status: metadata.status,
+      requestId: metadata.requestId,
+      operationId: metadata.operationId,
+    );
+  }
+
+  /// 应用自己没接住的错误。只记类型和代码位置。
+  void reportCrash(Object error, StackTrace? stack, {required bool rendering}) {
+    if (_disposed) return;
+    unawaited(
+      diagnostics.problem(
+        space,
+        kind: rendering ? ProblemKind.page : ProblemKind.program,
+        step: rendering ? 'render' : 'background',
+        error: error,
+        stack: stack,
+        page: _page,
+      ),
+    );
+  }
+
+  String? _page;
+
+  /// 现在在哪一页；不在固定名单里的不记名字。
+  void pageOpened(String? name) {
+    if (!pageLabels.containsKey(name) || name == _page) return;
+    _page = name;
+    unawaited(diagnostics.recordQuietly(space, 'page_opened', page: name));
+  }
+
+  /// 问题报告的全部内容；联网时附上服务器对同一次请求的记录。
+  Future<ProblemReport> problemReport({
+    required String version,
+    String note = '',
+  }) async {
+    final captured = space;
+    final account = captured?.verified == true ? captured : null;
+    final problems = await diagnostics.problems(account);
+    final ids = {for (final p in problems) ?p.requestId}.take(20).toList();
+    var server = const <String, List<Map<String, Object?>>>{};
+    var notes = ServerNotes.none;
+    if (ids.isNotEmpty) {
+      final owner = identity;
+      if (owner == null || !owner.online) {
+        notes = ServerNotes.offline;
+      } else if (owner.serverIdentity?.supports('problem-lookup-v1') != true) {
+        notes = ServerNotes.unsupported;
+      } else {
+        try {
+          final answer = await owner.authorizedRequest(
+            'POST',
+            '/diagnostics/lookup',
+            body: {'request_ids': ids},
+          );
+          notes = answer['available'] == true
+              ? ServerNotes.included
+              : ServerNotes.off;
+          server = ProblemReport.parseServer(answer['records']);
+        } catch (_) {
+          notes = ServerNotes.offline;
+        }
+      }
+    }
+    final last = autoSync.lastSynced;
+    return ProblemReport(
+      at: DateTime.now(),
+      version: version,
+      platform: kIsWeb
+          ? '网页'
+          : switch (defaultTargetPlatform) {
+              TargetPlatform.windows => 'Windows',
+              TargetPlatform.android => 'Android',
+              _ => '其他',
+            },
+      note: note,
+      sync: [
+        autoSync.label,
+        last == null ? '这次打开后还没有成功过' : '上次成功 ${ProblemReport.clock(last)}',
+        '待同步 ${autoSync.pending} 笔',
+        '需核对 ${autoSync.conflicts} 笔',
+      ].join('，'),
+      problems: problems,
+      activity: await diagnostics.read(account),
+      server: server,
+      notes: notes,
+    );
   }
 
   /// 人员信息从哪里来；没有登录服务的（只有本机草稿）为 null。
@@ -189,7 +317,29 @@ final class AppController extends ChangeNotifier {
 
   late final diagnostics = ClientDiagnostics(repository);
   late final dataTools = DataToolsRepository(repository);
-  late final stageImports = StageImportStore(repository);
+  late final stageImports = StageImportStore(
+    repository,
+    onProblem:
+        ({
+          required String step,
+          Object? error,
+          StackTrace? stack,
+          String? code,
+          int? row,
+          String? field,
+        }) => unawaited(
+          diagnostics.problem(
+            space,
+            kind: ProblemKind.import,
+            step: step,
+            error: error,
+            stack: stack,
+            code: code,
+            row: row,
+            field: field,
+          ),
+        ),
+  );
   late final syncEngine = SyncEngine(
     SyncStore(repository),
     diagnostics: diagnostics,
